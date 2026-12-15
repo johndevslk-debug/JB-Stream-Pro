@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
             LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.2.6",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.2.7",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -196,10 +196,11 @@ public class MainActivity extends Activity {
         if(!connect.isEnabled()){LinearLayout c=card(body);c.addView(text("Another portal request is running.",14));action(c,"Retry",()->showPage("Movies"));return;}
         LinearLayout controls=card(body);
         LinearLayout movieShortcuts=new LinearLayout(this);controls.addView(movieShortcuts);
-        Button tamilMovies=button("தமிழ்  Tamil Movies");Button allMovies=button("All Movies");
+        Button tamilMovies=button("Tamil Movies");Button englishMovies=button("English Movies");Button allMovies=button("All Movies");
         movieShortcuts.addView(tamilMovies,new LinearLayout.LayoutParams(0,dp(48),1));
+        movieShortcuts.addView(englishMovies,new LinearLayout.LayoutParams(0,dp(48),1));
         movieShortcuts.addView(allMovies,new LinearLayout.LayoutParams(0,dp(48),1));
-        tamilMovies.setEnabled(false);allMovies.setEnabled(false);
+        tamilMovies.setEnabled(false);englishMovies.setEnabled(false);allMovies.setEnabled(false);
         Spinner genre=new Spinner(this);add(controls,genre);
         EditText query=input("Search movies");add(controls,query);
         Button find=button("Search / load movies");primary(find);add(controls,find);find.setEnabled(false);
@@ -216,13 +217,22 @@ public class MainActivity extends Activity {
             if(matches.size()==1){genre.setSelection(matches.get(0));query.setText("");find.performClick();return;}
             new android.app.AlertDialog.Builder(this).setTitle("Tamil movie categories").setItems(labels.toArray(new String[0]),(d,index)->{genre.setSelection(matches.get(index));query.setText("");find.performClick();}).show();
         });
+        englishMovies.setOnClickListener(v->{
+            ArrayList<Integer> matches=new ArrayList<>();ArrayList<String> labels=new ArrayList<>();
+            for(int i=0;i<names.size();i++)if(names.get(i).toLowerCase(Locale.ROOT).contains("english")){matches.add(i);labels.add(names.get(i));}
+            if(matches.isEmpty()){
+                message.setText("No English movie category returned by your provider. Choose a category or search for a movie title.");return;
+            }
+            if(matches.size()==1){genre.setSelection(matches.get(0));query.setText("");find.performClick();return;}
+            new android.app.AlertDialog.Builder(this).setTitle("English movie categories").setItems(labels.toArray(new String[0]),(d,index)->{genre.setSelection(matches.get(index));query.setText("");find.performClick();}).show();
+        });
         allMovies.setOnClickListener(v->{genre.setSelection(0);query.setText("");find.performClick();});
         final int request=++movieRequest;
         find.setOnClickListener(v->{int pos=genre.getSelectedItemPosition();if(pos>=0&&pos<ids.size())loadMovies(active,ids.get(pos),query.getText().toString().trim(),1,results,message,find);});
         worker.execute(()->{try{Map<String,String> cats=active.movieCategories();runOnUiThread(()->{
             if(isDestroyed()||client!=active||!"Movies".equals(screen)||movieRequest!=request)return;
             ids.addAll(cats.keySet());names.addAll(cats.values());ArrayAdapter<String> choices=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
-            choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);genre.setAdapter(choices);find.setEnabled(true);tamilMovies.setEnabled(true);allMovies.setEnabled(true);find.performClick();
+            choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);genre.setAdapter(choices);find.setEnabled(true);tamilMovies.setEnabled(true);englishMovies.setEnabled(true);allMovies.setEnabled(true);find.performClick();
         });}catch(Exception e){runOnUiThread(()->{if(isDestroyed()||client!=active||!"Movies".equals(screen)||movieRequest!=request)return;
             message.setText("Movie categories unavailable. Try again or check your provider's VOD access.");action(results,"Retry",()->showPage("Movies"));});}});
     }

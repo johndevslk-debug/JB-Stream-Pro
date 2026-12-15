@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.2.6 prototype
+# JB Stream Pro — 0.2.7 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -27,3 +27,6 @@ Only TV, Movies and Favourite appear in bottom navigation; TV is the initial scr
 
 ## 0.2.6 Tamil shortcuts
 Live TV has dedicated Tamil TV, English, Sports and All TV filters. Tamil matching supports both Tamil and தமிழ் in provider channel names and categories; Add all still saves matching channels to Favourite. Movies has Tamil Movies and All Movies shortcuts. Tamil Movies uses actual provider category titles, offering a selection when multiple Tamil categories exist and a clear message when none exist. No News shortcut, no additional bottom tabs. Movie catalogue access remains provider-dependent and device testing is pending.
+
+## 0.2.7 movie shortcuts
+Movies now offers Tamil Movies, English Movies and All Movies. English Movies matches provider category labels containing English, with a category picker if multiple match; All Movies uses the existing unfiltered catalogue. Availability and playback remain provider-dependent.
