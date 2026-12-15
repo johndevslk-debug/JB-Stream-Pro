@@ -16,10 +16,19 @@ dependencies {
 
 // Optional artwork bundle supplied by the owner at the repository root.
 def approvedArtwork = rootProject.file('JB_Stream_Pro_Artwork.zip')
+def artworkParts = (1..3).collect { rootProject.file("JB_Stream_Pro_Artwork_Part${it}.zip") }
 def generatedArtwork = layout.buildDirectory.dir('generated/approvedArtwork')
 android.sourceSets.main.assets.srcDir(generatedArtwork)
 tasks.register('syncApprovedArtwork', Sync) {
-    from { approvedArtwork.exists() ? zipTree(approvedArtwork) : [] }
+    from {
+        if (artworkParts.every { it.exists() }) {
+            return artworkParts.collect { zipTree(it) }
+        }
+        if (artworkParts.any { it.exists() }) {
+            throw new GradleException('Upload all three JB Stream Pro artwork ZIPs to the repository root.')
+        }
+        return approvedArtwork.exists() ? zipTree(approvedArtwork) : []
+    }
     include 'design/**'
     into generatedArtwork
 }
