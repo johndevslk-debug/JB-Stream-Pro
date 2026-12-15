@@ -108,3 +108,6 @@ Separate Shows tab and dashboard shortcut. Discovers current Tamil show/serial/s
 
 ## 0.6.0 TV startup stability
 Precompute package membership once on the connection worker, avoid repetitive regex and UI counts, report connection stages, guard dashboard setup and prevent resume reconnect loops. Lower-memory splash decode. Saved MAC is preserved across updates; no subscriber MAC in source. Root cause not verified without device logs.
+
+## 0.6.1 Google TV focus
+Explicit focus targets on page/category transitions; first content tile, channel list, movie grid and episode list. Keep focus on the selected navigation tab while loading and move into content when available. Settings remains manually reachable by D-pad. Phone behavior unchanged. Physical remote verification pending.
