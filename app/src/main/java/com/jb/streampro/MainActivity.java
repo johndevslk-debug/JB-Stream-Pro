@@ -831,7 +831,7 @@ public class MainActivity extends Activity {
         load[0]=()->{
             if(!activeShow(active,request)||!foreground||requestBusy||movieDialog!=null||loading[0]||ended[0]||failed[0])return;
             loading[0]=true;final int current=page[0];counter.setText(shown.size()+" loaded · loading…");
-            worker.execute(()->{try{PortalClient.ShowPage data=active.shows(category,movieId,seasonId,query,current);runOnUiThread(()->{
+            worker.execute(()->{try{PortalClient.ShowPage data=active.shows(category,movieId,seasonId,query,current,newest);runOnUiThread(()->{
                 if(!activeShow(active,request))return;loading[0]=false;if(data.total>=0)total[0]=data.total;
                 boolean repeated=data.rawCount>0&&!pageKeys.add(data.key);
                 if(!repeated&&data.rawCount>0){
