@@ -13,3 +13,14 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer-rtsp:1.5.1'
     implementation 'androidx.media3:media3-ui:1.5.1'
 }
+
+// Optional artwork bundle supplied by the owner at the repository root.
+def approvedArtwork = rootProject.file('JB_Stream_Pro_Artwork.zip')
+def generatedArtwork = layout.buildDirectory.dir('generated/approvedArtwork')
+android.sourceSets.main.assets.srcDir(generatedArtwork)
+tasks.register('syncApprovedArtwork', Sync) {
+    from { approvedArtwork.exists() ? zipTree(approvedArtwork) : [] }
+    include 'design/**'
+    into generatedArtwork
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('syncApprovedArtwork') }
