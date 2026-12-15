@@ -236,9 +236,10 @@ final class PortalClient {
         final List<ShowItem> rows;final int total,rawCount,lastPage;final String key;
         ShowPage(List<ShowItem> rows,int total,int rawCount,int lastPage,String key){this.rows=rows;this.total=total;this.rawCount=rawCount;this.lastPage=lastPage;this.key=key;}
     }
-    ShowPage shows(String category,String movieId,String seasonId,String search,int page) throws Exception {
+    ShowPage shows(String category,String movieId,String seasonId,String search,int page) throws Exception {return shows(category,movieId,seasonId,search,page,true);}
+    ShowPage shows(String category,String movieId,String seasonId,String search,int page,boolean newestFirst) throws Exception {
         requireSession();
-        String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+"&sortby=added"+(search.isEmpty()?"":"&search="+enc(search));
+        String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+(newestFirst?"&sortby=added":"")+(search.isEmpty()?"":"&search="+enc(search));
         Object obj=call("vod","get_ordered_list",extra);
         JSONObject env=obj instanceof JSONObject?(JSONObject)obj:null;
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:env==null?null:env.optJSONArray("data");
