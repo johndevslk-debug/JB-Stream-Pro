@@ -19,6 +19,10 @@ import androidx.media3.exoplayer.source.LoadEventInfo;
 import androidx.media3.exoplayer.source.MediaLoadData;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.datasource.HttpDataSource;
+import org.videolan.libvlc.LibVLC;
+import org.videolan.libvlc.Media;
+import org.videolan.libvlc.MediaPlayer;
+import org.videolan.libvlc.util.VLCVideoLayout;
 import org.json.*;
 import java.io.*;
 import java.net.URI;
@@ -28,8 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @UnstableApi
 public class StreamActivity extends Activity {
     Handler h=new Handler(Looper.getMainLooper());
-    EditText direct,keyword,index,page; Spinner sample,length; CheckBox clear; TextView status; Button start,seekBack,seekAhead,stop,save,nextAudio,saveAll,auto;
-    PlayerView video; ExoPlayer player;
+    EditText direct,keyword,index,page; Spinner sample,length,engine; CheckBox clear; TextView status; Button start,seekBack,seekAhead,stop,save,nextAudio,saveAll,auto;
+    PlayerView video; ExoPlayer player; VLCVideoLayout vlcView; LibVLC libVlc; MediaPlayer vlc; int engineChoice=0; boolean compare=false; String compareId="";
     JSONObject report=new JSONObject(); JSONArray history=new JSONArray(); int testSeconds=60; boolean stability=false; long resolveStarted;
     AtomicBoolean cancel=new AtomicBoolean(); boolean busy=false,closed=false;
     long started,readyAt,bufferAt,bufferMs,bytes,drops,seekAt,seekTarget; int stalls; boolean firstFrame; long seekBufferMs; int seekStalls; boolean bufferingForSeek;
@@ -42,32 +46,35 @@ public class StreamActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(24,24,24,24);scroll.addView(root);setContentView(scroll);
-        TextView title=new TextView(this);title.setText("JB Advanced Stream Intelligence 4.3");title.setTextSize(24);root.addView(title);
+        TextView title=new TextView(this);title.setText("JB Multi-Engine Stream Intelligence 5.0");title.setTextSize(24);root.addView(title);
         TextView note=new TextView(this);note.setText("Authorized samples only. AUTO TEST runs seven sequential samples: two 180-second live tests, three 4K-category movies, one movie and one episode (30 seconds each). Stay on this screen. No media saved. Stop cancels the suite. Wi-Fi recommended.");root.addView(note);
         sample=new Spinner(this);sample.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Tamil live channel sample","Tamil movie sample","Tamil episode sample","Direct authorized stream URL","Tamil 4K movie category","Uninterrupted Tamil live stability","Targeted Tamil movie (keyword)"}));root.addView(sample);
+        engine=new Spinner(this);engine.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"ExoPlayer (Media3)","VLC (libVLC)","Compare ExoPlayer then VLC"}));root.addView(engine);
+        TextView mag=new TextView(this);mag.setText("MAG profile: automatic detection of model reported for your assigned portal profile; no device identity switching.");root.addView(mag);
         keyword=new EditText(this);keyword.setSingleLine(true);keyword.setHint("Optional channel/title/category keyword; required for targeted movie");root.addView(keyword);
         index=new EditText(this);index.setSingleLine(true);index.setInputType(InputType.TYPE_CLASS_NUMBER);index.setText("1");index.setHint("Matching sample number (1–100)");root.addView(index);
         page=new EditText(this);page.setSingleLine(true);page.setInputType(InputType.TYPE_CLASS_NUMBER);page.setText("1");page.setHint("VOD page (1–100; one page per category)");root.addView(page);
         length=new Spinner(this);length.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"60 seconds","120 seconds","180 seconds","30 seconds"}));root.addView(length);
         direct=new EditText(this);direct.setHint("Direct stream URL (only for direct mode)");direct.setSingleLine(true);direct.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);direct.setSaveEnabled(false);root.addView(direct);
         clear=new CheckBox(this);clear.setText("Allow HTTP streams (not encrypted)");clear.setChecked(getIntent().getBooleanExtra("http",false));root.addView(clear);
-        video=new PlayerView(this);video.setUseController(false);root.addView(video,new LinearLayout.LayoutParams(-1,(int)(200*getResources().getDisplayMetrics().density)));
+        video=new PlayerView(this);video.setUseController(false);root.addView(video,new LinearLayout.LayoutParams(-1,(int)(200*getResources().getDisplayMetrics().density)));vlcView=new VLCVideoLayout(this);root.addView(vlcView,new LinearLayout.LayoutParams(-1,(int)(200*getResources().getDisplayMetrics().density)));vlcView.setVisibility(android.view.View.GONE);
         start=button(root,"START ONE SAMPLE");seekBack=button(root,"TEST REWIND 10s");seekAhead=button(root,"TEST FORWARD 30s");stop=button(root,"STOP & SAVE SAMPLE");save=button(root,"EXPORT STREAM REPORT JSON");
         auto=button(root,"AUTO TEST — 7 SAMPLES");nextAudio=button(root,"TEST NEXT SUPPORTED AUDIO TRACK");saveAll=button(root,"EXPORT ALL STREAM SAMPLES");
         status=new TextView(this);root.addView(status);status.setText("Ready. Portal samples use the assigned profile from the previous screen.");
-        start.setOnClickListener(v->begin());stop.setOnClickListener(v->{suite=false;h.removeCallbacksAndMessages(null);if(busy)finishTest("user stopped");else{status.setText("Suite stopped. Export saved samples.");controls(false);}});auto.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Automatic stream diagnostics").setMessage("Runs about eight and a half minutes of media playback, plus link resolution, one stream at a time. May use substantial data. Stop at any time. Export all samples afterward.").setNegativeButton("Cancel",null).setPositiveButton("Run",(d,w)->{if(busy||suite||AuditService.running)return;suite=true;suitePos=0;suiteId=java.util.UUID.randomUUID().toString();nextSuite();}).show());seekBack.setOnClickListener(v->seek(-10000));seekAhead.setOnClickListener(v->seek(30000));
-        save.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_stream_intelligence_v43.json");startActivityForResult(i,77);});
-        nextAudio.setOnClickListener(v->switchAudio());saveAll.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_advanced_samples_v43.json");startActivityForResult(i,78);});
+        start.setOnClickListener(v->begin());stop.setOnClickListener(v->{suite=false;compare=false;h.removeCallbacksAndMessages(null);if(busy)finishTest("user stopped");else{status.setText("Suite stopped. Export saved samples.");controls(false);}});auto.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Automatic stream diagnostics").setMessage("Runs about eight and a half minutes of media playback, plus link resolution, one stream at a time. May use substantial data. Stop at any time. Export all samples afterward.").setNegativeButton("Cancel",null).setPositiveButton("Run",(d,w)->{if(busy||suite||AuditService.running)return;compare=false;engine.setSelection(0);suite=true;suitePos=0;suiteId=java.util.UUID.randomUUID().toString();nextSuite();}).show());seekBack.setOnClickListener(v->seek(-10000));seekAhead.setOnClickListener(v->seek(30000));
+        save.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_stream_intelligence_v50.json");startActivityForResult(i,77);});
+        nextAudio.setOnClickListener(v->switchAudio());saveAll.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_multi_engine_samples_v50.json");startActivityForResult(i,78);});
         try(FileInputStream in=new FileInputStream(new File(getFilesDir(),"stream-history.json"))){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);history=new JSONArray(b.toString("UTF-8"));}catch(Exception ignored){}
         controls(false);
     }
     Button button(LinearLayout root,String text){Button b=new Button(this);b.setText(text);root.addView(b);return b;}
-    void controls(boolean active){start.setEnabled(!active&&!suite);auto.setEnabled(!active&&!suite);stop.setEnabled(active||suite);seekBack.setEnabled(active&&!stability&&!suite);seekAhead.setEnabled(active&&!stability&&!suite);nextAudio.setEnabled(active&&!stability&&!suite);save.setEnabled(!active&&!suite&&report.has("result"));saveAll.setEnabled(!active&&!suite&&history.length()>0);sample.setEnabled(!active&&!suite);keyword.setEnabled(!active&&!suite);index.setEnabled(!active&&!suite);page.setEnabled(!active&&!suite);length.setEnabled(!active&&!suite);clear.setEnabled(!active&&!suite);direct.setEnabled(!active&&!suite);}
+    void controls(boolean active){start.setEnabled(!active&&!suite&&!compare);auto.setEnabled(!active&&!suite&&!compare);stop.setEnabled(active||suite||compare);seekBack.setEnabled(active&&!stability&&!suite&&!compare&&engineChoice==0);seekAhead.setEnabled(active&&!stability&&!suite&&!compare&&engineChoice==0);nextAudio.setEnabled(active&&!stability&&!suite&&!compare&&engineChoice==0);save.setEnabled(!active&&!suite&&!compare&&report.has("result"));saveAll.setEnabled(!active&&!suite&&!compare&&history.length()>0);engine.setEnabled(!active&&!suite&&!compare);sample.setEnabled(!active&&!suite);keyword.setEnabled(!active&&!suite);index.setEnabled(!active&&!suite);page.setEnabled(!active&&!suite);length.setEnabled(!active&&!suite);clear.setEnabled(!active&&!suite);direct.setEnabled(!active&&!suite);}
     void nextSuite(){if(!suite||closed)return;if(suitePos>=plan.length){suite=false;status.setText("Automatic suite complete. Export all stream samples.");controls(false);return;}int[] p=plan[suitePos];sample.setSelection(p[0]);index.setText(String.valueOf(p[1]));page.setText("1");keyword.setText("");length.setSelection(p[2]);begin();}
     void begin(){
         if(busy||AuditService.running){status.setText("Stop the catalog scan first.");return;}
-        final int kind=sample.getSelectedItemPosition();final String entered=direct.getText().toString().trim();final boolean allow=clear.isChecked();final String query=keyword.getText().toString().trim().toLowerCase(Locale.ROOT);final int pick,p;try{pick=Integer.parseInt(index.getText().toString());p=Integer.parseInt(page.getText().toString());if(pick<1||pick>100||p<1||p>100)throw new Exception();}catch(Exception e){status.setText("Enter sample number and VOD page between 1 and 100.");return;}if(kind==6&&query.isEmpty()){status.setText("Enter a title or format keyword, for example HEVC, Atmos, HDR or Dolby.");return;}stability=kind==5;testSeconds=new int[]{60,120,180,30}[length.getSelectedItemPosition()];if(stability&&testSeconds<120)testSeconds=120;resolveStarted=SystemClock.elapsedRealtime();
-        final AtomicBoolean job=new AtomicBoolean();cancel=job;busy=true;report=new JSONObject();put(report,"format_version",43);if(suite){put(report,"suite_id",suiteId);put(report,"suite_sample_number",suitePos+1);put(report,"suite_total",plan.length);}put(report,"timestamp_ms",System.currentTimeMillis());put(report,"sample_type",new String[]{"live","movie","episode","direct","4k_category","live_stability","targeted_movie"}[kind]);put(report,"engine","Media3 1.5.1");put(report,"android_sdk",android.os.Build.VERSION.SDK_INT);put(report,"test_seconds",testSeconds);put(report,"sample_index",pick);put(report,"vod_page",p);put(report,"uninterrupted_test",stability);
+        if(!compare){engineChoice=engine.getSelectedItemPosition();if(engineChoice==2){compare=true;compareId=java.util.UUID.randomUUID().toString();engineChoice=0;}}
+        final int kind=sample.getSelectedItemPosition();final String entered=direct.getText().toString().trim();final boolean allow=clear.isChecked();final String query=keyword.getText().toString().trim().toLowerCase(Locale.ROOT);final int pick,p;try{pick=Integer.parseInt(index.getText().toString());p=Integer.parseInt(page.getText().toString());if(pick<1||pick>100||p<1||p>100)throw new Exception();}catch(Exception e){compare=false;status.setText("Enter sample number and VOD page between 1 and 100.");controls(false);return;}if(kind==6&&query.isEmpty()){compare=false;status.setText("Enter a title or format keyword, for example HEVC, Atmos, HDR or Dolby.");controls(false);return;}stability=kind==5;testSeconds=new int[]{60,120,180,30}[length.getSelectedItemPosition()];if(stability&&testSeconds<120)testSeconds=120;resolveStarted=SystemClock.elapsedRealtime();
+        final AtomicBoolean job=new AtomicBoolean();cancel=job;busy=true;report=new JSONObject();put(report,"format_version",50);if(compare)put(report,"comparison_id",compareId);if(suite){put(report,"suite_id",suiteId);put(report,"suite_sample_number",suitePos+1);put(report,"suite_total",plan.length);}put(report,"timestamp_ms",System.currentTimeMillis());put(report,"sample_type",new String[]{"live","movie","episode","direct","4k_category","live_stability","targeted_movie"}[kind]);put(report,"engine",engineChoice==0?"Media3 1.5.1":"libVLC 3.6.5");put(report,"mag_model_mode","reported_assigned_profile");put(report,"android_sdk",android.os.Build.VERSION.SDK_INT);put(report,"test_seconds",testSeconds);put(report,"sample_index",pick);put(report,"vod_page",p);put(report,"uninterrupted_test",stability);
         lastHttpStatus=0;playingWindow=false;readyAt=bufferAt=bufferMs=bytes=drops=seekAt=seekTarget=0;stalls=0;seekStalls=0;seekBufferMs=0;bufferingForSeek=false;firstFrame=false;
         controls(true);status.setText((suite?"Auto "+(suitePos+1)+"/"+plan.length+" · ":"")+"Resolving authorized sample…");
         new Thread(()->{
@@ -80,7 +87,7 @@ public class StreamActivity extends Activity {
                     final String hint=path.endsWith(".m3u8")?"HLS":path.endsWith(".mpd")?"DASH":path.endsWith(".mp4")?"MP4":path.endsWith(".mkv")?"Matroska":path.endsWith(".ts")?"MPEG-TS":"unknown";
                     h.post(()->{if(!closed&&busy&&cancel==job&&!job.get()){put(report,"resolve_ms",SystemClock.elapsedRealtime()-resolveStarted);put(report,"sample_metadata",selected);put(report,"transport_scheme",scheme);put(report,"url_extension_hint",hint);play(url);}});
                 }
-            }catch(Exception ex){h.post(()->{if(!closed&&busy&&cancel==job&&!job.get()){put(report,"resolve_error_type",ex.getClass().getSimpleName());if(ex instanceof InspectorActivity.Collector.End){String msg=ex.getMessage();if(msg!=null&&(msg.contains("HTTP 401")||msg.contains("HTTP 403")||msg.contains("HTTP 429")))suite=false;}finishTest(ex instanceof InspectorActivity.Collector.End?ex.getMessage():"No matching authorized sample or resolution failed. Change keyword/sample/page or use direct URL.");}});}
+            }catch(Exception ex){h.post(()->{if(!closed&&busy&&cancel==job&&!job.get()){put(report,"resolve_error_type",ex.getClass().getSimpleName());if(ex instanceof InspectorActivity.Collector.End){String msg=ex.getMessage();if(msg!=null&&(msg.contains("HTTP 401")||msg.contains("HTTP 403")||msg.contains("HTTP 429"))){suite=false;compare=false;}}finishTest(ex instanceof InspectorActivity.Collector.End?ex.getMessage():"No matching authorized sample or resolution failed. Change keyword/sample/page or use direct URL.");}});}
         },"jb-resolve").start();
     }
     String resolveSample(int kind,boolean allow,AtomicBoolean job,String query,int pick,int pageNumber,JSONObject selected)throws Exception{
@@ -91,7 +98,7 @@ public class StreamActivity extends Activity {
         if(!(hs instanceof JSONObject))throw new IOException();
         c.token=((JSONObject)hs).optString("token","");if(c.token.isEmpty()||c.token.indexOf('\n')>=0||c.token.indexOf('\r')>=0)throw new IOException();
         try{
-            c.request("stb","get_profile","",false);
+            Object profile=c.request("stb","get_profile","",false);String model="unknown";if(profile instanceof JSONObject){JSONObject p=(JSONObject)profile;for(String key:new String[]{"stb_type","stb_model","model","device_model"}){String v=p.optString(key,"").trim().toUpperCase(Locale.ROOT);if(v.matches("MAG[0-9]{3,4}[A-Z0-9._-]{0,12}")){model=v;break;}}}put(selected,"reported_mag_model",model);
             String command="",type=(kind==0||kind==5)?"itv":"vod";int matches=0;boolean live=kind==0||kind==5;
             if(live){
                 HashSet<String> ids=new HashSet<>();JSONArray g=InspectorActivity.Collector.rows(c.request("itv","get_genres","",false));
@@ -139,6 +146,7 @@ public class StreamActivity extends Activity {
     static String params(String c,String m,String s,String e){return "&category="+c+"&movie_id="+m+"&season_id="+s+"&episode_id="+e+"&fav=0&hd=0&not_ended=0&sortby=added"+(!m.equals("0")?"&p=1":"");}
     static String cmd(JSONObject o){String s=o.optString("cmd",o.optString("command","")).trim();return s.equals("null")||s.equals("false")||s.equals("0")?"":s;}
     void play(String url){
+        if(engineChoice==1){playVlc(url);return;}vlcView.setVisibility(android.view.View.GONE);video.setVisibility(android.view.View.VISIBLE);
         started=SystemClock.elapsedRealtime();playingWindow=true;player=new ExoPlayer.Builder(this).build();video.setPlayer(player);
         player.addListener(new Player.Listener(){
             @Override public void onPlaybackStateChanged(int state){
@@ -149,17 +157,35 @@ public class StreamActivity extends Activity {
             }
             @Override public void onRenderedFirstFrame(){if(!firstFrame){firstFrame=true;put(report,"first_video_frame_ms",SystemClock.elapsedRealtime()-started);}}
             @Override public void onTracksChanged(Tracks tracks){snapshot();}
-            @Override public void onPlayerError(PlaybackException e){put(report,"playback_error_code",e.errorCode);put(report,"playback_error_name",e.getErrorCodeName());int code=httpCode(e);if(code>0){lastHttpStatus=code;put(report,"fatal_http_status",code);}if(code==401||code==403||code==429)suite=false;finishTest("playback failed");}
+            @Override public void onPlayerError(PlaybackException e){put(report,"playback_error_code",e.errorCode);put(report,"playback_error_name",e.getErrorCodeName());int code=httpCode(e);if(code>0){lastHttpStatus=code;put(report,"fatal_http_status",code);}if(code==401||code==403||code==429){suite=false;compare=false;}finishTest("playback failed");}
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos,Player.PositionInfo newPos,int reason){if(seekAt>0)h.postDelayed(()->checkSeek(),1000);}
         });
         player.addAnalyticsListener(new AnalyticsListener(){
             @Override public void onLoadCompleted(EventTime t,LoadEventInfo info,MediaLoadData data){bytes+=info.bytesLoaded;}
-            @Override public void onLoadError(EventTime t,LoadEventInfo info,MediaLoadData data,IOException error,boolean wasCanceled){int code=httpCode(error);JSONArray events=report.optJSONArray("load_errors");if(events==null)events=new JSONArray();if(events.length()<50){JSONObject item=new JSONObject();put(item,"http_status",code>0?code:JSONObject.NULL);put(item,"data_type",data.dataType);put(item,"track_type",data.trackType);put(item,"elapsed_ms",SystemClock.elapsedRealtime()-started);put(item,"bytes_loaded",info.bytesLoaded);put(item,"canceled",wasCanceled);events.put(item);put(report,"load_errors",events);}if(code>0)lastHttpStatus=code;if(code==401||code==403||code==429)suite=false;}
+            @Override public void onLoadError(EventTime t,LoadEventInfo info,MediaLoadData data,IOException error,boolean wasCanceled){int code=httpCode(error);JSONArray events=report.optJSONArray("load_errors");if(events==null)events=new JSONArray();if(events.length()<50){JSONObject item=new JSONObject();put(item,"http_status",code>0?code:JSONObject.NULL);put(item,"data_type",data.dataType);put(item,"track_type",data.trackType);put(item,"elapsed_ms",SystemClock.elapsedRealtime()-started);put(item,"bytes_loaded",info.bytesLoaded);put(item,"canceled",wasCanceled);events.put(item);put(report,"load_errors",events);}if(code>0)lastHttpStatus=code;if(code==401||code==403||code==429){suite=false;compare=false;}}
             @Override public void onDroppedVideoFrames(EventTime t,int count,long elapsedMs){drops+=count;}
             @Override public void onVideoDecoderInitialized(EventTime t,String name,long initializedTimestampMs,long initializationDurationMs){put(report,"video_decoder",name);}
             @Override public void onAudioDecoderInitialized(EventTime t,String name,long initializedTimestampMs,long initializationDurationMs){put(report,"audio_decoder",name);}
         });
         player.setMediaItem(MediaItem.fromUri(Uri.parse(url)));player.prepare();player.play();h.postDelayed(timeout,testSeconds*1000L);h.postDelayed(tick,1000);
+    }
+    void playVlc(String url){
+        started=SystemClock.elapsedRealtime();playingWindow=true;video.setVisibility(android.view.View.GONE);vlcView.setVisibility(android.view.View.VISIBLE);
+        put(report,"metric_note","VLC Playing event and video output attachment are not measured first decoded frame. Unsupported metrics omitted.");
+        try{
+            libVlc=new LibVLC(this,new ArrayList<String>());vlc=new MediaPlayer(libVlc);final MediaPlayer current=vlc;
+            vlc.attachViews(vlcView,null,false,false);
+            vlc.setEventListener(e->{final int type=e.type;final float percent=type==MediaPlayer.Event.Buffering?e.getBuffering():0;h.post(()->{
+                if(!busy||vlc!=current)return;long now=SystemClock.elapsedRealtime();
+                if(type==MediaPlayer.Event.Playing){if(readyAt==0){readyAt=now;put(report,"playing_event_ms",now-started);}if(bufferAt>0){bufferMs+=now-bufferAt;bufferAt=0;}}
+                if(type==MediaPlayer.Event.Buffering&&readyAt>0){if(percent<100&&bufferAt==0){bufferAt=now;stalls++;}else if(percent>=100&&bufferAt>0){bufferMs+=now-bufferAt;bufferAt=0;}}
+                if(type==MediaPlayer.Event.Vout&&!report.has("video_output_event_ms"))put(report,"video_output_event_ms",now-started);
+                if(type==MediaPlayer.Event.EncounteredError){put(report,"playback_error_name","VLC EncounteredError (HTTP status unavailable)");compare=false;finishTest("playback failed");}
+                if(type==MediaPlayer.Event.EndReached)finishTest("stream ended");
+            });});
+            Media m=new Media(libVlc,Uri.parse(url));m.setHWDecoderEnabled(true,false);vlc.setMedia(m);m.release();vlc.play();
+            h.postDelayed(timeout,testSeconds*1000L);h.postDelayed(tick,1000);
+        }catch(Exception|LinkageError e){put(report,"playback_error_name",e.getClass().getSimpleName());compare=false;finishTest("VLC initialization failed");}
     }
     static int httpCode(Throwable e){for(int i=0;e!=null&&i<12;i++,e=e.getCause())if(e instanceof HttpDataSource.InvalidResponseCodeException)return ((HttpDataSource.InvalidResponseCodeException)e).responseCode;return -1;}
     void snapshot(){
@@ -186,14 +212,15 @@ public class StreamActivity extends Activity {
         if(!ok&&elapsed<4500)return;JSONArray list=report.optJSONArray("seek_tests");if(list==null)list=new JSONArray();JSONObject row=new JSONObject();put(row,"target_ms",seekTarget);put(row,"observed_ms",player.getCurrentPosition());put(row,"elapsed_ms",elapsed);put(row,"position_reached",ok);list.put(row);put(report,"seek_tests",list);seekAt=0;status.setText(ok?"Seek position reached (player-reported).":"Seek not confirmed.");
     }
     void finishTest(String reason){
-        if(!busy)return;busy=false;cancel.set(true);h.removeCallbacksAndMessages(null);playingWindow=false;put(report,"completed_requested_window",reason.equals("sample time limit reached")&&readyAt>0&&firstFrame);if(lastHttpStatus>0)put(report,"last_observed_http_status",lastHttpStatus);
+        if(!busy)return;busy=false;cancel.set(true);h.removeCallbacksAndMessages(null);playingWindow=false;put(report,"completed_requested_window",reason.equals("sample time limit reached")&&readyAt>0&&(engineChoice==1||firstFrame));if(lastHttpStatus>0)put(report,"last_observed_http_status",lastHttpStatus);
         if(player!=null){snapshot();if(seekAt>0){put(report,"seek_pending_at_stop",true);seekAt=0;}if(bufferAt>0){if(bufferingForSeek)seekBufferMs+=SystemClock.elapsedRealtime()-bufferAt;else bufferMs+=SystemClock.elapsedRealtime()-bufferAt;}put(report,"sample_elapsed_ms",SystemClock.elapsedRealtime()-started);video.setPlayer(null);player.release();player=null;}
-        put(report,"buffer_events_after_ready_excluding_seek",stalls);put(report,"buffer_ms_after_ready_excluding_seek",bufferMs);put(report,"seek_buffer_events",seekStalls);put(report,"seek_buffer_ms",seekBufferMs);put(report,"completed_load_bytes",bytes);put(report,"dropped_frames",drops);put(report,"result",reason);
+        if(vlc!=null){try{put(report,"seekable",vlc.isSeekable());long d=vlc.getLength();if(d>0)put(report,"duration_ms",d);put(report,"player_time_ms",vlc.getTime());}catch(Exception ignored){}if(bufferAt>0)bufferMs+=SystemClock.elapsedRealtime()-bufferAt;put(report,"sample_elapsed_ms",SystemClock.elapsedRealtime()-started);try{vlc.setEventListener(null);vlc.stop();vlc.detachViews();vlc.release();}catch(Exception ignored){}vlc=null;}if(libVlc!=null){try{libVlc.release();}catch(Exception ignored){}libVlc=null;}
+        put(report,"buffer_events_after_ready_excluding_seek",stalls);put(report,"buffer_ms_after_ready_excluding_seek",bufferMs);put(report,"seek_buffer_events",seekStalls);put(report,"seek_buffer_ms",seekBufferMs);if(engineChoice==0){put(report,"completed_load_bytes",bytes);put(report,"dropped_frames",drops);}put(report,"result",reason);
         try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"stream-report.json"))){out.write(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(Exception ignored){}
         history.put(report);if(history.length()>30){JSONArray trimmed=new JSONArray();for(int i=history.length()-30;i<history.length();i++)trimmed.put(history.opt(i));history=trimmed;}try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"stream-history.json"))){out.write(history.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(Exception ignored){}
-        status.setText(reason+" — export report. Ready: "+report.optLong("ready_ms",-1)+" ms, stalls: "+stalls);controls(false);if(suite){suitePos++;h.postDelayed(()->nextSuite(),1500);}
+        status.setText(reason+" — export report. Ready: "+report.optLong("ready_ms",-1)+" ms, stalls: "+stalls);controls(false);if(suite){suitePos++;h.postDelayed(()->nextSuite(),1500);}else if(compare){if(engineChoice==0&&reason.equals("sample time limit reached")&&firstFrame){engineChoice=1;h.postDelayed(()->begin(),2000);}else{compare=false;status.setText("Comparison ended. Export all stream samples.");controls(false);}}
     }
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if((req!=77&&req!=78)||result!=RESULT_OK||data==null||data.getData()==null)return;try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write((req==78?history.toString(2):report.toString(2)).getBytes(java.nio.charset.StandardCharsets.UTF_8));status.setText("Stream report exported.");}catch(Exception e){status.setText("Export failed.");}}
-    @Override protected void onStop(){suite=false;h.removeCallbacksAndMessages(null);finishTest("activity left foreground");controls(false);super.onStop();}
+    @Override protected void onStop(){suite=false;compare=false;h.removeCallbacksAndMessages(null);finishTest("activity left foreground");controls(false);super.onStop();}
     @Override protected void onDestroy(){closed=true;h.removeCallbacksAndMessages(null);super.onDestroy();}
 }
