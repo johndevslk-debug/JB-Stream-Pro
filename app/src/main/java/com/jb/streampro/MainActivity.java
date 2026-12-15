@@ -40,7 +40,8 @@ public class MainActivity extends Activity {
     private WelcomeIntro welcomeIntro;
     private java.util.concurrent.atomic.AtomicBoolean catalogueCancel;
     private android.app.AlertDialog catalogueProgress;
-    private java.io.File lastCatalogue;
+    private java.io.File lastCatalogue,lastIntelligence;
+    private static final int SAVE_INTELLIGENCE=813;
     private static final int SAVE_CATALOGUE=812;
     private android.app.Dialog startupDialog;
     private static final String AUTO_TAMIL="auto_tamil_fullscreen";
@@ -184,7 +185,7 @@ public class MainActivity extends Activity {
         Button showsShortcut=movieTile("தமிழ் நிகழ்ச்சிகள் / TV Shows","Super Singer • Reality • Series");add(landingBody,showsShortcut);showsShortcut.setOnClickListener(v->showPage("Shows"));
         add(landingBody,heading("திரைப்படங்கள் / Movies",television?19:18));
         addTvTiles(landingBody,new String[]{"தமிழ் Movies","EN\nEnglish Movies","▤\nAll Movies"},new String[]{"tamil","english","all"},true);
-        if(television){LinearLayout extra=new LinearLayout(this);landingBody.addView(extra,new LinearLayout.LayoutParams(-1,-2));for(String label:new String[]{"English TV","All TV","All Sports"}){Button item=button(label);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(4),dp(4),dp(4),dp(4));extra.addView(item,p);item.setOnClickListener(v->openTvBrowse("English TV".equals(label)?"English":"All Sports".equals(label)?"Sports":""));}}else{Button pullCatalogue=button("Pull Tamil channels & movies  /  பட்டியல்");add(landingBody,pullCatalogue);pullCatalogue.setOnClickListener(v->startCatalogueExport());}
+        if(television){LinearLayout extra=new LinearLayout(this);landingBody.addView(extra,new LinearLayout.LayoutParams(-1,-2));for(String label:new String[]{"English TV","All TV","All Sports"}){Button item=button(label);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(4),dp(4),dp(4),dp(4));extra.addView(item,p);item.setOnClickListener(v->openTvBrowse("English TV".equals(label)?"English":"All Sports".equals(label)?"Sports":""));}}else{Button pullCatalogue=button("Pull Tamil channels & movies  /  பட்டியல்");add(landingBody,pullCatalogue);pullCatalogue.setOnClickListener(v->startCatalogueExport());Button intelligence=button("Pull Server Intelligence (JSON)");add(landingBody,intelligence);intelligence.setOnClickListener(v->startIntelligence());}
         tvBrowse=column();pageTv.addView(tvBrowse,new LinearLayout.LayoutParams(-1,0,1));
         Button backToTv=button("‹ Back to TV categories");add(tvBrowse,backToTv);backToTv.setOnClickListener(v->showPage("TV"));
         LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER_VERTICAL);tvBrowse.addView(tools);
@@ -516,7 +517,7 @@ public class MainActivity extends Activity {
             if(settings.getParent()!=null)((android.view.ViewGroup)settings.getParent()).removeView(settings);c.addView(settings);settings.setVisibility(View.VISIBLE);
             action(c,"Back to Settings",()->showPage("Settings"));
         }else if("Settings".equals(target)){
-            LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Smart Organize / தானாக ஒழுங்குபடுத்து",()->smartOrganize());action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));
+            LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Smart Organize / தானாக ஒழுங்குபடுத்து",()->smartOrganize());action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));action(c,"Pull Server Intelligence (JSON)",()->startIntelligence());action(c,"Share last intelligence JSON",()->shareIntelligence());
             Switch auto=new Switch(this);auto.setText("Auto-play Tamil TV in fullscreen");auto.setTextColor(FG);auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false));add(c,auto);
             TextView explain=text("On launch, play the last opened Tamil channel, or the first matching Tamil channel. Back returns to the main menu.",13);explain.setTextColor(MUTED);add(c,explain);
             Switch autoMovies=new Switch(this);autoMovies.setText("Open தமிழ் Movies on startup");autoMovies.setTextColor(FG);autoMovies.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false));add(c,autoMovies);
@@ -527,7 +528,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.6.6",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.6.7",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -575,6 +576,23 @@ public class MainActivity extends Activity {
                 }catch(RuntimeException e){busy(false);status.setText("Smart Organize: dashboard update failed. Reload saved portal.");}
             });
         }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&client==active){busy(false);status.setText("Smart Organize could not refresh; previous catalogue kept. Check your connection.");}});}});
+    }
+    private void startIntelligence(){
+        if(client==null){status.setText("Connect your authorized portal first.");return;}
+        if(requestBusy||catalogueCancel!=null){status.setText("Finish current request first.");return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Pull Server Intelligence").setMessage("Export Tamil channel metadata, VOD category and page samples, episode structure and EPG diagnostics. No credentials or playback URLs. This is a bounded sample, not the full catalogue.").setNegativeButton("Cancel",null).setPositiveButton("Pull JSON",(d,w)->runIntelligence()).show();
+    }
+    private void runIntelligence(){
+        if(client==null||requestBusy||catalogueCancel!=null)return;
+        final PortalClient active=client;final java.util.concurrent.atomic.AtomicBoolean stop=new java.util.concurrent.atomic.AtomicBoolean(false);catalogueCancel=stop;busy(true);
+        TextView progress=text("Preparing server intelligence…",16);progress.setPadding(dp(24),dp(18),dp(24),dp(18));
+        catalogueProgress=new android.app.AlertDialog.Builder(this).setTitle("Pull Server Intelligence").setView(progress).setCancelable(false).setNegativeButton("Stop",null).create();catalogueProgress.show();catalogueProgress.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{stop.set(true);progress.setText("Finishing current request…");v.setEnabled(false);});
+        worker.execute(()->{java.io.File result=null;try{result=IntelligenceExport.pull(active,getCacheDir(),stop,message->runOnUiThread(()->{if(!isDestroyed()&&catalogueCancel==stop&&!stop.get())progress.setText(message);}));}catch(Exception ignored){}final java.io.File done=result;
+            runOnUiThread(()->{if(isDestroyed()||catalogueCancel!=stop)return;catalogueCancel=null;busy(false);if(catalogueProgress!=null){catalogueProgress.dismiss();catalogueProgress=null;}if(done==null){status.setText("Intelligence export failed.");return;}lastIntelligence=done;status.setText("Intelligence JSON ready.");if(foreground)shareIntelligence();});});
+    }
+    private void shareIntelligence(){
+        java.io.File file=new java.io.File(getCacheDir(),"catalogue_share/jb_server_intelligence.json");if(!file.isFile()){status.setText("Pull Server Intelligence first.");return;}lastIntelligence=file;
+        new android.app.AlertDialog.Builder(this).setTitle("Server intelligence ready").setMessage("Review the JSON before sharing. It contains sampled metadata and sanitized field structures, not a complete catalogue or verified playback results.").setNegativeButton("Close",null).setNeutralButton("Save JSON",(d,w)->{android.content.Intent save=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);save.addCategory(android.content.Intent.CATEGORY_OPENABLE);save.setType("application/json");save.putExtra(android.content.Intent.EXTRA_TITLE,"jb_server_intelligence.json");try{startActivityForResult(save,SAVE_INTELLIGENCE);}catch(Exception e){status.setText("File saver unavailable; use Share.");}}).setPositiveButton("Share",(d,w)->{try{android.net.Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".catalogue",file);android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND);send.setType("application/json");send.putExtra(android.content.Intent.EXTRA_STREAM,uri);send.setClipData(android.content.ClipData.newRawUri("JB intelligence",uri));send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(android.content.Intent.createChooser(send,"Share JSON to ChatGPT"));}catch(Exception e){status.setText("Share unavailable; use Save JSON.");}}).show();
     }
     private void startCatalogueExport(){
         if(client==null){new android.app.AlertDialog.Builder(this).setTitle("Connect portal first").setMessage("Connect your authorized service before exporting its catalogue.").setPositiveButton("OK",null).show();return;}
@@ -626,13 +644,13 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
-        if(request!=SAVE_CATALOGUE||result!=RESULT_OK||data==null||data.getData()==null)return;
-        java.io.File file=lastCatalogue;
+        if((request!=SAVE_CATALOGUE&&request!=SAVE_INTELLIGENCE)||result!=RESULT_OK||data==null||data.getData()==null)return;
+        java.io.File file=request==SAVE_INTELLIGENCE?lastIntelligence:lastCatalogue;
         if(file==null||!file.isFile()){status.setText("Catalogue no longer available.");return;}
         try(java.io.InputStream in=new java.io.FileInputStream(file);java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){
             if(out==null)throw new java.io.IOException("No destination");
             byte[] buf=new byte[16384];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
-            status.setText("Catalogue saved. Attach the CSV in ChatGPT.");
+            status.setText(request==SAVE_INTELLIGENCE?"JSON saved. Attach in ChatGPT.":"Catalogue saved. Attach the CSV in ChatGPT.");
         }catch(Exception e){status.setText("Could not save catalogue.");}
     }
     private boolean activeShow(PortalClient active,int request){return !isDestroyed()&&client==active&&"Shows".equals(screen)&&showRequest==request;}

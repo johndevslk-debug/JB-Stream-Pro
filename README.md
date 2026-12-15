@@ -126,3 +126,6 @@ Front toolbar MAC ID dropdown opens a remote-friendly saved-profile chooser, wit
 
 ## 0.6.6 Tamil channel classification
 Exclude Kuwait / KW KTV and Ethra variants from Tamil virtual packages and Tamil-only CSV, even when a shared KTV name or mislabelled category would otherwise match. Explicit Arabic-only language metadata is also excluded. Genuine Tamil KTV retained; other channels remain accessible in All TV. Smart Organize recomputes package membership.
+
+## 0.6.7 Server Intelligence JSON
+Mobile dashboard and Settings export bounded Tamil channel metadata, classifier decisions, category lists, first two VOD pages per category, up to five series hierarchy samples and three EPG samples. Only allowlisted metadata and field types, redacted text, presence flags for commands/artwork; no raw bodies, credentials, URLs or create_link calls. Explicit partial coverage, cancellation and timing. Share/save JSON. Existing CSV retained. Provider/device testing required.

@@ -115,6 +115,11 @@ final class PortalClient {
         for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;String id=o.optString("id",""),title=o.optString("title","");if(!id.isEmpty()&&!title.isEmpty()&&!"*".equals(id))result.put(id,title);}
         return result;
     }
+    Object intelligenceChannels() throws Exception {requireSession();return call("itv","get_all_channels","");}
+    Object intelligenceVod(String category,String movieId,String seasonId,String query,int page)throws Exception{
+        requireSession();return call("vod","get_ordered_list","&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+"&sortby=added"+(query.isEmpty()?"":"&search="+enc(query)));
+    }
+    Object intelligenceEpg(String id)throws Exception{requireSession();return call("itv","get_short_epg","&ch_id="+enc(id)+"&size=5");}
     List<Channel> catalogueChannels() throws Exception {
         requireSession();
         Object payload=call("itv","get_all_channels", "");
