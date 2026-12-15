@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.3.7 prototype
+# JB Stream Pro — 0.3.8 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -57,3 +57,6 @@ The first-run TV activation card displays only the generated device MAC and its 
 
 ## 0.3.7 TV remote channel switching
 Live fullscreen dialogs intercept Android CHANNEL_UP/DOWN and MEDIA_NEXT/PREVIOUS keys; D-pad up/down also switches channels while playback controls are hidden on TV. Changes use the current filtered channel order (including favourites), wrap at either end and reuse the existing player and dialog. One request at a time; closing fullscreen invalidates any pending switch. Movie playback is unaffected. TV remote mapping and actual playback require device testing.
+
+## 0.3.8 recently added movies
+Movies opens with a Recently Added Movies shortcut above the language groups; provider-labelled recently added categories are prioritized inside each group. VOD catalogue requests include sortby=added, with a descending added-timestamp sort within each returned page when all movies have valid metadata. If dates are missing, provider order is retained. Global newest-first order depends on the portal honoring the sort parameter; no claim about live catalogue ordering or hourly sync. Existing movie category navigation and remote playback retained.

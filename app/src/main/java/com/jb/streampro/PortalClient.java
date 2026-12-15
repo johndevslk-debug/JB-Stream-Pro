@@ -125,11 +125,21 @@ final class PortalClient {
     }
     static final class Movie {
         final String id,name,command,year,description;
-        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=o.optString("description","");}
+        final long added;
+        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=o.optString("description","");added=addedTime(o);}
+        private static long addedTime(JSONObject o){
+            for(String key:new String[]{"added","added_at","date_added","created_at"}){
+                String value=o.optString(key,"").trim();if(value.isEmpty())continue;
+                try{long epoch=Long.parseLong(value);if(epoch>=1000000000000L&&epoch<10000000000000L)return epoch;if(epoch>=1000000000L&&epoch<10000000000L)return epoch*1000L;}catch(NumberFormatException ignored){}
+                for(String pattern:new String[]{"yyyy-MM-dd HH:mm:ss","yyyy-MM-dd'T'HH:mm:ssXXX","yyyy-MM-dd"}){
+                    try{java.text.SimpleDateFormat f=new java.text.SimpleDateFormat(pattern,Locale.ROOT);f.setLenient(false);f.setTimeZone(TimeZone.getTimeZone("UTC"));java.text.ParsePosition pos=new java.text.ParsePosition(0);Date d=f.parse(value,pos);if(d!=null&&pos.getIndex()==value.length()&&d.getTime()>0)return d.getTime();}catch(IllegalArgumentException ignored){}
+                }
+            }return 0;
+        }
     }
     static final class MoviePage {
-        final List<Movie> rows; final boolean more;
-        MoviePage(List<Movie> rows,boolean more){this.rows=rows;this.more=more;}
+        final List<Movie> rows; final boolean more,hasAddedDates;
+        MoviePage(List<Movie> rows,boolean more,boolean hasAddedDates){this.rows=rows;this.more=more;this.hasAddedDates=hasAddedDates;}
     }
     private void requireSession() throws IOException {
         if(token==null||token.isEmpty())throw new IOException("Connect your authorized portal first.");
@@ -145,7 +155,7 @@ final class PortalClient {
         return result;
     }
     MoviePage movies(String category,String search,int page) throws Exception {
-        requireSession();Object obj=call("vod","get_ordered_list","&category="+enc(category)+"&search="+enc(search)+"&p="+page);
+        requireSession();Object obj=call("vod","get_ordered_list","&category="+enc(category)+"&search="+enc(search)+"&p="+page+"&sortby=added");
         JSONObject envelope=obj instanceof JSONObject?(JSONObject)obj:null;
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:envelope==null?null:envelope.optJSONArray("data");
         if(rows==null)throw new IOException("Provider did not return a supported movie list.");
@@ -156,7 +166,9 @@ final class PortalClient {
         int total=envelope==null?-1:envelope.optInt("total_items",-1);
         int per=envelope==null?rows.length():envelope.optInt("max_page_items",rows.length());
         boolean more=rows.length()>0&&per>0&&(total>=0?(long)page*per<total:envelope!=null);
-        return new MoviePage(result,more);
+        boolean dates=!result.isEmpty();for(Movie m:result)if(m.added<=0){dates=false;break;}
+        if(dates)result.sort((a,b)->Long.compare(b.added,a.added));
+        return new MoviePage(result,more,dates);
     }
     String resolveMovie(Movie movie) throws Exception {
         requireSession();
