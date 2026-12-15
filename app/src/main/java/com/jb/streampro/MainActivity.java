@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
     private int tvRequest=0;
     private String tvGroup="", requestedMovieGroup=null;
     private final Map<String,Button> tabs=new LinkedHashMap<>();
-    private String screen="TV";
+    private volatile String screen="TV";
     private boolean favouritesOnly=false, compact=false, requestBusy=false;
     private boolean httpPlaybackAccepted=false;
     private int movieRequest=0;
@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
     private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>(12*1024*1024){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
     private Runnable movieBack;
     private Runnable showBack;
-    private int showRequest=0;
+    private volatile int showRequest=0;private String requestedShowKind;
     private String showResumeKey="";
     private android.app.Dialog movieDialog;
     private static final String HTTP_ACCEPTED="network_notice_accepted";
@@ -562,7 +562,7 @@ public class MainActivity extends Activity {
             throw e;
         }
     }
-    private void smartOrganize(){
+    private void smartOrganize(){classifiedAt=0;
         if(requestBusy||catalogueCancel!=null){status.setText("Finish the current portal request first.");return;}
         final PortalClient active=client;
         if(active==null){status.setText("Connect your saved portal first, then use Smart Organize.");return;}
@@ -724,42 +724,74 @@ public class MainActivity extends Activity {
             if(!activeShow(active,request))return;
             LinkedHashMap<String,String> shows=new LinkedHashMap<>();for(Map.Entry<String,String> entry:cats.entrySet())if(showCategory(entry.getValue()))shows.put(entry.getKey(),entry.getValue());
             if(shows.isEmpty()){message.setText("No Tamil TV show or series category returned by provider.");action(body,"Refresh",()->renderShows(body));return;}
-            if(initialCategory!=null&&shows.containsKey(initialCategory)){showList(body,active,shows,initialCategory,"0","0","",shows.get(initialCategory),()->showHome(body,active,shows),0);}else showHome(body,active,shows);
+            if(initialCategory!=null&&shows.containsKey(initialCategory)&&requestedShowKind==null){showList(body,active,shows,initialCategory,"0","0","",shows.get(initialCategory),()->showHome(body,active,shows),0);}else showHome(body,active,shows);
         });}catch(Exception e){runOnUiThread(()->{if(activeShow(active,request)){message.setText(movieError(e));action(body,"Retry",()->renderShows(body));}});}});
     }
+    private PortalClient classifiedClient;
+    private String classifiedCategory="";
+    private List<PortalClient.ShowItem> classifiedShows=Collections.emptyList();
+    private long classifiedAt;
+    private boolean classifiedComplete;
+    private static boolean isMainShowCategory(String label){String n=label.toLowerCase(Locale.ROOT);return (n.contains("tamil")||n.contains("தமிழ்"))&&(n.contains("tv show")||n.contains("television show"))&&!n.contains("web");}
+    private static String compactShowName(String name){return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\\u0B80-\\u0BFF]","");}
+    private static int showPriority(String name){String n=compactShowName(name);if(n.contains("supersinger")||n.contains("சூப்பர்சிங்கர்"))return n.contains("junior")||n.contains("ஜூனியர்")?1:0;if(n.contains("juniorsinger"))return 1;return 2;}
+    private String classifyShow(PortalClient.ShowItem item){
+        String n=compactShowName(item.name),genre=item.metadata.genre.toLowerCase(Locale.ROOT);
+        if(showPriority(item.name)<2||n.contains("saregamapa")||n.contains("singing")||n.contains("voiceoftamil")||n.contains("startsinger"))return "singing";
+        if(n.contains("dancejodidance")||n.contains("jodiareuready")||n.contains("jodiareyouready")||n.contains("dancingsuperstar")||n.contains("jodino1")||n.contains("jodinumberone")||n.contains("bbjodi")||n.contains("dancevsdance")||n.contains("danceplus")||n.contains("dancechampion")||genre.contains("dance"))return "dance";
+        if(n.contains("cookuwithcomali")||n.contains("cookwithcomali")||n.contains("biggboss")||n.contains("startmusic")||n.contains("kalakkapovathu")||n.contains("comedy")||n.contains("masterchef")||genre.contains("reality")||genre.contains("game show")||genre.contains("competition"))return "reality";
+        if(n.contains("neeyanaana")||genre.contains("talk show")||genre.contains("interview"))return "talk";
+        if(genre.contains("drama")||genre.contains("soap")||genre.contains("serial")||n.contains("serial")||n.contains("karthigaideepam")||n.contains("samanthi")||n.contains("madampolice")||n.contains("thirumangalyam")||n.contains("paarijatham")||n.contains("ayali"))return "serial";
+        return "other";
+    }
+    private String showKindLabel(String kind){switch(kind){case "singing":return "இசை / Singing Shows";case "dance":return "நடனம் / Dance Shows";case "reality":return "Reality & Entertainment";case "serial":return "தொடர்கள் / Serials";case "talk":return "Talk Shows";default:return "Other / Unclassified";}}
     private void showHome(LinearLayout body,PortalClient active,Map<String,String> cats){
         if(client!=active||!"Shows".equals(screen))return;
-        tvCatalogueChrome(false);parkMenuFocus();showRequest++;showBack=null;body.removeAllViews();pageTitle.setText("தமிழ் நிகழ்ச்சிகள்");status.setText("");
-        if(television){
-            LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);add(body,header);
-            TextView title=heading("நிகழ்ச்சிப் பிரிவுகள் / Browse shows",20);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-            Button find=button("Search shows");header.addView(find,new LinearLayout.LayoutParams(-2,dp(44)));
-            find.setOnClickListener(v->{EditText field=input("Show title");new android.app.AlertDialog.Builder(this).setTitle("Search Tamil shows").setView(field).setPositiveButton("Search",(d,w)->{String q=field.getText().toString().trim();if(!q.isEmpty())findShow(body,active,cats,q);}).setNegativeButton("Cancel",null).show();});
-            Button refresh=button("↻");refresh.setContentDescription("Refresh show categories");header.addView(refresh,new LinearLayout.LayoutParams(dp(48),dp(44)));refresh.setOnClickListener(v->{active.invalidateVodCategories();renderShows(body);});
-            LinearLayout categories=column();body.addView(categories);LinearLayout row=null;int count=0;
-            for(Map.Entry<String,String> e:cats.entrySet()){
-                if(count%3==0){row=new LinearLayout(this);row.setClipChildren(false);categories.addView(row,new LinearLayout.LayoutParams(-1,-2));}
-                final String id=e.getKey(),label=e.getValue();
-                Button tile=button(label);tile.setTextSize(17);tile.setMaxLines(2);tile.setBackground(cinematicShape(0xff20354b,0xff101a28,TV_GOLD));tvFocus(tile);
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(84),1);lp.setMargins(dp(5),dp(5),dp(5),dp(5));row.addView(tile,lp);tile.setOnClickListener(v->showList(body,active,cats,id,"0","0","",label,()->showHome(body,active,cats),0));count++;
+        tvCatalogueChrome(false);parkMenuFocus();int request=++showRequest;showBack=null;body.removeAllViews();pageTitle.setText("தமிழ் நிகழ்ச்சிகள்");status.setText("");
+        String main="";for(Map.Entry<String,String> e:cats.entrySet())if(isMainShowCategory(e.getValue())){main=e.getKey();break;}final String category=main;
+        final String wanted=requestedShowKind;requestedShowKind=null;
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);add(body,header);
+        TextView title=heading("Shows & Series",20);title.setSingleLine(true);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        Button find=button("Search");header.addView(find,new LinearLayout.LayoutParams(-2,dp(44)));
+        find.setOnClickListener(v->{EditText field=input("Show title");new android.app.AlertDialog.Builder(this).setTitle("Search Tamil shows").setView(field).setPositiveButton("Search",(d,w)->{String q=field.getText().toString().trim();if(!q.isEmpty())findShow(body,active,cats,q);}).setNegativeButton("Cancel",null).show();});
+        Button refresh=button("↻");header.addView(refresh,new LinearLayout.LayoutParams(dp(48),dp(44)));refresh.setContentDescription("Refresh show catalogue");refresh.setOnClickListener(v->{classifiedAt=0;active.invalidateVodCategories();renderShows(body);});
+        LinearLayout curated=column();body.addView(curated);TextView scan=text(category.isEmpty()?"Provider TV show category not found.":"Organizing Tamil TV shows…",12);scan.setTextColor(MUTED);add(curated,scan);
+        add(body,heading("Provider categories / அனைத்துப் பிரிவுகள்",17));LinearLayout row=null;int count=0,cols=television?3:2;
+        for(Map.Entry<String,String> e:cats.entrySet()){
+            if(count%cols==0){row=new LinearLayout(this);body.addView(row);}
+            final String id=e.getKey(),label=e.getValue();Button tile=button(label);tile.setTextSize(15);tile.setMaxLines(2);tile.setBackground(cinemaDashboardShape(0xff242424,0xff141414));tvFocus(tile);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(64),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,lp);
+            tile.setOnClickListener(v->showList(body,active,cats,id,"0","0","",label,()->showHome(body,active,cats),0));count++;
+        }
+        focusContent(find);
+        if(category.isEmpty())return;
+        java.util.function.Consumer<List<PortalClient.ShowItem>> populate=items->{
+            if(!activeShow(active,request))return;curated.removeAllViews();
+            if(!classifiedComplete)add(curated,text("Partial catalogue · use provider categories for all returned titles",12));
+            for(String kind:new String[]{"singing","dance","reality","serial","talk","other"}){
+                List<PortalClient.ShowItem> group=new ArrayList<>();for(PortalClient.ShowItem item:items)if(kind.equals(classifyShow(item)))group.add(item);
+                if(group.isEmpty())continue;group.sort(Comparator.comparingInt((PortalClient.ShowItem item)->showPriority(item.name)).thenComparing((x,y)->Long.compare(y.added,x.added)));
+                if(kind.equals(wanted)){openClassifiedShows(body,active,cats,category,kind,group);return;}
+                LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);add(curated,line);TextView name=heading(showKindLabel(kind)+"  ·  "+group.size(),17);line.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+                Button all=button("See all ›");line.addView(all,new LinearLayout.LayoutParams(-2,dp(38)));all.setOnClickListener(v->openClassifiedShows(body,active,cats,category,kind,group));
+                // Bounded preview strip: use only artwork actually supplied by provider.
+                HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);curated.addView(scroll);LinearLayout strip=new LinearLayout(this);strip.setClipChildren(false);scroll.addView(strip);
+                int limit=Math.min(group.size(),television?6:5);for(int i=0;i<limit;i++){PortalClient.ShowItem item=group.get(i);LinearLayout tile=column();tile.setPadding(dp(4),dp(4),dp(4),dp(4));tile.setBackground(cinemaDashboardShape(0xff242424,0xff141414));tvFocus(tile);ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.CENTER_CROP);tile.addView(poster,new LinearLayout.LayoutParams(-1,dp(television?84:100)));loadArtwork(active,item.metadata,poster);TextView caption=text(item.name,12);caption.setMaxLines(2);caption.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(caption,new LinearLayout.LayoutParams(-1,dp(34)));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(television?132:116),-2);lp.setMargins(dp(4),dp(3),dp(4),dp(3));strip.addView(tile,lp);tile.setContentDescription(item.name);tile.setOnClickListener(v->selectShow(body,active,cats,category,"0","0",item,()->showHome(body,active,cats),0));}
             }
-            if(row!=null&&count%3!=0)for(int i=count%3;i<3;i++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
-            add(body,heading("விரைவுத் தேடல் / Quick search",16));
-            String[] shortcuts={"Super Singer","Cooku with Comali","Bigg Boss Tamil","Sa Re Ga Ma Pa","Neeya Naana","Start Music"};
-            LinearLayout quick=null;for(int i=0;i<shortcuts.length;i++){if(i%3==0){quick=new LinearLayout(this);body.addView(quick);}final String name=shortcuts[i];Button chip=button(name);chip.setTextSize(14);chip.setMaxLines(2);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(46),1);lp.setMargins(dp(4),dp(3),dp(4),dp(3));quick.addView(chip,lp);chip.setOnClickListener(v->findShow(body,active,cats,name));}
-            if(count>0)focusFirstContent(categories);else focusContent(find);return;
-        }
-        add(body,heading("பிரபல நிகழ்ச்சிகள் / Popular shows",20));
-        String[] popular={"Super Singer","Cooku with Comali","Bigg Boss Tamil","Sa Re Ga Ma Pa","Neeya Naana","Start Music"};
-        LinearLayout row=null;int columns=television?3:2;
-        for(int i=0;i<popular.length;i++){
-            if(i%columns==0){row=new LinearLayout(this);body.addView(row);}
-            final String name=popular[i];Button b=movieTile(name,"Find in provider catalogue");
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(b,lp);b.setOnClickListener(v->findShow(body,active,cats,name));
-        }
-        add(body,heading("அனைத்து நிகழ்ச்சிகள் / Browse categories",18));
-        for(Map.Entry<String,String> e:cats.entrySet()){final String id=e.getKey(),label=e.getValue();action(body,label,()->showList(body,active,cats,id,"0","0","",label,()->showHome(body,active,cats),0));}
-        action(body,"Refresh categories",()->renderShows(body));focusFirstContent(body);
+            if(items.isEmpty())add(curated,text("No matching programmes found in the available pages.",13));
+            if(wanted!=null)add(curated,text("No confirmed "+showKindLabel(wanted)+" in this scan. Browse the provider categories below.",13));
+        };
+        if(classifiedClient==active&&category.equals(classifiedCategory)&&System.currentTimeMillis()-classifiedAt<300000){populate.accept(classifiedShows);return;}
+        worker.execute(()->{
+            List<PortalClient.ShowItem> rows=new ArrayList<>();Set<String> seen=new HashSet<>(),pages=new HashSet<>();boolean complete=false;int raw=0;
+            try{for(int p=1;p<=1500;p++){if(showRequest!=request||!"Shows".equals(screen)||Thread.currentThread().isInterrupted())return;PortalClient.ShowPage data=active.shows(category,"0","0","",p);if(data.rawCount==0){complete=true;break;}if(!pages.add(data.key)){complete=data.total>=0&&raw>=data.total;break;}raw+=data.rawCount;for(PortalClient.ShowItem item:data.rows)if(seen.add(showGridKey(item))&&tamilShowItem(item))rows.add(item);if((data.total>0&&seen.size()>=data.total)||(data.lastPage>0&&p>=data.lastPage&&(data.total<0||seen.size()>=data.total))){complete=true;break;}if(p%10==0){final int done=rows.size();runOnUiThread(()->{if(activeShow(active,request))scan.setText("Organizing "+done+" titles…");});}}}catch(Exception ignored){}
+            final boolean finished=complete;runOnUiThread(()->{if(!activeShow(active,request))return;classifiedClient=active;classifiedCategory=category;classifiedShows=rows;classifiedComplete=finished;classifiedAt=System.currentTimeMillis();populate.accept(rows);});
+        });
+    }
+    private void openClassifiedShows(LinearLayout body,PortalClient active,Map<String,String> cats,String category,String kind,List<PortalClient.ShowItem> rows){
+        Runnable back=()->showHome(body,active,cats);
+        if(television){renderTvShowGrid(body,active,cats,category,"0","0","",showKindLabel(kind),back,0,rows);return;}
+        ++showRequest;showBack=back;body.removeAllViews();action(body,"‹ Shows",back);add(body,heading(showKindLabel(kind),20));
+        LinearLayout results=column();body.addView(results);for(PortalClient.ShowItem item:rows)appendShowCard(results,active,item,0,()->selectShow(body,active,cats,category,"0","0",item,()->openClassifiedShows(body,active,cats,category,kind,rows),0));
     }
     private boolean tamilShowItem(PortalClient.ShowItem item){
         String language=item.metadata.language.toLowerCase(Locale.ROOT),name=item.name.toLowerCase(Locale.ROOT);
@@ -826,7 +858,8 @@ public class MainActivity extends Activity {
         more.setOnClickListener(v->load.run());load.run();
     }
     // TV catalogue: single compact command bar, recycled cards, no permanently visible keyboard field.
-    private void renderTvShowGrid(LinearLayout body,PortalClient active,Map<String,String> cats,String category,String movieId,String seasonId,String query,String title,Runnable back,int depth){
+    private void renderTvShowGrid(LinearLayout body,PortalClient active,Map<String,String> cats,String category,String movieId,String seasonId,String query,String title,Runnable back,int depth){renderTvShowGrid(body,active,cats,category,movieId,seasonId,query,title,back,depth,null);}
+    private void renderTvShowGrid(LinearLayout body,PortalClient active,Map<String,String> cats,String category,String movieId,String seasonId,String query,String title,Runnable back,int depth,List<PortalClient.ShowItem> fixedRows){
         tvCatalogueChrome(true);status.setText("");final int request=++showRequest;showBack=back;body.removeAllViews();pageTitle.setText(title);
         final String sortKey="tv_shows_newest_"+category;
         final boolean newest=getPreferences(MODE_PRIVATE).getBoolean(sortKey,true);
@@ -842,8 +875,8 @@ public class MainActivity extends Activity {
         Button backButton=button("‹ Back");bar.addView(backButton,new LinearLayout.LayoutParams(-2,dp(44)));backButton.setOnClickListener(v->back.run());
         TextView label=heading(title,18);label.setPadding(dp(12),0,dp(8),0);label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);bar.addView(label,new LinearLayout.LayoutParams(0,-2,1));
         TextView counter=text("Loading…",12);counter.setTextColor(MUTED);counter.setPadding(dp(6),0,dp(6),0);bar.addView(counter);
-        Button sort=button(newest?"Sort ↓":"Sort");sort.setContentDescription("Sort by date added or provider order");bar.addView(sort,new LinearLayout.LayoutParams(-2,dp(40)));sort.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Sort shows").setSingleChoiceItems(new String[]{"Recently added first","Provider order"},newest?0:1,(d,i)->{d.dismiss();getPreferences(MODE_PRIVATE).edit().putBoolean(sortKey,i==0).apply();showList(body,active,cats,category,movieId,seasonId,query,title,back,depth);}).setNegativeButton("Cancel",null).show());
-        Button searchButton=button("Search");if(depth==0){bar.addView(searchButton,new LinearLayout.LayoutParams(-2,dp(44)));searchButton.setOnClickListener(v->{EditText field=input("Search this category");field.setText(query);new android.app.AlertDialog.Builder(this).setTitle("Search "+title).setView(field).setPositiveButton("Search",(d,w)->showList(body,active,cats,category,movieId,seasonId,field.getText().toString().trim(),title,back,depth)).setNeutralButton("Clear",(d,w)->showList(body,active,cats,category,movieId,seasonId,"",title,back,depth)).setNegativeButton("Cancel",null).show();});}
+        Button sort=button(newest?"Sort ↓":"Sort");sort.setContentDescription("Sort by date added or provider order");bar.addView(sort,new LinearLayout.LayoutParams(-2,dp(40)));sort.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Sort shows").setSingleChoiceItems(new String[]{"Recently added first","Provider order"},newest?0:1,(d,i)->{d.dismiss();getPreferences(MODE_PRIVATE).edit().putBoolean(sortKey,i==0).apply();renderTvShowGrid(body,active,cats,category,movieId,seasonId,query,title,back,depth,fixedRows);}).setNegativeButton("Cancel",null).show());
+        Button searchButton=button("Search");if(depth==0){bar.addView(searchButton,new LinearLayout.LayoutParams(-2,dp(44)));searchButton.setOnClickListener(v->{EditText field=input("Search this category");field.setText(query);new android.app.AlertDialog.Builder(this).setTitle("Search "+title).setView(field).setPositiveButton("Search",(d,w)->renderTvShowGrid(body,active,cats,category,movieId,seasonId,field.getText().toString().trim(),title,back,depth,fixedRows)).setNeutralButton("Clear",(d,w)->renderTvShowGrid(body,active,cats,category,movieId,seasonId,"",title,back,depth,fixedRows)).setNegativeButton("Cancel",null).show();});}
         Button retry=button("↻");retry.setContentDescription("Retry loading or refresh catalogue");bar.addView(retry,new LinearLayout.LayoutParams(dp(48),dp(44)));
         GridView grid=new GridView(this);grid.setNumColumns(depth==0?5:6);grid.setHorizontalSpacing(dp(8));grid.setVerticalSpacing(dp(7));grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setSelector(shape(0x30e50914,TV_RED,6));grid.setDrawSelectorOnTop(true);grid.setFocusable(true);grid.setFocusableInTouchMode(true);grid.setPadding(dp(4),dp(6),dp(4),dp(4));left.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
         List<PortalClient.ShowItem> shown=new ArrayList<>();Set<String> seen=new HashSet<>(),pageKeys=new HashSet<>();Map<String,Long> stable=new HashMap<>();
@@ -869,7 +902,7 @@ public class MainActivity extends Activity {
         grid.setAdapter(showAdapter);
         java.util.function.Consumer<PortalClient.ShowItem> preview=item->{if(item==null)return;selected[0]=item;selectedTitle.setText(item.name);List<String> fields=new ArrayList<>();if(!item.metadata.year.isEmpty())fields.add(item.metadata.year);if(!item.metadata.rating.isEmpty()&&!"0".equals(item.metadata.rating))fields.add("IMDb "+item.metadata.rating);if(!item.metadata.genre.isEmpty())fields.add(item.metadata.genre);metadata.setText(android.text.TextUtils.join("  •  ",fields));synopsis.setText(item.metadata.description.isEmpty()?"No description supplied by provider.":item.metadata.description);loadArtwork(active,item.metadata,hero);open.setEnabled(true);};
         grid.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(pos>=0&&pos<shown.size()&&activeShow(active,request))preview.accept(shown.get(pos));}public void onNothingSelected(AdapterView<?> p){}});
-        open.setOnClickListener(v->{if(activeShow(active,request)&&selected[0]!=null)selectShow(body,active,cats,category,movieId,seasonId,selected[0],()->showList(body,active,cats,category,movieId,seasonId,query,title,back,depth),depth);});
+        open.setOnClickListener(v->{if(activeShow(active,request)&&selected[0]!=null)selectShow(body,active,cats,category,movieId,seasonId,selected[0],()->renderTvShowGrid(body,active,cats,category,movieId,seasonId,query,title,back,depth,fixedRows),depth);});
         final Runnable[] load={null};
         load[0]=()->{
             if(!activeShow(active,request)||!foreground||requestBusy||movieDialog!=null||loading[0]||ended[0]||failed[0])return;
@@ -885,7 +918,7 @@ public class MainActivity extends Activity {
                         if(depth==0&&!tamilShowItem(item))continue;
                         stable.put(key,(long)stable.size()+1);shown.add(item);
                     }
-                    PortalClient.ShowItem keep=selected[0];if(newest&&dates){boolean allDates=true;for(PortalClient.ShowItem item:shown)if(item.added<=0)allDates=false;if(allDates)shown.sort((a,b)->Long.compare(b.added,a.added));}showAdapter.notifyDataSetChanged();if(current==1&&!shown.isEmpty()){focusContent(grid);grid.setSelection(0);preview.accept(shown.get(0));}else if(keep!=null&&shown.contains(keep))grid.setSelection(shown.indexOf(keep));
+                    PortalClient.ShowItem keep=selected[0];if(newest&&dates){boolean allDates=true;for(PortalClient.ShowItem item:shown)if(item.added<=0)allDates=false;if(allDates)shown.sort((a,b)->Long.compare(b.added,a.added));}if(depth==0&&isMainShowCategory(cats.getOrDefault(category,"")))shown.sort(Comparator.comparingInt(item->showPriority(item.name)));showAdapter.notifyDataSetChanged();if(current==1&&!shown.isEmpty()){focusContent(grid);grid.setSelection(0);preview.accept(shown.get(0));}else if(keep!=null&&shown.contains(keep))grid.setSelection(shown.indexOf(keep));
                 }
                 ended[0]=data.rawCount==0||repeated||(total[0]>=0&&seen.size()>=total[0])||(data.lastPage>0&&current>=data.lastPage&&(total[0]<0||seen.size()>=total[0]))||current>=1500;
                 counter.setText(shown.size()+(total[0]>=0?"/"+total[0]:"")+" shows"+(repeated?" · repeated":current>=1500?" · limit":""));
@@ -893,11 +926,11 @@ public class MainActivity extends Activity {
                 if(!ended[0])grid.postDelayed(load[0],220);
             });}catch(Exception e){runOnUiThread(()->{if(activeShow(active,request)){loading[0]=false;failed[0]=true;counter.setText(shown.size()+" loaded · retry ↻");Toast.makeText(MainActivity.this,movieError(e),Toast.LENGTH_LONG).show();}});}});
         };
-        retry.setOnClickListener(v->{if(loading[0])return;if(failed[0]){failed[0]=false;load[0].run();}else showList(body,active,cats,category,movieId,seasonId,query,title,back,depth);});
-        grid.setOnItemClickListener((parent,view,pos,id)->{if(activeShow(active,request)&&pos>=0&&pos<shown.size()){PortalClient.ShowItem item=shown.get(pos);selectShow(body,active,cats,category,movieId,seasonId,item,()->showList(body,active,cats,category,movieId,seasonId,query,title,back,depth),depth);}});
+        retry.setOnClickListener(v->{if(loading[0])return;if(failed[0]){failed[0]=false;load[0].run();}else renderTvShowGrid(body,active,cats,category,movieId,seasonId,query,title,back,depth,fixedRows);});
+        grid.setOnItemClickListener((parent,view,pos,id)->{if(activeShow(active,request)&&pos>=0&&pos<shown.size()){PortalClient.ShowItem item=shown.get(pos);selectShow(body,active,cats,category,movieId,seasonId,item,()->renderTvShowGrid(body,active,cats,category,movieId,seasonId,query,title,back,depth,fixedRows),depth);}});
         grid.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){}public void onScroll(AbsListView v,int first,int visible,int count){if(count>0&&first+visible>=count-5&&load[0]!=null)load[0].run();}});
         Runnable fit=()->{if(!activeShow(active,request)||!split.isShown())return;int available=pageOther.getHeight()-dp(4);if(available>dp(160)&&split.getLayoutParams().height!=available){split.getLayoutParams().height=available;split.requestLayout();}};
-        body.post(fit);split.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fit.run());grid.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)showAdapter.notifyDataSetChanged();});focusContent(backButton);load[0].run();
+        body.post(fit);split.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fit.run());grid.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)showAdapter.notifyDataSetChanged();});focusContent(backButton);if(fixedRows!=null){ended[0]=true;String needle=compactShowName(query);for(PortalClient.ShowItem item:fixedRows)if(needle.isEmpty()||compactShowName(item.name).contains(needle)){stable.put(showGridKey(item),(long)stable.size()+1);shown.add(item);}if(newest)shown.sort(Comparator.comparingInt((PortalClient.ShowItem item)->showPriority(item.name)).thenComparing((x,y)->Long.compare(y.added,x.added)));else shown.sort(Comparator.comparingInt(item->showPriority(item.name)));counter.setText(shown.size()+" shows");showAdapter.notifyDataSetChanged();if(!shown.isEmpty()){focusContent(grid);grid.setSelection(0);preview.accept(shown.get(0));}}else load[0].run();
     }
     private static String showGridKey(PortalClient.ShowItem item){return item.id+"|"+item.name+"|"+item.number;}
     private void appendShowCard(LinearLayout results,PortalClient active,PortalClient.ShowItem item,int depth,Runnable click){
