@@ -13,10 +13,21 @@ import android.text.*;
 import androidx.media3.common.*;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy;
+import androidx.media3.datasource.HttpDataSource;
 import java.util.*;
 import java.util.concurrent.*;
 
+@androidx.media3.common.util.UnstableApi
 public class MainActivity extends Activity {
+    private String playbackDetails="No active playback measurements.";
+    private long actionStarted;
+    private String engineMode(){return getPreferences(MODE_PRIVATE).getString("playback_engine","exo");}
+    private void chooseEngine(){String[] labels={"ExoPlayer — default","MPV — external, ask before opening"};new android.app.AlertDialog.Builder(this).setTitle("Playback engine").setSingleChoiceItems(labels,"mpv".equals(engineMode())?1:0,(d,n)->{getPreferences(MODE_PRIVATE).edit().putString("playback_engine",n==1?"mpv":"exo").apply();d.dismiss();status.setText("Playback engine: "+labels[n]);}).setNegativeButton("Cancel",null).show();}
+    private static int streamHttpStatus(Throwable e){for(int i=0;e!=null&&i<12;i++,e=e.getCause())if(e instanceof HttpDataSource.InvalidResponseCodeException)return ((HttpDataSource.InvalidResponseCodeException)e).responseCode;return -1;}
     private LinearLayout root; private EditText portal,mac,search,direct;
     private TextView status; private ListView list; private PlayerView video; private ExoPlayer player;
     private Button connect,savePortalButton,play,generateMacButton,copyMacButton,endpointButton,guideButton,addAllButton;
@@ -181,12 +192,12 @@ public class MainActivity extends Activity {
             addPackageRow(landingBody,new String[]{"canada","devotional","sports","tamil"},new int[]{0xff873545,0xff756020,0xff23634c,0xff4b377c});
         }else{
             add(landingBody,heading("நேரலை / Live TV",18));
-            addTvTiles(landingBody,new String[]{"தமிழ்\nTamil TV","EN\nEnglish TV","⚽\nSports","▣\nAll TV"},new String[]{"Tamil","English","Sports",""},false);
+            addTvTiles(landingBody,new String[]{"தமிழ்\nTamil TV"},new String[]{"Tamil"},false);
         }
         organizeButton=button("✦ Smart Organize / தானாக ஒழுங்குபடுத்து");organizeButton.setContentDescription("Smart Organize: refresh and classify provider catalogue");organizeButton.setBackground(cinematicShape(0xff24584e,0xff112b29,TV_GOLD));add(landingBody,organizeButton);organizeButton.setOnClickListener(v->smartOrganize());
         Button showsShortcut=movieTile("தமிழ் நிகழ்ச்சிகள் / TV Shows","Super Singer • Reality • Series");add(landingBody,showsShortcut);showsShortcut.setOnClickListener(v->showPage("Shows"));
         add(landingBody,heading("திரைப்படங்கள் / Movies",television?19:18));
-        addTvTiles(landingBody,new String[]{"தமிழ் Movies","EN\nEnglish Movies","▤\nAll Movies"},new String[]{"tamil","english","all"},true);
+        addTvTiles(landingBody,new String[]{"தமிழ் Movies"},new String[]{"tamil"},true);
         if(television){LinearLayout extra=new LinearLayout(this);landingBody.addView(extra,new LinearLayout.LayoutParams(-1,-2));for(String label:new String[]{"English TV","All TV","All Sports"}){Button item=button(label);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(4),dp(4),dp(4),dp(4));extra.addView(item,p);item.setOnClickListener(v->openTvBrowse("English TV".equals(label)?"English":"All Sports".equals(label)?"Sports":""));}}else{Button pullCatalogue=button("Pull Tamil channels & movies  /  பட்டியல்");add(landingBody,pullCatalogue);pullCatalogue.setOnClickListener(v->startCatalogueExport());Button intelligence=button("Pull Server Intelligence (JSON)");add(landingBody,intelligence);intelligence.setOnClickListener(v->startIntelligence());Button lab=button("JB Intelligence Lab");add(landingBody,lab);lab.setOnClickListener(v->showLab());}
         tvBrowse=column();pageTv.addView(tvBrowse,new LinearLayout.LayoutParams(-1,0,1));
         Button backToTv=button("‹ Back to TV categories");add(tvBrowse,backToTv);backToTv.setOnClickListener(v->showPage("TV"));
@@ -228,7 +239,7 @@ public class MainActivity extends Activity {
         mac=input("Provider-assigned MAC address");mac.setInputType(129);mac.setSaveEnabled(false);add(settings,mac);
         String saved=getPreferences(MODE_PRIVATE).getString(SAVED_MAC,getPreferences(MODE_PRIVATE).getString("generated_virtual_mac",""));if(!saved.isEmpty())mac.setText(saved);
         LinearLayout macActions=new LinearLayout(this);settings.addView(macActions);
-        generateMacButton=button("Generate MAC");macActions.addView(generateMacButton,new LinearLayout.LayoutParams(0,-2,1));generateMacButton.setOnClickListener(v->generateVirtualMac());
+        generateMacButton=button("Assigned MAC");macActions.addView(generateMacButton,new LinearLayout.LayoutParams(0,-2,1));generateMacButton.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Provider-assigned MAC").setMessage("Use only the device identifier assigned by your provider. Add or select it using the front menu.").setPositiveButton("OK",null).show());
         copyMacButton=button("Copy MAC");macActions.addView(copyMacButton,new LinearLayout.LayoutParams(0,-2,1));copyMacButton.setOnClickListener(v->copyVirtualMac());
         savePortalButton=button("Save configuration");add(settings,savePortalButton);savePortalButton.setOnClickListener(v->saveConfiguration(false));
         connect=button("Save & connect");primary(connect);add(settings,connect);connect.setOnClickListener(v->connect());
@@ -528,10 +539,10 @@ public class MainActivity extends Activity {
             auto.setOnCheckedChangeListener((v,on)->{if(on)autoMovies.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_TAMIL,on).apply();startupPending=false;});
             autoMovies.setOnCheckedChangeListener((v,on)->{if(on)auto.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_MOVIES,on).apply();startupPending=false;});
             Switch intro=new Switch(this);intro.setText("Opening screen / தொடக்க வரவேற்பு");intro.setTextColor(FG);intro.setChecked(getPreferences(MODE_PRIVATE).getBoolean("tiger_intro",true));add(c,intro);intro.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("tiger_intro",on).apply());
-            action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
+            action(c,"Playback engine — "+("mpv".equals(engineMode())?"MPV external":"ExoPlayer"),()->chooseEngine());action(c,"Playback details",()->new android.app.AlertDialog.Builder(this).setTitle("Actual stream details").setMessage(playbackDetails).setPositiveButton("OK",null).show());action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.7.0",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.8.0",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));c.addView(text("MAG model reported by portal: "+(client==null?"Not connected":client.reportedMagModel),14));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -560,7 +571,7 @@ public class MainActivity extends Activity {
             Map<String,String> genres=oldGenres;boolean freshGenres=true;
             try{genres=active.refreshGenreSnapshot();}catch(Exception e){freshGenres=false;}
             List<PortalClient.Channel> fresh=active.catalogueChannels();
-            Map<String,String> vod=active.movieCategories();
+            active.invalidateVodCategories();Map<String,String> vod=active.movieCategories();
             if(fresh.isEmpty()&&!channels.isEmpty())throw new java.io.IOException("Provider returned an empty live list; current catalogue kept.");
             Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();
             int tamil=0;for(PortalClient.Channel item:fresh){if(Thread.currentThread().isInterrupted())return;int mask=TamilPackages.mask(item,genres.getOrDefault(item.genre,""));if(mask!=0){index.put(item,mask);if(TamilPackages.has(mask,"tamil"))tamil++;}}
@@ -864,7 +875,7 @@ public class MainActivity extends Activity {
         final String resume="show_progress_"+favouriteScope+"_"+category+"_"+movieId+"_"+seasonId+"_"+item.id+"_"+number+"_"+item.name.hashCode();
         worker.execute(()->{try{String url=active.resolveShow(category,movieId,seasonId,item,number,leaf);runOnUiThread(()->{
             if(isDestroyed())return;busy(false);if(!activeShow(active,request)||!foreground)return;
-            playStream(url,item.name);if(player!=null){showResumeKey=resume;long position=getPreferences(MODE_PRIVATE).getLong(resume,0);if(position>0)player.seekTo(position);openMoviePlayer(item.name);}
+            startPlayback(url,item.name,()->{if(player!=null){showResumeKey=resume;long position=getPreferences(MODE_PRIVATE).getLong(resume,0);if(position>0)player.seekTo(position);openMoviePlayer(item.name);}});
         });}catch(Exception e){runOnUiThread(()->{if(!isDestroyed()){busy(false);if(activeShow(active,request))status.setText(movieError(e));}});}});
     }
     private void saveShowProgress(){
@@ -883,7 +894,7 @@ public class MainActivity extends Activity {
         TextView message=text("Loading categories from your portal…",13);message.setTextColor(MUTED);add(c,message);
         worker.execute(()->{try{Map<String,String> cats=browseVodCategories(active);runOnUiThread(()->{
             if(!validMovieRequest(active,request))return;
-            if(initialGroup!=null)renderMovieCategories(body,active,cats,initialGroup);else renderMovieGroups(body,active,cats);
+            renderMovieCategories(body,active,cats,"tamil");
         });}catch(Exception e){runOnUiThread(()->{if(!validMovieRequest(active,request))return;
             message.setText(movieError(e));action(c,"Retry",()->showPage("Movies"));});}});
     }
@@ -903,7 +914,7 @@ public class MainActivity extends Activity {
         if(client!=active||!"Movies".equals(screen))return;
         parkMenuFocus();tvCatalogueChrome(false);movieBrowse=null;movieRequest++;movieBack=null;body.removeAllViews();pageTitle.setText("Movies");
         TextView h=heading(television?"மொழியைத் தேர்ந்தெடுக்கவும் / Browse by language":"Browse by language",21);add(body,h);
-        String[] groups={"tamil","english","all"};
+        String[] groups={"tamil"};
         LinearLayout movieRow=null;if(television){movieRow=new LinearLayout(this);movieRow.setClipChildren(false);body.addView(movieRow);}
         for(String group:groups){
             int count=0;for(Map.Entry<String,String> entry:cats.entrySet())if(!"*".equals(entry.getKey())&&movieGroupMatches(entry.getValue(),group))count++;
@@ -924,7 +935,7 @@ public class MainActivity extends Activity {
         tvCatalogueChrome(false);parkMenuFocus();movieBrowse=null;movieRequest++;movieBack=()->renderMovieGroups(body,active,cats);body.removeAllViews();pageTitle.setText(movieGroupTitle(group));
         action(body,"‹ All movie sections",movieBack);
         add(body,heading(television?"பிரிவைத் தேர்ந்தெடுக்கவும் / Select a category":"Select a category",20));
-        action(body,"↻ Refresh movie categories",()->{requestedMovieGroup=group;showPage("Movies");});
+        action(body,"↻ Refresh movie categories",()->{active.invalidateVodCategories();requestedMovieGroup=group;showPage("Movies");});
         EditText categorySearch=input("Search categories");add(body,categorySearch);
         TextView count=text("",13);count.setTextColor(MUTED);add(body,count);
         LinearLayout grid=column();body.addView(grid);
@@ -1104,6 +1115,8 @@ public class MainActivity extends Activity {
             b.raw+=data.rawCount;b.next=page+1;
             for(PortalClient.Movie m:data.rows)if(m.added<=0)b.allDates=false;
             for(PortalClient.Movie m:data.rows){
+                if(TamilPackages.excludedFromTamil(m.name,"Tamil",m.language)&&!isTamil(m.name))continue;
+                if(m.name.toLowerCase(Locale.ROOT).matches(".*\\bsuper singer\\b.*"))continue;
                 String key=movieKey(m);
                 if(!b.seen.add(key))continue;b.stableIds.put(key,(long)b.stableIds.size()+1);
                 int index=b.shown.size();if(b.newestFirst&&b.allDates){while(index>0&&b.shown.get(index-1).added<m.added)index--;}
@@ -1115,7 +1128,7 @@ public class MainActivity extends Activity {
             b.message.setText(movieCount(b)+(b.newestFirst&&!b.allDates?" • Added dates unavailable; using server order for new pages":""));b.more.setText("Load more movies");b.more.setEnabled(true);
             // Continue authorized catalogue requests while the category remains open, yielding between pages.
             // Stop once explicit last-page metadata is reached and the reported total is satisfied.
-            if((b.total>0&&b.raw>=b.total)||(b.lastPage>0&&page>=b.lastPage&&(b.total<0||b.raw>=b.total))){b.ended=true;b.more.setEnabled(false);b.more.setText("End of catalogue");return;}
+            if((b.total>0&&b.raw>=b.total)||(b.lastPage>0&&page>=b.lastPage&&(b.total<0||b.raw>=b.total))||page>=1500){b.ended=true;b.more.setEnabled(false);b.more.setText(page>=1500?"Safety page limit reached":"End of catalogue");return;}
             if((b.grid!=null||page<3)&&foreground&&!requestBusy&&movieDialog==null)b.more.postDelayed(()->{if(activeBrowse(b)&&!b.failed)loadMoreMovies(b);},150);
         });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.loading=false;b.failed=true;b.more.setEnabled(true);b.more.setText("Retry loading more");b.message.setText(movieCount(b)+" • "+movieError(e));});}});
     }
@@ -1134,7 +1147,7 @@ public class MainActivity extends Activity {
         final int request=++movieRequest;status.setText("Opening movie…");busy(true);
         worker.execute(()->{try{String url=active.resolveMovie(movie);runOnUiThread(()->{
             if(isDestroyed())return;busy(false);if(client!=active||!"Movies".equals(screen)||request!=movieRequest)return;
-            startPlayback(url,movie.name);if(player!=null){player.seekTo(0);openMoviePlayer(movie.name);}
+            startPlayback(url,movie.name,()->{if(player!=null){showResumeKey="movie_progress_"+favouriteScope+"_"+movieKey(movie).hashCode();long pos=getPreferences(MODE_PRIVATE).getLong(showResumeKey,0);if(pos>0)player.seekTo(pos);openMoviePlayer(movie.name);}});
         });}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;busy(false);if(client==active&&"Movies".equals(screen)&&request==movieRequest)status.setText(movieError(e));});}});
     }
     private void openMoviePlayer(String name){
@@ -1172,8 +1185,8 @@ public class MainActivity extends Activity {
     private void rebuildCategories(){
         rebuildingCategories=true;categoryIds.clear();
         ArrayList<String> labels=new ArrayList<>();categoryIds.add("");labels.add("All channels");categoryIds.add("@fav");labels.add("★ Favourites");
-        if(client!=null){for(Map.Entry<String,String> entry:client.genres.entrySet()){if(hiddenGenres.contains(entry.getKey()))continue;categoryIds.add(entry.getKey());labels.add(entry.getValue());}
-            Set<String> known=new HashSet<>(categoryIds);for(PortalClient.Channel c:channels)if(!c.genre.isEmpty()&&!hiddenGenres.contains(c.genre)&&known.add(c.genre)){categoryIds.add(c.genre);labels.add("Category "+c.genre);}}
+        if(client!=null){for(Map.Entry<String,String> entry:client.genres.entrySet()){if(hiddenGenres.contains(entry.getKey()))continue;boolean tamil=false;for(PortalClient.Channel c:channels){if(entry.getKey().equals(c.genre)&&packageMatch(c,"tamil")){tamil=true;break;}}if(!tamil)continue;categoryIds.add(entry.getKey());labels.add(entry.getValue());}
+            Set<String> known=new HashSet<>(categoryIds);for(PortalClient.Channel c:channels)if(packageMatch(c,"tamil")&&!c.genre.isEmpty()&&!hiddenGenres.contains(c.genre)&&known.add(c.genre)){categoryIds.add(c.genre);labels.add("Category "+c.genre);}}
         ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);categories.setAdapter(a);categories.setSelection(0);rebuildingCategories=false;refreshPackageCounts();
     }
@@ -1181,7 +1194,7 @@ public class MainActivity extends Activity {
     private boolean matchesSearch(PortalClient.Channel c,String q){if("tamil".equals(q)||"தமிழ்".equals(q))return packageMatch(c,"tamil");String name=c.name.toLowerCase(Locale.ROOT),genre=client==null?"":client.genres.getOrDefault(c.genre,"").toLowerCase(Locale.ROOT);return name.contains(q)||genre.contains(q)||((q.equals("tamil")||q.equals("தமிழ்"))&&(isTamil(name)||isTamil(genre)));}
     private void filter(){filtered.clear();String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
         int pos=categories.getSelectedItemPosition();String category=pos>=0&&pos<categoryIds.size()?categoryIds.get(pos):"";
-        for(PortalClient.Channel c:channels)if(!hiddenGenres.contains(c.genre)&&(!favouritesOnly||favourites.contains(key(c)))&&(!tvGroup.startsWith("@pkg:")||packageMatch(c,tvGroup.substring(5)))&&matchesSearch(c,q)&&
+        for(PortalClient.Channel c:channels)if(packageMatch(c,"tamil")&&!hiddenGenres.contains(c.genre)&&(!favouritesOnly||favourites.contains(key(c)))&&(!tvGroup.startsWith("@pkg:")||packageMatch(c,tvGroup.substring(5)))&&matchesSearch(c,q)&&
             (category.isEmpty()||("@fav".equals(category)?favourites.contains(key(c)):category.equals(c.genre))))filtered.add(c);
         if(tvGroup.startsWith("@pkg:"))filtered.sort((a,b)->Integer.compare(TamilPackages.priority(tvGroup.substring(5),a.name),TamilPackages.priority(tvGroup.substring(5),b.name)));
         adapter.notifyDataSetChanged();channelCount.setText(filtered.size()+" channels");updateBulkButton();
@@ -1261,21 +1274,33 @@ public class MainActivity extends Activity {
         openTvBrowse("Tamil");resolve(chosen,true);
     }
     private void resolve(PortalClient.Channel channel){resolve(channel,false);}
-    private void resolve(PortalClient.Channel channel,boolean autoFullscreen){PortalClient active=client;if(active==null||requestBusy||!tvBrowsing)return;final int request=++tvRequest;busy(true);status.setText("Opening channel…");worker.execute(()->{try{String url=active.resolve(channel);runOnUiThread(()->{if(isDestroyed())return;busy(false);if(client!=active||request!=tvRequest||!tvBrowsing||(!"TV".equals(screen)&&!"Favorite".equals(screen)))return;selected=channel;guideButton.setEnabled(true);if(!foreground)return;if(matchesSearch(channel,"tamil")&&!favouriteScope.isEmpty())getPreferences(MODE_PRIVATE).edit().putString("last_tamil_"+favouriteScope,key(channel)).apply();startPlayback(url,channel.name);int playingIndex=filtered.indexOf(channel);if(playingIndex>=0)list.setSelection(playingIndex);if(player!=null&&httpPlaybackAccepted&&!liveDialogOpen()){if(autoFullscreen)openStartupFullscreen();else if(television)openTvFullscreen();}});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;busy(false);if(request==tvRequest&&tvBrowsing)fail(e);});}});}
+    private void resolve(PortalClient.Channel channel,boolean autoFullscreen){PortalClient active=client;if(active==null||requestBusy||!tvBrowsing)return;final int request=++tvRequest;busy(true);status.setText("Opening channel…");worker.execute(()->{try{String url=active.resolve(channel);runOnUiThread(()->{if(isDestroyed())return;busy(false);if(client!=active||request!=tvRequest||!tvBrowsing||(!"TV".equals(screen)&&!"Favorite".equals(screen)))return;selected=channel;guideButton.setEnabled(true);if(!foreground)return;if(matchesSearch(channel,"tamil")&&!favouriteScope.isEmpty())getPreferences(MODE_PRIVATE).edit().putString("last_tamil_"+favouriteScope,key(channel)).apply();startPlayback(url,channel.name,()->{int playingIndex=filtered.indexOf(channel);if(playingIndex>=0)list.setSelection(playingIndex);if(player!=null&&httpPlaybackAccepted&&!liveDialogOpen()){if(autoFullscreen)openStartupFullscreen();else if(television)openTvFullscreen();}});});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;busy(false);if(request==tvRequest&&tvBrowsing)fail(e);});}});}
     private void fail(Exception e){String message=e instanceof java.io.IOException?e.getMessage():"Unsupported portal response or invalid configuration.";if(message==null||message.contains("http://")||message.contains("https://"))message="Connection failed. Check the approved endpoint and account.";final String safe=message;runOnUiThread(()->{if(isDestroyed())return;status.setText(safe);busy(false);});}
-    private void startPlayback(String url,String name){
-        if(url.regionMatches(true,0,"http://",0,7)&&!httpPlaybackAccepted){acceptNetworkNotice(()->playStream(url,name));return;}
-        playStream(url,name);
+    private void startPlayback(String url,String name){startPlayback(url,name,()->{});}
+    private void startPlayback(String url,String name,Runnable after){
+        Runnable local=()->{if(!foreground||isDestroyed())return;playStream(url,name);after.run();};
+        Runnable choose=()->{
+            if(!"mpv".equals(engineMode())){local.run();return;}
+            new android.app.AlertDialog.Builder(this).setTitle("Open in MPV?").setMessage("External MPV must be installed. The temporary stream link is shared directly with MPV; its own history may retain it. Continue only when your provider permits external playback.").setNegativeButton("Cancel",null).setNeutralButton("Use ExoPlayer",(d,w)->local.run()).setPositiveButton("Open MPV",(d,w)->{
+                if(!foreground||isDestroyed())return;
+                try{android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(url),"video/any").setPackage("is.xyz.mpv");if(player!=null)player.stop();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();startActivity(i);status.setText("External MPV opened.");}
+                catch(android.content.ActivityNotFoundException e){status.setText("Install official mpv-android or choose ExoPlayer in Settings.");}
+            }).show();
+        };
+        if(url.regionMatches(true,0,"http://",0,7)&&!httpPlaybackAccepted){acceptNetworkNotice(choose);return;}
+        choose.run();
     }
-    private void playStream(String url,String name){labPlaybackStart=android.os.SystemClock.elapsedRealtime();labBufferStart=0;labReady=false;IntelligenceLab.event("playback","prepare","");IntelligenceLab.memory();if(("TV".equals(screen)||"Favorite".equals(screen))&&tvBrowsing){video.setVisibility(View.VISIBLE);fullscreenButton.setVisibility(View.VISIBLE);guideButton.setVisibility(selected!=null?View.VISIBLE:View.GONE);}if(player==null){player=new ExoPlayer.Builder(this).build();video.setPlayer(player);player.addListener(new Player.Listener(){
-            @Override public void onPlayerError(PlaybackException e){IntelligenceLab.event("playback","player_error","code="+e.errorCode+";name="+IntelligenceLab.codec(e.getErrorCodeName()));status.setText("Playback failed: "+e.getErrorCodeName());}
+    private void playStream(String url,String name){playbackDetails="Engine: Media3 ExoPlayer\nPreparing…";labPlaybackStart=android.os.SystemClock.elapsedRealtime();labBufferStart=0;labReady=false;IntelligenceLab.event("playback","prepare","");IntelligenceLab.memory();if(("TV".equals(screen)||"Favorite".equals(screen))&&tvBrowsing){video.setVisibility(View.VISIBLE);fullscreenButton.setVisibility(View.VISIBLE);guideButton.setVisibility(selected!=null?View.VISIBLE:View.GONE);}if(player==null){player=new ExoPlayer.Builder(this).setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(15000,45000,1000,2500).build()).setMediaSourceFactory(new DefaultMediaSourceFactory(this).setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(3){@Override public long getRetryDelayMsFor(LoadErrorHandlingPolicy.LoadErrorInfo info){int code=streamHttpStatus(info.exception);if(code==401||code==403||code==429||info.errorCount>3)return C.TIME_UNSET;return super.getRetryDelayMsFor(info);}})).build();player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredAudioLanguages("ta","tam").build());video.setPlayer(player);player.addListener(new Player.Listener(){
+            @Override public void onPlayerError(PlaybackException e){IntelligenceLab.event("playback","player_error","code="+e.errorCode+";name="+IntelligenceLab.codec(e.getErrorCodeName()));int code=streamHttpStatus(e);String message=code==401||code==403?"Provider denied stream access (HTTP "+code+"). Choose another authorized channel or contact provider.":code==429?"Provider rate limit. Stop and retry later.":code>0?"Playback HTTP "+code:"Playback failed: "+e.getErrorCodeName();playbackDetails=message;status.setText(message);if(movieDialog!=null||liveDialogOpen())Toast.makeText(MainActivity.this,message,Toast.LENGTH_LONG).show();}
             @Override public void onPlaybackStateChanged(int state){
                 long now=android.os.SystemClock.elapsedRealtime();
                 IntelligenceLab.event("playback","state","value="+state);
                 if(state==Player.STATE_BUFFERING&&labBufferStart==0)labBufferStart=now;
                 else if(state==Player.STATE_READY){if(!labReady){labReady=true;IntelligenceLab.event("playback","ready","startup_ms="+Math.max(0,now-labPlaybackStart));}if(labBufferStart>0){IntelligenceLab.event("playback","buffer_end","duration_ms="+(now-labBufferStart));labBufferStart=0;}}
             }
+            @Override public void onRenderedFirstFrame(){long first=android.os.SystemClock.elapsedRealtime()-labPlaybackStart;IntelligenceLab.event("playback","first_frame","ms="+first);playbackDetails+="\nFirst video frame: "+first+" ms after prepare";}
             @Override public void onTracksChanged(androidx.media3.common.Tracks tracks){
+                StringBuilder detail=new StringBuilder("Engine: Media3 ExoPlayer\n");for(Tracks.Group group:tracks.getGroups())for(int i=0;i<group.length;i++)if(group.isTrackSelected(i)){Format f=group.getTrackFormat(i);if(group.getType()==C.TRACK_TYPE_VIDEO)detail.append("Video: ").append(f.sampleMimeType).append(" • ").append(f.width>0?f.width+" × "+f.height:"unknown resolution").append(f.frameRate>0?" • "+f.frameRate+" fps":"").append("\n");if(group.getType()==C.TRACK_TYPE_AUDIO)detail.append("Audio: ").append(f.sampleMimeType).append(" • ").append(f.language==null?"language unknown":f.language).append(f.channelCount>0?" • "+f.channelCount+" channels":"").append("\n");}playbackDetails=detail.toString();
                 if(!IntelligenceLab.active())return;
                 for(androidx.media3.common.Tracks.Group group:tracks.getGroups())for(int i=0;i<group.length;i++)if(group.isTrackSelected(i)){androidx.media3.common.Format f=group.getTrackFormat(i);IntelligenceLab.event("playback","selected_track","mime="+IntelligenceLab.codec(f.sampleMimeType)+";codecs="+IntelligenceLab.codec(f.codecs)+";width="+f.width+";height="+f.height+";bitrate="+f.bitrate+";channels="+f.channelCount+";sample_rate="+f.sampleRate);}
             }
