@@ -203,7 +203,7 @@ public class MainActivity extends Activity {
         addTvTiles(landingBody,new String[]{"தமிழ் Movies"},new String[]{"tamil"},true);
 
         tvBrowse=column();pageTv.addView(tvBrowse,new LinearLayout.LayoutParams(-1,0,1));
-        channelHero=new ImageView(this);channelHero.setScaleType(ImageView.ScaleType.FIT_CENTER);channelHero.setVisibility(View.GONE);tvBrowse.addView(channelHero,new LinearLayout.LayoutParams(-1,dp(television?105:92)));
+        channelHero=new ImageView(this);channelHero.setScaleType(ImageView.ScaleType.CENTER_CROP);channelHero.setClipToOutline(true);channelHero.setBackground(shape(0xff071426,0,10));channelHero.setVisibility(View.GONE);tvBrowse.addView(channelHero,new LinearLayout.LayoutParams(-1,dp(television?138:100)));
         backToTv=button("‹ Back to TV categories");add(tvBrowse,backToTv);backToTv.setOnClickListener(v->returnToTvCategories());
         modernChannelTools=new LinearLayout(this);modernChannelTools.setGravity(Gravity.CENTER_VERTICAL);add(tvBrowse,modernChannelTools);Button backCompact=button("‹");backCompact.setContentDescription("Back to TV categories");modernChannelTools.addView(backCompact,new LinearLayout.LayoutParams(dp(48),dp(44)));backCompact.setOnClickListener(v->returnToTvCategories());TextView browseTitle=text("Live TV",14);browseTitle.setTextColor(FG);modernChannelTools.addView(browseTitle,new LinearLayout.LayoutParams(0,-2,1));Button findChannel=button("⌕ Search");modernChannelTools.addView(findChannel,new LinearLayout.LayoutParams(-2,dp(44)));findChannel.setOnClickListener(v->{EditText query=input("Search channels");query.setText(search.getText());new android.app.AlertDialog.Builder(this).setTitle("Search channels").setView(query).setPositiveButton("Search",(d,w)->search.setText(query.getText())).setNeutralButton("Clear",(d,w)->search.setText("")).setNegativeButton("Cancel",null).show();});modernChannelTools.setVisibility(View.GONE);
         LinearLayout tools=new LinearLayout(this);classicChannelTools=tools;tools.setGravity(Gravity.CENTER_VERTICAL);tvBrowse.addView(tools);
@@ -228,7 +228,7 @@ public class MainActivity extends Activity {
         video=new PlayerView(this);video.setUseController(true);video.setVisibility(View.GONE);
         if(wide){content.addView(list,new LinearLayout.LayoutParams(0,-1,1));content.addView(video,new LinearLayout.LayoutParams(0,-1,2));}
         else{content.addView(video,new LinearLayout.LayoutParams(-1,dp(200)));content.addView(list,new LinearLayout.LayoutParams(-1,0,1));}
-        channelGrid=new GridView(this);channelGrid.setNumColumns(television?6:wide?4:2);channelGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);channelGrid.setHorizontalSpacing(dp(9));channelGrid.setVerticalSpacing(dp(9));channelGrid.setPadding(dp(4),dp(4),dp(4),dp(8));channelGrid.setClipToPadding(false);channelGrid.setFocusable(true);channelGrid.setDrawSelectorOnTop(true);channelGrid.setSelector(shape(0x1128aaff,0xff32a9ff,12));channelGrid.setVisibility(View.GONE);content.addView(channelGrid,wide?new LinearLayout.LayoutParams(0,-1,3):new LinearLayout.LayoutParams(-1,0,1));
+        channelGrid=new GridView(this);channelGrid.setNumColumns(television?6:wide?4:2);channelGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);channelGrid.setHorizontalSpacing(dp(9));channelGrid.setVerticalSpacing(dp(9));channelGrid.setPadding(dp(4),dp(4),dp(4),dp(8));channelGrid.setClipToPadding(false);channelGrid.setFocusable(true);channelGrid.setDrawSelectorOnTop(true);channelGrid.setSelector(tvGradient(0x1028aaff,0x1028aaff,0xff32a9ff,10,true));channelGrid.setVisibility(View.GONE);content.addView(channelGrid,wide?new LinearLayout.LayoutParams(0,-1,3):new LinearLayout.LayoutParams(-1,0,1));
         channelPosters=new BaseAdapter(){public int getCount(){return filtered.size();}public Object getItem(int p){return filtered.get(p);}public long getItemId(int p){return p;}public View getView(int p,View convert,android.view.ViewGroup parent){return channelPoster(filtered.get(p),convert);}};channelGrid.setAdapter(channelPosters);channelGrid.setOnItemClickListener((p,v,pos,id)->resolve(filtered.get(pos)));channelGrid.setOnItemLongClickListener((p,v,pos,id)->{toggleFavourite(filtered.get(pos));return true;});channelGrid.setOnKeyListener((v,key,event)->{if(event.getAction()==KeyEvent.ACTION_UP&&(key==KeyEvent.KEYCODE_MENU||key==KeyEvent.KEYCODE_BOOKMARK)){int pos=channelGrid.getSelectedItemPosition();if(pos>=0&&pos<filtered.size()){toggleFavourite(filtered.get(pos));return true;}}return false;});
         list.setOnItemClickListener((p,v,pos,id)->resolve(filtered.get(pos)));
         list.setOnItemLongClickListener((p,v,pos,id)->{toggleFavourite(filtered.get(pos));return true;});
@@ -435,7 +435,8 @@ public class MainActivity extends Activity {
         backToTv.setVisibility(modernStyle?View.GONE:View.VISIBLE);classicChannelTools.setVisibility(modernStyle?View.GONE:View.VISIBLE);search.setVisibility(modernStyle?View.GONE:View.VISIBLE);modernChannelTools.setVisibility(modernStyle?View.VISIBLE:View.GONE);
         if(modernStyle&&tvBrowsing){root.setBackgroundColor(0xff071426);toolbar.setBackgroundColor(0xff071426);pageTitle.setTextColor(FG);status.setTextColor(MUTED);}
         if(channelHero!=null){String category=tvGroup.startsWith("@pkg:")?tvGroup.substring(5):"entertainment";android.graphics.Bitmap hero=modernStyle&&tvBrowsing?localCinematic("hero_"+category):null;channelHero.setImageBitmap(hero);channelHero.setVisibility(hero!=null?View.VISIBLE:View.GONE);}
-        if(modernChannelTools!=null&&modernChannelTools.getChildCount()>1)((TextView)modernChannelTools.getChildAt(1)).setText(pageTitle.getText());
+        if(modernChannelTools!=null&&modernChannelTools.getChildCount()>1)((TextView)modernChannelTools.getChildAt(1)).setText(favouritesOnly?"Favourites":"All channels");
+        if(television&&modernStyle)channelGrid.setNumColumns("@pkg:sports".equals(tvGroup)?8:6);
     }
     private android.graphics.Bitmap localCinematic(String id){
         String k="local:"+id;android.graphics.Bitmap cached=artworkCache.get(k);if(cached!=null)return cached;if(missingLocalArtwork.contains(id))return null;
@@ -445,6 +446,21 @@ public class MainActivity extends Activity {
         if(tvGroup.startsWith("@pkg:")){String p=tvGroup.substring(5);switch(p){case "sports":return "ent_sports";case "music":return "ent_music";case "comedy":return "ent_comedy";case "news":return "ent_news";case "cinema":return "ent_cinema";case "devotional":return "ent_devotional";case "kids":return "ent_kids";case "documentary":return "ent_documentary";case "canada":return "ent_canada";case "realitylive":return "ent_realitylive";}}
         for(String p:new String[]{"sports","music","comedy","news","cinema","devotional","kids","documentary","canada","realitylive"})if(packageMatch(c,p)){switch(p){case "documentary":return "ent_documentary";case "canada":return "ent_canada";default:return "ent_"+p;}}
         return "ent_entertainment";
+    }
+    private android.graphics.Bitmap namedChannelArtwork(PortalClient.Channel c,String theme){
+        String key="generated:"+theme+":"+c.name;android.graphics.Bitmap old=artworkCache.get(key);if(old!=null)return old;
+        int w=400,h=600;android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888);android.graphics.Canvas canvas=new android.graphics.Canvas(bmp);android.graphics.Paint paint=new android.graphics.Paint(3);
+        int[] accents={0xff1676cd,0xff7541b8,0xffb33d4b,0xff148d82,0xffbc8225,0xff3654b1};int accent=accents[Math.floorMod(c.name.hashCode(),accents.length)];
+        paint.setShader(new android.graphics.LinearGradient(0,0,w,h,new int[]{accent,0xff10243b,0xff020914},null,android.graphics.Shader.TileMode.CLAMP));canvas.drawRect(0,0,w,h,paint);paint.setShader(null);
+        String heroId="hero_"+theme.replace("ent_","");android.graphics.Bitmap art=localCinematic(heroId);
+        if(art!=null){int sw=art.getWidth(),sh=art.getHeight();int cw=Math.min(sw,Math.round(sh*w/340f));int start=Math.max(0,Math.min(sw-cw,(sw-cw)*(2+Math.floorMod(c.name.hashCode(),4))/5));paint.setAlpha(180);canvas.drawBitmap(art,new android.graphics.Rect(start,0,start+cw,sh),new android.graphics.Rect(0,250,w,590),paint);paint.setAlpha(255);}
+        paint.setShader(new android.graphics.LinearGradient(0,0,0,h,new int[]{0xff091526,0xf0132136,0x00102030,0xff030915},new float[]{0f,.34f,.63f,1f},android.graphics.Shader.TileMode.CLAMP));canvas.drawRect(0,0,w,h,paint);paint.setShader(null);
+        paint.setColor(accent);canvas.drawRoundRect(20,24,380,32,4,4,paint);
+        paint.setColor(0xfff5f8ff);paint.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        String name=c.name.trim();if(name.length()>90)name=name.substring(0,90);String[] words=name.split("\\s+");java.util.ArrayList<String> lines=new java.util.ArrayList<>();String line="";
+        paint.setTextSize(39);for(String word:words){String next=line.isEmpty()?word:line+" "+word;if(!line.isEmpty()&&paint.measureText(next)>350){lines.add(line);line=word;}else line=next;}if(!line.isEmpty())lines.add(line);
+        float size=lines.size()>4?29:39;paint.setTextSize(size);float y=100;for(String part:lines){if(y>285)break;float fit=Math.min(size,350*size/Math.max(1,paint.measureText(part)));paint.setTextSize(fit);canvas.drawText(part,200,y,paint);paint.setTextSize(size);y+=size+7;}
+        paint.setTextSize(23);paint.setColor(0xffc6dafa);canvas.drawText("LIVE TV",200,559,paint);artworkCache.put(key,bmp);return bmp;
     }
     private View channelPoster(PortalClient.Channel c,View recycled){
         LinearLayout tile;ImageView art;TextView label,sub;
@@ -457,8 +473,8 @@ public class MainActivity extends Activity {
         sub.setText((lang.isEmpty()?"LIVE TV":lang)+"  •  "+quality);
         tile.setContentDescription(c.name+" "+sub.getText());String theme=channelTheme(c);android.graphics.Bitmap fallback=channelFallbacks.get(theme);if(fallback==null){fallback=approvedArtwork(theme);if(fallback!=null)channelFallbacks.put(theme,fallback);}String exact="channel_"+c.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");android.graphics.Bitmap individual=localCinematic(exact);
         int width=channelGrid.getColumnWidth();if(width>dp(30)){int h=Math.round((width-dp(14))*1.5f);if(art.getLayoutParams().height!=h){art.getLayoutParams().height=h;art.requestLayout();}}
-        art.setTag(null);art.setImageBitmap(individual!=null?individual:fallback);
-        if(client!=null)loadArtworkUrl(client.channelArtworkUrl(c),art,true);return tile;
+        art.setTag(null);art.setImageBitmap(individual!=null?individual:namedChannelArtwork(c,theme));
+        if(client!=null&&individual==null)loadArtworkUrl(client.channelArtworkUrl(c),art,true);return tile;
     }
     private void openTvBrowse(String group){
         if(!"TV".equals(screen))return;
@@ -1582,7 +1598,7 @@ public class MainActivity extends Activity {
         for(PortalClient.Channel c:channels)if((packageMatch(c,"tamil")||((" @pkg:sports".trim().equals(tvGroup)||favouritesOnly)&&packageMatch(c,"sports")))&&!hiddenGenres.contains(c.genre)&&(!favouritesOnly||favourites.contains(key(c)))&&(!tvGroup.startsWith("@pkg:")||packageMatch(c,tvGroup.substring(5)))&&matchesSearch(c,q)&&
             (category.isEmpty()||("@fav".equals(category)?favourites.contains(key(c)):category.equals(c.genre))))filtered.add(c);
         if("@pkg:sports".equals(tvGroup))filtered.sort(Comparator.comparingInt((PortalClient.Channel c)->packageMatch(c,"tamil")?0:1).thenComparingInt(c->c.name.toLowerCase(Locale.ROOT).contains("cricket")?0:1));else if(tvGroup.startsWith("@pkg:"))filtered.sort((a,b)->Integer.compare(TamilPackages.priority(tvGroup.substring(5),a.name),TamilPackages.priority(tvGroup.substring(5),b.name)));
-        adapter.notifyDataSetChanged();if(channelPosters!=null)channelPosters.notifyDataSetChanged();channelCount.setText(filtered.size()+" channels");updateBulkButton();
+        adapter.notifyDataSetChanged();if(channelPosters!=null)channelPosters.notifyDataSetChanged();channelCount.setText(filtered.size()+(filtered.size()==1?" channel":" channels"));updateBulkButton();
     }
     private void updateBulkButton(){
         int count=0;Set<String> pending=new HashSet<>();for(PortalClient.Channel c:filtered)if(!favourites.contains(key(c)))pending.add(key(c));count=pending.size();
