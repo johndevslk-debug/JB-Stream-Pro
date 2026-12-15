@@ -21,7 +21,7 @@ public class InspectorActivity extends Activity {
     final Runnable refresh=new Runnable(){public void run(){status.setText(AuditService.status);start.setEnabled(!AuditService.running);resume.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.state").exists());stop.setEnabled(AuditService.running);export.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.jsonl").exists());handler.postDelayed(this,750);}};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);int p=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);scroll.addView(root);setContentView(scroll);
-        TextView t=new TextView(this);t.setText("JB Universal Stream Inspector 4.0");t.setTextSize(26);root.addView(t);
+        TextView t=new TextView(this);t.setText("JB Universal Stream Inspector 4.1");t.setTextSize(26);root.addView(t);
         TextView info=new TextView(this);info.setText("Authorized MAG/Stalker client configuration audit. CONFIG ONLY is selected by default: handshake and profile only. Exports allowlisted client settings; no account secrets or stream URLs. Other Tamil catalog modes remain optional.");root.addView(info);
         endpoint=edit(root,"Exact approved portal API URL (HTTPS preferred)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);mac=edit(root,"Assigned MAC (XX:XX:XX:XX:XX:XX)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         budget=edit(root,"Requests per session (10–20000)",InputType.TYPE_CLASS_NUMBER);budget.setText("100");
@@ -31,7 +31,8 @@ public class InspectorActivity extends Activity {
         Button streams=new Button(this);streams.setText("STREAM / CODEC / SEEK TEST");root.addView(streams);streams.setOnClickListener(v->{if(AuditService.running){status.setText("Stop the catalog scan first.");return;}Intent test=new Intent(this,StreamActivity.class).putExtra("url",endpoint.getText().toString().trim()).putExtra("mac",mac.getText().toString().trim().toUpperCase(Locale.ROOT)).putExtra("http",http.isChecked()).putExtra("wifi",wifi.isChecked());startActivity(test);});
         start.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("New scan").setMessage("Replace the previous private scan? Export it first if needed.").setNegativeButton("Cancel",null).setPositiveButton("Start",(d,w)->launch(false)).show());
         resume.setOnClickListener(v->launch(true));stop.setOnClickListener(v->startService(new Intent(this,AuditService.class).setAction("STOP")));
-        export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_universal_inspector_v4.zip");startActivityForResult(i,100);});
+        export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_universal_inspector_v41.zip");startActivityForResult(i,100);});
+        mode.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){deep.setEnabled(pos==2);details.setEnabled(pos==2);epg.setEnabled(pos!=4&&pos!=5);if(pos!=2){deep.setChecked(false);details.setChecked(false);}if(pos==4||pos==5)epg.setChecked(false);}public void onNothingSelected(android.widget.AdapterView<?> p){}});
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},101);
     }
     EditText edit(LinearLayout r,String hint,int type){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setInputType(type);r.addView(e);return e;}
@@ -80,14 +81,14 @@ public class InspectorActivity extends Activity {
             try{
                 int code=c.getResponseCode();
                 if(code!=200){errors++;if(report)line(obj("kind","http_error","type",type,"action",action,"status",code));
-                    if(code==401||code==403||code==429||code>=500||(code>=300&&code<400))throw new End("Stopped on HTTP "+code);
-                    throw new IOException("HTTP error");}
+                    if(code==401||code==403||code==429||code>=500||(code>=300&&code<400))throw new End("HTTP "+code+" during "+type+"."+action+"; "+(code==401||code==403?"verify assigned profile with provider":code==429?"rate limit; stop and retry later":code>=500?"portal server error":"portal redirected; verify the exact approved API URL"));
+                    throw new End("HTTP "+code+" during "+type+"."+action+"; verify the approved portal endpoint");}
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
                 try(InputStream in=c.getInputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(stop.get())throw new End("Cancelled");bytes.write(b,0,n);if(bytes.size()>20_000_000)throw new End("Response limit reached");}}
-                Object data=new JSONObject(bytes.toString("UTF-8")).get("js");
+                Object data;try{data=new JSONObject(bytes.toString("UTF-8")).get("js");}catch(JSONException ex){throw new End("Invalid portal JSON during "+type+"."+action+"; verify API URL");}
                 if(report)line(obj("kind","response","type",type,"action",action,"status",code,"ms",android.os.SystemClock.elapsedRealtime()-t,"bytes",bytes.size(),"shape",shape(data,0)));
                 return data;
-            }finally{c.disconnect();}
+            }catch(End e){throw e;}catch(java.net.UnknownHostException e){throw new End("DNS lookup failed during "+type+"."+action);}catch(java.net.SocketTimeoutException e){throw new End("Network timeout during "+type+"."+action);}catch(javax.net.ssl.SSLException e){throw new End("TLS certificate or handshake failed during "+type+"."+action);}catch(java.net.ConnectException e){throw new End("Connection refused or unreachable during "+type+"."+action);}catch(IOException e){throw new End("Network I/O failure during "+type+"."+action+" ("+e.getClass().getSimpleName()+")");}finally{c.disconnect();}
         }
         // Only explicitly approved, non-secret client settings are exported.
         static JSONObject publicCapabilities(Object p)throws JSONException{
@@ -200,7 +201,7 @@ public class InspectorActivity extends Activity {
                 fileOut=f;journal=f;
                 try{
                     checkpoint();
-                    Object h=request("stb","handshake","&token=",false);
+                    Object h=request("stb","handshake","&token=",true);
                     if(!(h instanceof JSONObject))throw new End("Handshake unavailable");
                     token=((JSONObject)h).optString("token","");if(token.isEmpty()||token.matches(".*[\\r\\n].*"))throw new End("No authorized session");
                     Object profile=request("stb","get_profile","",true);line(obj("kind","client_config","shape",shape(profile,0),"public_capabilities",publicCapabilities(profile)));
