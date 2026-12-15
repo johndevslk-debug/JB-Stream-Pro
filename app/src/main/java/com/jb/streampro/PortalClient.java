@@ -13,6 +13,47 @@ final class PortalClient {
     private String token;
     private final Map<String,Channel> playbackChannels=new HashMap<>();
     String cacheIdentity(){return endpoint+"\n"+mac;}
+    // Only subscriber catalogue metadata/commands are cached; never session tokens or create_link responses.
+    private java.io.File pageCacheDir;private long refreshPagesAfter;
+    void enableCatalogueCache(android.content.Context context){try{java.io.File root=new java.io.File(context.getNoBackupFilesDir(),"vod-pages-v1");pageCacheDir=new java.io.File(root,cacheHash(cacheIdentity()));if(!pageCacheDir.isDirectory()&&!pageCacheDir.mkdirs())pageCacheDir=null;}catch(Exception ignored){}}
+    void refreshCataloguePages(){refreshPagesAfter=System.currentTimeMillis();invalidateVodCategories();}
+    private static String cacheHash(String value)throws Exception{byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte x:digest)out.append(String.format(Locale.ROOT,"%02x",x&255));return out.toString();}
+    private javax.crypto.SecretKey catalogueKey()throws Exception{
+        java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        String alias="jb_catalogue_v1";java.security.Key key=ks.getKey(alias,null);if(key instanceof javax.crypto.SecretKey)return (javax.crypto.SecretKey)key;
+        javax.crypto.KeyGenerator generator=javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore");
+        generator.init(new android.security.keystore.KeyGenParameterSpec.Builder(alias,android.security.keystore.KeyProperties.PURPOSE_ENCRYPT|android.security.keystore.KeyProperties.PURPOSE_DECRYPT).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).build());
+        return generator.generateKey();
+    }
+    private java.io.File pageFile(String key)throws Exception{return pageCacheDir==null?null:new java.io.File(pageCacheDir,cacheHash(key)+".bin");}
+    private JSONObject readPage(String key,boolean allowOld){
+        try{java.io.File path=pageFile(key);if(path==null||(!allowOld&&path.lastModified()<refreshPagesAfter))return null;
+            android.util.AtomicFile file=new android.util.AtomicFile(path);try(java.io.FileInputStream in=file.openRead();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>4*1024*1024)return null;out.write(buf,0,n);}byte[] data=out.toByteArray();if(data.length<29||data[0]!=1)return null;javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");cipher.init(javax.crypto.Cipher.DECRYPT_MODE,catalogueKey(),new javax.crypto.spec.GCMParameterSpec(128,data,1,12));byte[] plain=cipher.doFinal(data,13,data.length-13);JSONObject result=new JSONObject(new String(plain,java.nio.charset.StandardCharsets.UTF_8));return result.optInt("schema")==1?result:null;}
+        }catch(Exception ignored){return null;}
+    }
+    private void writePage(String key,JSONObject data){
+        try{java.io.File path=pageFile(key);if(path==null)return;data.put("schema",1);byte[] plain=data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);if(plain.length>3*1024*1024)return;
+            javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,catalogueKey());byte[] iv=cipher.getIV();if(iv.length!=12)return;byte[] encrypted=cipher.doFinal(plain);
+            android.util.AtomicFile file=new android.util.AtomicFile(path);java.io.FileOutputStream out=null;try{out=file.startWrite();out.write(1);out.write(iv);out.write(encrypted);file.finishWrite(out);}catch(Exception e){if(out!=null)file.failWrite(out);return;}
+            java.io.File[] all=pageCacheDir.listFiles((dir,name)->name.endsWith(".bin"));if(all==null)return;long bytes=0;for(java.io.File item:all)bytes+=item.length();if(bytes>48L*1024*1024||all.length>1200){java.util.Arrays.sort(all,java.util.Comparator.comparingLong(java.io.File::lastModified));int count=all.length;for(java.io.File item:all){if(bytes<=48L*1024*1024&&count<=1200)break;if(item.equals(path))continue;long size=item.length();if(item.delete()){bytes-=size;count--;}}}
+        }catch(Exception ignored){}
+    }
+    void clearCataloguePages(){if(pageCacheDir==null)return;java.io.File[] files=pageCacheDir.listFiles();if(files!=null)for(java.io.File f:files)if(f.isFile())f.delete();}
+    private JSONObject movieMetadata(Movie m)throws Exception{JSONObject o=new JSONObject();o.put("id",m.id);o.put("name",m.name);o.put("cmd",m.command);o.put("year",m.year);o.put("description",m.description.length()>2500?m.description.substring(0,2500):m.description);o.put("poster",m.poster);o.put("rating",m.rating);o.put("duration",m.duration);o.put("genre",m.genre);o.put("language",m.language);o.put("added",m.added);return o;}
+    private JSONObject showMetadata(ShowItem item)throws Exception{JSONObject o=movieMetadata(item.metadata);o.put("id",item.id);o.put("name",item.name);o.put("cmd",item.command);o.put("episode_id",item.episodeId);o.put("number",item.number);o.put("is_series",item.series?1:0);o.put("series",new JSONArray(item.episodeNumbers));o.put("added",item.added);return o;}
+    private JSONObject catalogueEnvelope(Object obj,boolean shows)throws Exception{
+        JSONObject env=obj instanceof JSONObject?(JSONObject)obj:null;JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:env==null?null:env.optJSONArray("data");if(rows==null)return null;
+        JSONObject data=new JSONObject();if(env!=null)for(String field:new String[]{"total_items","max_page_items","page_size","items_per_page","limit","last_page","max_page"})if(env.has(field))data.put(field,env.opt(field));
+        JSONArray list=new JSONArray();for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null){list.put(JSONObject.NULL);continue;}JSONObject item=shows?showMetadata(new ShowItem(row)):movieMetadata(new Movie(row));if(!shows)item.put("is_series",row.optInt("is_series",0)==1||"true".equalsIgnoreCase(row.optString("is_series",""))?1:0);list.put(item);}data.put("data",list);return data;
+    }
+    private Object cachedVodPage(String extra,boolean shows)throws Exception{
+        String key=(shows?"show:":"movie:")+extra;JSONObject saved=readPage(key,false);if(saved!=null)return saved;
+        try{requireSession();Object obj=call("vod","get_ordered_list",extra);try{JSONObject data=catalogueEnvelope(obj,shows);if(data!=null)writePage(key,data);}catch(Exception ignored){}return obj;}catch(Exception e){JSONObject old=readPage(key,true);if(old!=null)return old;throw e;}
+    }
+    static final class OrganizedShows{final List<ShowItem> rows;final boolean complete;OrganizedShows(List<ShowItem> rows,boolean complete){this.rows=rows;this.complete=complete;}}
+    OrganizedShows readOrganizedShows(String category){JSONObject saved=readPage("organized:"+category,false);if(saved==null)return null;JSONArray array=saved.optJSONArray("data");if(array==null)return null;List<ShowItem> rows=new ArrayList<>();for(int i=0;i<array.length();i++){JSONObject item=array.optJSONObject(i);if(item!=null)rows.add(new ShowItem(item));}return new OrganizedShows(rows,saved.optBoolean("complete"));}
+    void saveOrganizedShows(String category,List<ShowItem> items,boolean complete){if(items.isEmpty()||!complete)return;try{JSONObject data=new JSONObject();JSONArray array=new JSONArray();for(ShowItem item:items)array.put(showMetadata(item));data.put("data",array);data.put("complete",true);writePage("organized:"+category,data);}catch(Exception ignored){}}
+
     String reportedMagModel="unknown";
     private Map<String,String> vodCategoriesCache; private long vodCategoriesAt;
     void invalidateVodCategories(){vodCategoriesCache=null;vodCategoriesAt=0;}
@@ -204,8 +245,8 @@ final class PortalClient {
     }
     private static int positiveMetadata(JSONObject o,String... names){if(o!=null)for(String name:names){int n=o.optInt(name,-1);if(n>0)return n;}return -1;}
     MoviePage movies(String category,String search,int page,boolean newestFirst) throws Exception {
-        requireSession();String parameters="&movie_id=0&season_id=0&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+(search.isEmpty()?"":"&search="+enc(search))+(newestFirst?"&sortby=added":"");
-        Object obj=call("vod","get_ordered_list",parameters);
+        String parameters="&movie_id=0&season_id=0&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+(search.isEmpty()?"":"&search="+enc(search))+(newestFirst?"&sortby=added":"");
+        Object obj=cachedVodPage(parameters,false);
         JSONObject envelope=obj instanceof JSONObject?(JSONObject)obj:null;
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:envelope==null?null:envelope.optJSONArray("data");
         if(rows==null)throw new IOException("Provider did not return a supported movie list.");
@@ -248,9 +289,8 @@ final class PortalClient {
     }
     ShowPage shows(String category,String movieId,String seasonId,String search,int page) throws Exception {return shows(category,movieId,seasonId,search,page,true);}
     ShowPage shows(String category,String movieId,String seasonId,String search,int page,boolean newestFirst) throws Exception {
-        requireSession();
         String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+(newestFirst?"&sortby=added":"")+(search.isEmpty()?"":"&search="+enc(search));
-        Object obj=call("vod","get_ordered_list",extra);
+        Object obj=cachedVodPage(extra,true);
         JSONObject env=obj instanceof JSONObject?(JSONObject)obj:null;
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:env==null?null:env.optJSONArray("data");
         if(rows==null)throw new IOException("Provider did not return a supported show list.");
