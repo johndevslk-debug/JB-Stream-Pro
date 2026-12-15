@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.2.9 prototype
+# JB Stream Pro — 0.3.0 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -33,3 +33,6 @@ Movies now offers Tamil Movies, English Movies and All Movies. English Movies ma
 
 ## 0.2.9 movie category navigation
 Movie landing screen loads VOD categories from the authenticated portal. Tamil (Tamil or தமிழ்), English (English) and All Movies open separate searchable two-column grids of actual provider categories, preserving provider titles and IDs. All includes the existing unfiltered catalogue. Selecting a category opens paginated movie results and category-scoped search; back returns through the category grid to the language screen. No invented categories, no protocol changes. Runtime provider category compatibility remains untested.
+
+## 0.3.0 category-first TV dashboard
+App opens to JB Stream Pro category tiles (Tamil TV, English TV, Sports, All TV) and movie shortcuts, with only TV / Movies / Favourite navigation. The channel list and search are shown only on entering a TV category or Favourite. The player, EPG and fullscreen controls are hidden until a channel is selected and a playable URL is resolved. Back returns to category tiles and stops playback. Saved portal reconnects in background; bulk favourites and movie category grids retained. Runtime device testing pending.
