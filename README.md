@@ -135,3 +135,6 @@ Based on sanitized provider report: retain all nine movie categories; sort Tamil
 
 ## 0.6.9 Mobile show fixes
 Filter explicitly foreign-language titles in Tamil shows and shortcut search. Mobile show/episode cards use a two-column layout, compact MAC selector, and clear stale status on entering search/detail. Episode resolver checks bounded nested supported response containers and requires exact provider episode ID; false/null/zero command placeholders rejected. If no exact playable command exists, display match count and provider requirement instead of guessing a link. Playback of the reported episode remains unverified.
+
+## 0.7.0 Intelligence Lab
+Opt-in bounded in-memory capture and ZIP share/save. Sanitized API status, timing, allowlisted response field types, exact episode match diagnostics, Media3 playback states/errors/selected track formats, buffer durations, app memory snapshots and navigation keys. No raw HTTP bodies, account responses, URLs, credentials, system-wide logs or raw stream manifests. No extra server requests. Capture not persistent across process death. Device and actual playback validation pending.

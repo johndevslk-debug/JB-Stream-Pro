@@ -34,6 +34,7 @@ final class PortalClient {
     private static boolean allowedPortal(URI u) { return "https".equalsIgnoreCase(u.getScheme()) || ("http".equalsIgnoreCase(u.getScheme()) && "new.gprod.co".equalsIgnoreCase(u.getHost())); }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s,"UTF-8"); }
     private Object call(String type,String action,String extra) throws Exception {
+        long traceStart=android.os.SystemClock.elapsedRealtime();
         URI original=new URI(endpoint+"?type="+enc(type)+"&action="+enc(action)+"&JsHttpRequest=1-xml"+extra);
         URI current=original;
         for(int hop=0;hop<=4;hop++) {
@@ -44,7 +45,7 @@ final class PortalClient {
         c.setRequestProperty("Cookie","mac="+enc(mac)+"; stb_lang=en; timezone=America%2FToronto");
         if(token!=null) c.setRequestProperty("Authorization","Bearer "+token);
         try {
-            int status=c.getResponseCode();
+            int status=c.getResponseCode();IntelligenceLab.http(type,action,status,android.os.SystemClock.elapsedRealtime()-traceStart);
             if(status==401||status==403) throw new IOException("Portal denied access. Ask your provider to authorize this player.");
             if(status==404) throw new IOException("HTTP 404 during "+action+". Ask provider for its supported subscriber API endpoint.");
             if(status==301||status==302||status==303||status==307||status==308) {
@@ -70,8 +71,8 @@ final class PortalClient {
             if("handshake".equals(action)&&Objects.equals(original.getRawQuery(),current.getRawQuery())) {
                 endpoint=new URI(current.getScheme(),null,current.getHost(),current.getPort(),current.getPath(),null,null).toString();
             }
-            return root.get("js");
-        } finally { c.disconnect(); }
+            Object payload=root.get("js");IntelligenceLab.response(type,action,payload,out.size(),android.os.SystemClock.elapsedRealtime()-traceStart);return payload;
+        } catch(Exception e){if(!"stb".equals(type))IntelligenceLab.failure("api",e);throw e;} finally { c.disconnect(); }
         }
         throw new IOException("Portal redirect limit reached.");
     }
@@ -244,6 +245,7 @@ final class PortalClient {
     }
     String resolveShow(String category,String movieId,String seasonId,ShowItem item,String episodeNumber,boolean leaf)throws Exception{
         requireSession();
+        IntelligenceLab.event("playback","episode_request","category="+IntelligenceLab.numberId(category)+";show="+IntelligenceLab.numberId(movieId)+";season="+IntelligenceLab.numberId(seasonId)+";episode="+IntelligenceLab.numberId(item.id)+";number="+IntelligenceLab.numberId(episodeNumber)+";has_command="+!item.command.isEmpty());
         if(!episodeNumber.isEmpty()&&!episodeNumber.matches("[0-9]{1,8}"))throw new IOException("Unsupported episode number.");
         if(!item.command.isEmpty())return resolveLink("vod",item.command,episodeNumber);
         if(!leaf)throw new IOException("Provider did not supply a playable episode.");
@@ -256,9 +258,9 @@ final class PortalClient {
         for(ShowItem candidate:candidates){
             boolean same=id.equals(candidate.id)||id.equals(candidate.episodeId);
             if(!same)continue;matches++;
-            if(!candidate.command.isEmpty())return resolveLink("vod",candidate.command,episodeNumber);
+            if(!candidate.command.isEmpty()){IntelligenceLab.event("playback","exact_episode_command","matches="+matches);return resolveLink("vod",candidate.command,episodeNumber);}
         }
-        throw new IOException("Episode "+id+": "+matches+" matching records, no playable command. Provider must supply episode playback details.");
+        IntelligenceLab.event("playback","missing_episode_command","candidate_count="+candidates.size()+";exact_matches="+matches);throw new IOException("Episode "+id+": "+matches+" matching records, no playable command. Provider must supply episode playback details.");
     }
     private static String validEpisodeCommand(String value){
         if(value==null)return "";String v=value.trim();return v.isEmpty()||"false".equalsIgnoreCase(v)||"null".equalsIgnoreCase(v)||"0".equals(v)?"":v;
