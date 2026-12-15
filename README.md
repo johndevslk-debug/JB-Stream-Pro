@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.3.6 prototype
+# JB Stream Pro — 0.3.7 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -54,3 +54,6 @@ Fresh TV installs prefill the configured GPROD subscriber endpoint and generate 
 
 ## 0.3.6 activation screen cleanup
 The first-run TV activation card displays only the generated device MAC and its explanatory text. Portal URL and Copy MAC are removed from that screen; both remain available in Advanced portal settings. Saved identity and automatic connection behavior are unchanged.
+
+## 0.3.7 TV remote channel switching
+Live fullscreen dialogs intercept Android CHANNEL_UP/DOWN and MEDIA_NEXT/PREVIOUS keys; D-pad up/down also switches channels while playback controls are hidden on TV. Changes use the current filtered channel order (including favourites), wrap at either end and reuse the existing player and dialog. One request at a time; closing fullscreen invalidates any pending switch. Movie playback is unaffected. TV remote mapping and actual playback require device testing.
