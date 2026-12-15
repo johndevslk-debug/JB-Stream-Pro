@@ -11,6 +11,9 @@ final class PortalClient {
     private String endpoint;
     final String mac;
     private String token;
+    String reportedMagModel="unknown";
+    private Map<String,String> vodCategoriesCache; private long vodCategoriesAt;
+    void invalidateVodCategories(){vodCategoriesCache=null;vodCategoriesAt=0;}
     final Map<String,String> genres=new LinkedHashMap<>();
     static final class Channel {
         final String name, command, id, genre, language;
@@ -46,7 +49,8 @@ final class PortalClient {
         if(token!=null) c.setRequestProperty("Authorization","Bearer "+token);
         try {
             int status=c.getResponseCode();IntelligenceLab.http(type,action,status,android.os.SystemClock.elapsedRealtime()-traceStart);
-            if(status==401||status==403) throw new IOException("Portal denied access. Ask your provider to authorize this player.");
+            if(status==401||status==403){token=null;throw new IOException("Portal denied access (HTTP "+status+"). Ask your provider to authorize this player.");}
+            if(status==429)throw new IOException("Portal rate limit (HTTP 429). Stop and retry later according to provider guidance.");
             if(status==404) throw new IOException("HTTP 404 during "+action+". Ask provider for its supported subscriber API endpoint.");
             if(status==301||status==302||status==303||status==307||status==308) {
                 String location=c.getHeaderField("Location");
@@ -93,6 +97,7 @@ final class PortalClient {
         progress.stage("Connecting: checking provider profile…");
         Object profile=call("stb","get_profile", "");
         if(!(profile instanceof JSONObject)) throw new IOException("Provider profile not available.");
+        JSONObject p=(JSONObject)profile;for(String key:new String[]{"stb_type","stb_model","model","device_model"}){String v=p.optString(key,"").trim().toUpperCase(Locale.ROOT);if(v.matches("MAG[0-9]{3,4}[A-Z0-9._-]{0,12}")){reportedMagModel=v;break;}}
         progress.stage("Connecting: loading TV categories…");genres.clear();
         try {
             Object genrePayload=call("itv","get_genres","");
@@ -127,7 +132,7 @@ final class PortalClient {
         JSONArray rows=payload instanceof JSONArray?(JSONArray)payload:payload instanceof JSONObject?((JSONObject)payload).optJSONArray("data"):null;
         if(rows==null) throw new IOException("Unsupported channel list format.");
         ArrayList<Channel> result=new ArrayList<>();
-        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=o.optString("cmd", ""); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd,o.optString("id",""),o.optString("tv_genre_id",o.optString("genre_id","")),language(o))); }
+        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=validEpisodeCommand(Movie.field(o,"cmd","command")); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd,o.optString("id",""),o.optString("tv_genre_id",o.optString("genre_id","")),language(o))); }
         return result;
     }
     String epg(Channel channel) throws Exception {
@@ -153,7 +158,7 @@ final class PortalClient {
     static final class Movie {
         final String id,name,command,year,description,poster,rating,duration,genre,language;
         final long added;
-        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");poster=field(o,"screenshot_uri","poster","poster_url","cover","cover_url","image","logo");rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
+        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=validEpisodeCommand(field(o,"cmd","command"));year=o.optString("year","");description=field(o,"description","plot");poster=field(o,"screenshot_uri","poster","poster_url","cover","cover_url","image","logo");rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
         private static String field(JSONObject o,String... keys){for(String k:keys){String v=o.optString(k,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;}return "";}
         private static long addedTime(JSONObject o){
             for(String key:new String[]{"added","added_at","date_added","created_at"}){
@@ -174,14 +179,14 @@ final class PortalClient {
         if(token==null||token.isEmpty())throw new IOException("Connect your authorized portal first.");
     }
     Map<String,String> movieCategories() throws Exception {
-        requireSession();Object obj=call("vod","get_categories","");
+        requireSession();if(vodCategoriesCache!=null&&android.os.SystemClock.elapsedRealtime()-vodCategoriesAt<300000)return new LinkedHashMap<>(vodCategoriesCache);Object obj=call("vod","get_categories","");
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:obj instanceof JSONObject?((JSONObject)obj).optJSONArray("data"):null;
         if(rows==null)throw new IOException("Provider did not return supported movie categories.");
         Map<String,String> result=new LinkedHashMap<>();result.put("*","All movies");
         for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;
             String id=o.optString("id",""),name=o.optString("title",o.optString("name",""));
             if(!id.isEmpty()&&!name.isEmpty()&&!"*".equals(id))result.put(id,name);}
-        return result;
+        vodCategoriesCache=new LinkedHashMap<>(result);vodCategoriesAt=android.os.SystemClock.elapsedRealtime();return result;
     }
     String posterUrl(Movie movie){
         if(movie.poster.isEmpty())return "";
@@ -247,20 +252,31 @@ final class PortalClient {
         requireSession();
         IntelligenceLab.event("playback","episode_request","category="+IntelligenceLab.numberId(category)+";show="+IntelligenceLab.numberId(movieId)+";season="+IntelligenceLab.numberId(seasonId)+";episode="+IntelligenceLab.numberId(item.id)+";number="+IntelligenceLab.numberId(episodeNumber)+";has_command="+!item.command.isEmpty());
         if(!episodeNumber.isEmpty()&&!episodeNumber.matches("[0-9]{1,8}"))throw new IOException("Unsupported episode number.");
-        if(!item.command.isEmpty())return resolveLink("vod",item.command,episodeNumber);
-        if(!leaf)throw new IOException("Provider did not supply a playable episode.");
+        if(!episodeNumber.isEmpty()&&!item.command.isEmpty())return resolveLink("vod",item.command,episodeNumber);
+        if(!leaf){if(!item.command.isEmpty())return resolveLink("vod",item.command);throw new IOException("Provider did not supply a playable episode.");}
         String id=!item.episodeId.isEmpty()&&!"0".equals(item.episodeId)?item.episodeId:item.id;
-        if(id.isEmpty()||"0".equals(id))throw new IOException("Episode has no provider ID or playback command.");
+        if(id.isEmpty()||"0".equals(id)){if(!item.command.isEmpty())return resolveLink("vod",item.command,episodeNumber);throw new IOException("Episode has no provider ID or playback command.");}
         String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id="+enc(id)+"&fav=0&hd=0&not_ended=0&p=1&category="+enc(category);
         Object obj=call("vod","get_ordered_list",extra);
         List<ShowItem> candidates=new ArrayList<>();collectEpisodeCandidates(obj,candidates,0);
-        int matches=0;
+        // Exact episode query may legitimately return a different playback-file ID.
+        // Prefer an explicit episode match; otherwise use only a single unambiguous command
+        // from the exact response, never a different episode or an arbitrary first file.
+        Set<String> matched=new LinkedHashSet<>(), scoped=new LinkedHashSet<>();
         for(ShowItem candidate:candidates){
-            boolean same=id.equals(candidate.id)||id.equals(candidate.episodeId);
-            if(!same)continue;matches++;
-            if(!candidate.command.isEmpty()){IntelligenceLab.event("playback","exact_episode_command","matches="+matches);return resolveLink("vod",candidate.command,episodeNumber);}
+            if(candidate.command.isEmpty())continue;
+            if(!candidate.episodeId.isEmpty()&&!"0".equals(candidate.episodeId)&&!id.equals(candidate.episodeId))continue;
+            scoped.add(candidate.command);
+            if(id.equals(candidate.id)||id.equals(candidate.episodeId))matched.add(candidate.command);
         }
-        IntelligenceLab.event("playback","missing_episode_command","candidate_count="+candidates.size()+";exact_matches="+matches);throw new IOException("Episode "+id+": "+matches+" matching records, no playable command. Provider must supply episode playback details.");
+        Set<String> choice=matched.isEmpty()?scoped:matched;
+        if(choice.size()==1){
+            IntelligenceLab.event("playback","exact_episode_file","explicit_match="+!matched.isEmpty()+";candidate_count="+candidates.size());
+            return resolveLink("vod",choice.iterator().next());
+        }
+        if(choice.isEmpty()&&!item.command.isEmpty()&&candidates.isEmpty())return resolveLink("vod",item.command);
+        IntelligenceLab.event("playback","missing_episode_command","candidate_count="+candidates.size()+";playable_choices="+choice.size());
+        throw new IOException("Provider episode file is missing or ambiguous; select a supported episode.");
     }
     private static String validEpisodeCommand(String value){
         if(value==null)return "";String v=value.trim();return v.isEmpty()||"false".equalsIgnoreCase(v)||"null".equalsIgnoreCase(v)||"0".equals(v)?"":v;
@@ -269,8 +285,8 @@ final class PortalClient {
         if(depth>5||out.size()>=500)return;
         if(obj instanceof JSONArray){JSONArray arr=(JSONArray)obj;for(int i=0;i<arr.length()&&out.size()<500;i++)collectEpisodeCandidates(arr.opt(i),out,depth+1);}
         else if(obj instanceof JSONObject){JSONObject o=(JSONObject)obj;
-            if(o.has("id")||o.has("episode_id"))out.add(new ShowItem(o));
-            for(String key:new String[]{"data","items","episodes","episode","result"}){Object nested=o.opt(key);if(nested instanceof JSONObject||nested instanceof JSONArray)collectEpisodeCandidates(nested,out,depth+1);}
+            if(o.has("id")||o.has("episode_id")||o.has("cmd")||o.has("command"))out.add(new ShowItem(o));
+            for(String key:new String[]{"data","items","episodes","episode","result","files","file"}){Object nested=o.opt(key);if(nested instanceof JSONObject||nested instanceof JSONArray)collectEpisodeCandidates(nested,out,depth+1);}
         }
     }
     String resolveMovie(Movie movie) throws Exception {
