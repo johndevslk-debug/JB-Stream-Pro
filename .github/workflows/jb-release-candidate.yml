@@ -38,10 +38,10 @@ jobs:
                   if getattr(im, "is_animated", False):
                       continue
                   name = p.stem.lower()
-                  bounds = (320, 480) if name.startswith("channel_") else (1280, 720) if name.startswith(("home_", "hero_")) else (960, 600)
+                  bounds = (180, 270) if name.startswith("channel_") else (960, 540) if name.startswith(("home_", "hero_")) else (720, 480)
                   im.thumbnail(bounds, Image.Resampling.LANCZOS)
                   buf = BytesIO()
-                  im.save(buf, format="WEBP", quality=82, method=4)
+                  im.save(buf, format="WEBP", quality=74, method=4)
                   data = buf.getvalue()
               if len(data) < p.stat().st_size:
                   p.write_bytes(data)
