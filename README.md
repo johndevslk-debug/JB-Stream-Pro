@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.3.0 prototype
+# JB Stream Pro — 0.3.1 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -36,3 +36,6 @@ Movie landing screen loads VOD categories from the authenticated portal. Tamil (
 
 ## 0.3.0 category-first TV dashboard
 App opens to JB Stream Pro category tiles (Tamil TV, English TV, Sports, All TV) and movie shortcuts, with only TV / Movies / Favourite navigation. The channel list and search are shown only on entering a TV category or Favourite. The player, EPG and fullscreen controls are hidden until a channel is selected and a playable URL is resolved. Back returns to category tiles and stops playback. Saved portal reconnects in background; bulk favourites and movie category grids retained. Runtime device testing pending.
+
+## 0.3.1 optional fullscreen Tamil startup
+Settings contains a persistent, off-by-default Auto-play Tamil TV in fullscreen switch. On activity launch with a saved and accepted portal, the normal authorized connection loads channels, then opens the last opened matching Tamil channel for that portal (or the first matching channel) in an immersive player. Back or Menu dismisses the player and returns to the category dashboard. Navigating elsewhere during startup cancels auto-play. No repeated auto-play when returning to the menu. No hourly sync added in this change. Runtime device testing pending.
