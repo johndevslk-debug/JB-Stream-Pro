@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.jb.streampro'
     compileSdk 35
-    defaultConfig { applicationId 'com.jb.streampro'; minSdk 24; targetSdk 35; versionCode 12; versionName '0.2.4' }
+    defaultConfig { applicationId 'com.jb.streampro'; minSdk 24; targetSdk 35; versionCode 13; versionName '0.2.5' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
