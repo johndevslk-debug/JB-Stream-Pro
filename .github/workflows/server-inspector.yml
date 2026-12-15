@@ -1,4 +1,4 @@
-name: Build JB MAG Turbo Inspector
+name: Build JB MAG Config Intelligence
 on:
   push:
     branches: [mag-turbo-inspector-v3]
@@ -24,9 +24,9 @@ jobs:
       - name: Build standalone collector
         run: gradle -p server-inspector assembleDebug --no-daemon
       - name: Name APK
-        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-MAG-Turbo-Inspector-3.0.apk
+        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-MAG-Config-Intelligence-3.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-MAG-Turbo-Inspector-3.0
-          path: JB-MAG-Turbo-Inspector-3.0.apk
+          name: JB-MAG-Config-Intelligence-3.1
+          path: JB-MAG-Config-Intelligence-3.1.apk
           if-no-files-found: error
