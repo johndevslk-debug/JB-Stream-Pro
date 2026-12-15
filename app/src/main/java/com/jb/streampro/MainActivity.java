@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
     private boolean startupPending=false, foreground=false;
     private android.app.Dialog startupDialog;
     private static final String AUTO_TAMIL="auto_tamil_fullscreen";
+    private static final String AUTO_MOVIES="auto_tamil_movies";
     private int tvRequest=0;
     private String tvGroup="", requestedMovieGroup=null;
     private final Map<String,Button> tabs=new LinkedHashMap<>();
@@ -150,7 +151,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<labels.length;i++){final String label=labels[i];Button b=button(symbols[i]+"\n"+("Favorite".equals(label)?"Favourite":label));b.setTextSize(14);b.setPadding(0,0,0,0);b.setContentDescription(label);nav.addView(b,new LinearLayout.LayoutParams(0,-1,1));tabs.put(label,b);b.setOnClickListener(v->showPage(label));}
         rebuildCategories();showPage("TV");
         if(getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&httpPlaybackAccepted){
-            startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false);
+            startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);
             reloadSavedPortal();
         }else if(!getPreferences(MODE_PRIVATE).contains(SAVED_MAC)){
             status.setText("First setup: open Settings → Portal Configuration.");
@@ -226,10 +227,14 @@ public class MainActivity extends Activity {
             LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());
             Switch auto=new Switch(this);auto.setText("Auto-play Tamil TV in fullscreen");auto.setTextColor(FG);auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false));add(c,auto);
             TextView explain=text("On launch, play the last opened Tamil channel, or the first matching Tamil channel. Back returns to the main menu.",13);explain.setTextColor(MUTED);add(c,explain);
-            auto.setOnCheckedChangeListener((v,on)->{getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_TAMIL,on).apply();if(!on)startupPending=false;});action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
+            Switch autoMovies=new Switch(this);autoMovies.setText("Open தமிழ் Movies on startup");autoMovies.setTextColor(FG);autoMovies.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false));add(c,autoMovies);
+            TextView movieExplain=text("Open Tamil movie categories automatically. Back returns to the movie menu, then the main dashboard.",13);movieExplain.setTextColor(MUTED);add(c,movieExplain);
+            auto.setOnCheckedChangeListener((v,on)->{if(on)autoMovies.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_TAMIL,on).apply();startupPending=false;});
+            autoMovies.setOnCheckedChangeListener((v,on)->{if(on)auto.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_MOVIES,on).apply();startupPending=false;});
+            action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.3.1",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.3.2",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -450,7 +455,7 @@ public class MainActivity extends Activity {
             favouriteScope=scope;favourites.addAll(getPreferences(MODE_PRIVATE).getStringSet(scope,Collections.emptySet()));
             getPreferences(MODE_PRIVATE).edit().putString("portal_url",url).apply();rebuildCategories();filter();
             boolean auto=startupPending&&foreground&&"TV".equals(screen)&&!tvBrowsing;startupPending=false;
-            status.setText("");busy(false);if(auto){autoStartTamil();}else if("TV".equals(screen)&&tvBrowsing){filter();}else if("Movies".equals(screen)){showPage("Movies");}else if("Favorite".equals(screen)){showPage("Favorite");}else showPage("TV");});}catch(Exception e){fail(e);}});
+            status.setText("");busy(false);if(auto){if(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false)){requestedMovieGroup="tamil";showPage("Movies");}else autoStartTamil();}else if("TV".equals(screen)&&tvBrowsing){filter();}else if("Movies".equals(screen)){showPage("Movies");}else if("Favorite".equals(screen)){showPage("Favorite");}else showPage("TV");});}catch(Exception e){fail(e);}});
     }
     private void autoStartTamil(){
         PortalClient.Channel first=null,last=null;String remembered=getPreferences(MODE_PRIVATE).getString("last_tamil_"+favouriteScope,"");
