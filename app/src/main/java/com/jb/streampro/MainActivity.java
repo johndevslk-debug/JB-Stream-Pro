@@ -1380,20 +1380,20 @@ public class MainActivity extends Activity {
         if(!television)return;if(catalogue){root.setBackgroundColor(BG);}else applyStyleChrome();toolbar.setVisibility(catalogue?View.GONE:View.VISIBLE);nav.setVisibility(modernStyle||catalogue||"Activation".equals(screen)?View.GONE:View.VISIBLE);
     }
     private void renderModernMovieCatalogue(LinearLayout body,PortalClient active,String category,String label){
-        pageTitle.setText(label);status.setText("");root.setBackgroundColor(0xff071426);toolbar.setBackgroundColor(0xff071426);pageTitle.setTextColor(FG);status.setTextColor(MUTED);
-        LinearLayout hero=new LinearLayout(this);hero.setGravity(Gravity.CENTER_VERTICAL);hero.setPadding(dp(10),dp(4),dp(10),dp(4));hero.setBackground(tvGradient(0xff102542,0xff071426,0xff234668,12,false));body.addView(hero,new LinearLayout.LayoutParams(-1,dp(television?90:100)));
-        TextView title=heading(label,television?22:19);title.setMaxLines(3);hero.addView(title,new LinearLayout.LayoutParams(0,-2,3));
+        pageTitle.setText(label);status.setText("");root.setBackgroundColor(0xff071426);toolbar.setBackgroundColor(0xff071426);pageTitle.setTextColor(FG);status.setTextColor(MUTED);if(television)tvCatalogueChrome(true);
         String artId=artworkId(label,false);android.graphics.Bitmap fallback=channelFallbacks.get(artId);if(fallback==null&&artId!=null){fallback=approvedArtwork(artId);if(fallback!=null)channelFallbacks.put(artId,fallback);}final android.graphics.Bitmap categoryArt=fallback;
-        if(categoryArt!=null){ImageView banner=artworkView(categoryArt);hero.addView(banner,new LinearLayout.LayoutParams(0,-1,2));}
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);body.addView(header,new LinearLayout.LayoutParams(-1,dp(46)));
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);body.addView(header,new LinearLayout.LayoutParams(-1,dp(television?38:44)));
         Button back=button("‹");back.setContentDescription("Back to movie categories");header.addView(back,new LinearLayout.LayoutParams(dp(44),-1));back.setOnClickListener(v->{if(movieBack!=null)movieBack.run();});
-        Button sort=button("Newest ↓");sort.setContentDescription("Sort by date added");header.addView(sort,new LinearLayout.LayoutParams(0,-1,1));
-        Button find=button("⌕ Search");find.setContentDescription("Search movies");header.addView(find,new LinearLayout.LayoutParams(0,-1,1));
+        if(categoryArt!=null&&television){ImageView icon=artworkView(categoryArt);header.addView(icon,new LinearLayout.LayoutParams(dp(58),-1));}
+        TextView title=heading(label,television?17:13);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);if(television)header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        Button sort=button("Newest ↓");sort.setContentDescription("Sort by date added");header.addView(sort,new LinearLayout.LayoutParams(television?dp(108):0,-1,television?0:1));
+        Button find=button("⌕ Search");find.setContentDescription("Search movies");header.addView(find,new LinearLayout.LayoutParams(television?dp(94):0,-1,television?0:1));
         Button refresh=button("↻");refresh.setContentDescription("Refresh movies");header.addView(refresh,new LinearLayout.LayoutParams(dp(44),-1));
-        TextView counter=text("Loading movies…",12);counter.setTextColor(FG);counter.setMaxLines(2);add(body,counter);
-        TextView message=text("",11);message.setTextColor(MUTED);message.setMaxLines(2);add(body,message);
-        GridView grid=new GridView(this);int columns=television?6:getResources().getConfiguration().screenWidthDp>=600?4:2;grid.setNumColumns(columns);grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setHorizontalSpacing(dp(8));grid.setVerticalSpacing(dp(10));grid.setPadding(dp(4),dp(4),dp(4),dp(4));grid.setClipToPadding(false);grid.setDrawSelectorOnTop(true);grid.setSelector(shape(0x1132a9ff,0xff32a9ff,9));grid.setFocusable(true);grid.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(television?280:420)));body.addView(grid);
-        Button more=button("Load more movies");body.addView(more,new LinearLayout.LayoutParams(-1,dp(42)));
+        TextView counter=text("0 movies",11);counter.setTextColor(0xffacc8e8);counter.setSingleLine(true);counter.setPadding(dp(5),0,dp(5),0);if(television)header.addView(counter,new LinearLayout.LayoutParams(-2,-2));else add(body,counter);
+        TextView message=text("",11);message.setTextColor(MUTED);message.setMaxLines(1);message.setEllipsize(android.text.TextUtils.TruncateAt.END);message.setVisibility(View.GONE);add(body,message);
+        message.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){String t=s.toString().toLowerCase(Locale.ROOT);message.setVisibility(t.contains("error")||t.contains("failed")||t.contains("timeout")?View.VISIBLE:View.GONE);}public void afterTextChanged(Editable e){}});
+        GridView grid=new GridView(this);int columns=television?8:getResources().getConfiguration().screenWidthDp>=600?4:2;grid.setNumColumns(columns);grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setHorizontalSpacing(dp(8));grid.setVerticalSpacing(dp(10));grid.setPadding(dp(4),dp(4),dp(4),dp(4));grid.setClipToPadding(false);grid.setDrawSelectorOnTop(true);grid.setSelector(tvGradient(0x0832a9ff,0x0832a9ff,0xff32a9ff,9,true));grid.setFocusable(true);grid.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(television?280:420)));body.addView(grid);
+        Button more=button("Load more movies");more.setVisibility(View.GONE);
         final boolean[] newest={true};final String[] query={""};
         Runnable reload=()->{
             MovieBrowse b=new MovieBrowse(active,category,query[0],null,message,more,newest[0]);movieBrowse=b;b.grid=grid;b.counter=counter;
@@ -1402,7 +1402,7 @@ public class MainActivity extends Activity {
                 public View getView(int i,View old,android.view.ViewGroup parent){
                     LinearLayout tile;ImageView art;TextView name,meta;
                     if(old instanceof LinearLayout&&((LinearLayout)old).getChildCount()==3){tile=(LinearLayout)old;art=(ImageView)tile.getChildAt(0);name=(TextView)tile.getChildAt(1);meta=(TextView)tile.getChildAt(2);}
-                    else{tile=column();tile.setPadding(dp(4),dp(4),dp(4),dp(4));tile.setBackground(tvGradient(0xff142c48,0xff081422,0xff3e5570,10,false));art=new ImageView(MainActivity.this);art.setScaleType(ImageView.ScaleType.FIT_CENTER);art.setBackground(shape(0xff081422,0,6));tile.addView(art,new LinearLayout.LayoutParams(-1,dp(150)));name=heading("",television?13:14);name.setGravity(Gravity.CENTER);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(name,new LinearLayout.LayoutParams(-1,dp(40)));meta=text("",11);meta.setGravity(Gravity.CENTER);meta.setTextColor(0xffa9c8e8);meta.setSingleLine(true);tile.addView(meta,new LinearLayout.LayoutParams(-1,dp(20)));}
+                    else{tile=column();tile.setPadding(dp(4),dp(4),dp(4),dp(4));tile.setBackground(tvGradient(0xff142c48,0xff081422,0xff293b50,8,false));art=new ImageView(MainActivity.this);art.setScaleType(ImageView.ScaleType.FIT_CENTER);art.setBackground(shape(0xff081422,0,6));tile.addView(art,new LinearLayout.LayoutParams(-1,dp(150)));name=heading("",television?13:14);name.setGravity(Gravity.CENTER);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(name,new LinearLayout.LayoutParams(-1,dp(television?32:40)));meta=text("",11);meta.setGravity(Gravity.CENTER);meta.setTextColor(0xffa9c8e8);meta.setSingleLine(true);tile.addView(meta,new LinearLayout.LayoutParams(-1,dp(television?16:20)));}
                     PortalClient.Movie m=b.shown.get(i);int width=grid.getColumnWidth();if(width>dp(20)){int height=Math.round((width-dp(8))*1.5f);if(art.getLayoutParams().height!=height){art.getLayoutParams().height=height;art.requestLayout();}}
                     name.setText(m.name);meta.setText(m.year+(m.name.toUpperCase(Locale.ROOT).contains("4K")?"  •  4K":""));tile.setContentDescription(m.name+" "+m.year);art.setTag(null);art.setImageBitmap(categoryArt);loadArtworkUrl(active.posterUrl(m),art,true);return tile;
                 }
@@ -1410,11 +1410,11 @@ public class MainActivity extends Activity {
             grid.setAdapter(b.adapter);grid.setOnItemClickListener((parent,view,pos,id)->{if(activeBrowse(b)&&pos>=0&&pos<b.shown.size()){b.selectedIndex=pos;movieDetails(active,b.shown.get(pos));}});
             grid.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(activeBrowse(b)&&pos>=0&&pos<b.shown.size()){b.selectedIndex=pos;updateMovieCounter(b);}}public void onNothingSelected(AdapterView<?> p){}});
             grid.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){}public void onScroll(AbsListView v,int first,int visible,int total){if(total>0&&first+visible>=total-5&&!b.failed)loadMoreMovies(b);}});
-            more.setOnClickListener(v->loadMoreMovies(b));loadMoreMovies(b);
+            more.setOnClickListener(v->loadMoreMovies(b));message.setOnClickListener(v->{if(b.failed)loadMoreMovies(b);});loadMoreMovies(b);
         };
         sort.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Sort movies").setSingleChoiceItems(new String[]{"Recently added first","Provider order"},newest[0]?0:1,(d,i)->{d.dismiss();newest[0]=i==0;sort.setText(newest[0]?"Newest ↓":"Provider order");reload.run();}).setNegativeButton("Cancel",null).show());
         find.setOnClickListener(v->{EditText q=input("Search movies");q.setText(query[0]);new android.app.AlertDialog.Builder(this).setTitle("Search movies").setView(q).setPositiveButton("Search",(d,w)->{query[0]=q.getText().toString().trim();reload.run();}).setNeutralButton("Clear",(d,w)->{query[0]="";reload.run();}).setNegativeButton("Cancel",null).show();});refresh.setOnClickListener(v->reload.run());
-        Runnable fit=()->{if(!"Movies".equals(screen)||grid.getParent()!=body||!grid.isShown())return;int h=pageOther.getHeight()-hero.getHeight()-header.getHeight()-counter.getHeight()-message.getHeight()-more.getHeight()-dp(12);if(h>dp(100)&&grid.getLayoutParams().height!=h){grid.getLayoutParams().height=h;grid.requestLayout();}};
+        Runnable fit=()->{if(!"Movies".equals(screen)||grid.getParent()!=body||!grid.isShown())return;int h=pageOther.getHeight()-header.getHeight()-(television?0:counter.getHeight())-(message.getVisibility()==View.VISIBLE?message.getHeight():0)-dp(4);if(h>dp(100)&&grid.getLayoutParams().height!=h){grid.getLayoutParams().height=h;grid.requestLayout();}};
         body.post(fit);body.addOnLayoutChangeListener((v,l,t,r,bt,ol,ot,or,ob)->fit.run());reload.run();
     }
     private void renderTvMovieCatalogue(LinearLayout body,PortalClient active,String category,String label){
@@ -1530,8 +1530,8 @@ public class MainActivity extends Activity {
             // Continue authorized catalogue requests while the category remains open, yielding between pages.
             // Stop once explicit last-page metadata is reached and the reported total is satisfied.
             if((b.total>0&&b.raw>=b.total)||(b.lastPage>0&&page>=b.lastPage&&(b.total<0||b.raw>=b.total))||page>=1500){b.ended=true;b.more.setEnabled(false);b.more.setText(page>=1500?"Safety page limit reached":"End of catalogue");return;}
-            if((b.grid!=null||page<3)&&foreground&&!requestBusy&&movieDialog==null)b.more.postDelayed(()->{if(activeBrowse(b)&&!b.failed)loadMoreMovies(b);},150);
-        });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.loading=false;b.failed=true;b.more.setEnabled(true);b.more.setText("Retry loading more");b.message.setText(movieCount(b)+" • "+movieError(e));});}});
+            if((b.grid!=null||page<3)&&foreground&&!requestBusy&&movieDialog==null){View scheduler=b.grid!=null?b.grid:b.more;scheduler.postDelayed(()->{if(activeBrowse(b)&&!b.failed)loadMoreMovies(b);},150);}
+        });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.loading=false;b.failed=true;b.more.setEnabled(true);b.more.setText("Retry loading more");b.message.setText("Loading failed • "+movieError(e)+" • Tap to retry");});}});
     }
     private String movieError(Exception e){
         String m=e instanceof java.io.IOException?e.getMessage():null;
