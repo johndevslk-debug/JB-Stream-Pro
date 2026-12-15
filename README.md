@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.2.5 prototype
+# JB Stream Pro — 0.2.6 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -24,3 +24,6 @@ Experimental authorized Stalker VOD category and paged catalogue support, provid
 
 ## 0.2.5 simplified navigation and bulk favourites
 Only TV, Movies and Favourite appear in bottom navigation; TV is the initial screen. Settings retains portal configuration and reload. Search matches both TV channel names and provider category titles. When a nonempty search has results, Add all shows the number of unique matching channels not already saved; tapping saves all current filtered results to portal-scoped private preferences without duplicates. Switching to Favourite clears the previous search so all saved channels are visible. No provider or playback protocol changes. Physical device testing pending.
+
+## 0.2.6 Tamil shortcuts
+Live TV has dedicated Tamil TV, English, Sports and All TV filters. Tamil matching supports both Tamil and தமிழ் in provider channel names and categories; Add all still saves matching channels to Favourite. Movies has Tamil Movies and All Movies shortcuts. Tamil Movies uses actual provider category titles, offering a selection when multiple Tamil categories exist and a clear message when none exist. No News shortcut, no additional bottom tabs. Movie catalogue access remains provider-dependent and device testing is pending.
