@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.5.0 prototype
+# JB Stream Pro — 0.5.1 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -78,3 +78,6 @@ Request up to 200 items per page with explicit standard VOD list parameters and 
 
 ## 0.5.0 remote-first TV polish
 TV movie catalogue uses more screen area by hiding global chrome until returning to categories. Adaptive poster proportions, visible focus outline, refresh, stable movie IDs, selection retention as pages arrive, deduplicated bounded artwork requests and cache, and foreground-only continuous paging. Stops at reported total or final page, with existing empty/repeat guards. Movie playback uses an immersive TV dialog and restores grid focus on exit. Phone retains previous list UI. Provider sorting, activation, stream behavior and TV layout require device testing.
+
+## 0.5.1 Tamil-first TV identity
+Tamil welcome and diaspora-friendly tagline, bilingual TV navigation and category guidance, gold-accented deep teal/maroon Tamil tiles, Tamil search/sort/play labels with English accessibility descriptions, and localized activation welcome. Original provider category names, English content, MAC, startup settings, paging and phone layout retained. This is targeted TV localization, not a complete Tamil translation. Physical TV font and layout checks are required.
