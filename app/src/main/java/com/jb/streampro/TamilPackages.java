@@ -33,7 +33,7 @@ final class TamilPackages {
         if(tamilLabel(category)||tamilLabel(n))return true;
         return sun(n)||vijay(n)||zee(n)||colors(n)||jaya(n)||raj(n)||kalaignar(n)||ibc(n)||any(n,"tamil one","tvi","tet","eet tv","tune 6","puthiya thalaimurai","thanthi tv","makkal tv","captain tv","captain news","aathi tv","polimer news");
     }
-    static final String[] IDS={"sun","vijay","zee","colors","jaya","raj","kalaignar","ibc","music","news","cinema","comedy","canada","devotional","sports","tamil"};
+    static final String[] IDS={"sun","vijay","zee","colors","jaya","raj","kalaignar","ibc","music","news","cinema","comedy","canada","devotional","sports","tamil","documentary","moviechannels","cinemania","actors","decades","genres","dubbed","premieres","realitylive"};
     static int mask(PortalClient.Channel c,String category){String n=normalized(c.name),g=normalized(category),l=normalized(c.language);if(!tamil(n,g,l))return 0;boolean continuous=nonstop(n,g);int result=0;for(int i=0;i<IDS.length;i++)if(matchesNormalized(IDS[i],n,continuous))result|=1<<i;return result;}
     static boolean has(int mask,String id){for(int i=0;i<IDS.length;i++)if(IDS[i].equals(id))return (mask&(1<<i))!=0;return false;}
     static boolean matches(String id,PortalClient.Channel c,String category){return has(mask(c,category),id);}
@@ -49,8 +49,17 @@ final class TamilPackages {
             case "ibc":return !continuous&&ibc(n);
             case "music":return any(n,"music","isai aruvi","jaya max","murasu","tune 6");
             case "news":return any(n,"news","news7","seithigal","thanthi tv","puthiya thalaimurai","polimer news");
-            case "cinema":return continuous||any(n,"ktv","zee thirai","vijay super","jaya movies","raj digital plus","sony pix","star movies");
-            case "comedy":return any(n,"adithya","sirippoli","comedy");
+            case "cinema":return continuous&&!any(n,"bigg boss");
+            case "moviechannels":return !continuous&&any(n,"ktv","zee thirai","vijay super","jaya movies","raj digital plus","sony pix","star movies");
+            case "documentary":return any(n,"bbc earth","nat geo","national geo","history tv");
+            case "cinemania":return continuous&&any(n,"cinemania");
+            case "actors":return continuous&&any(n,"tamil actors");
+            case "decades":return continuous&&any(n,"2020 2024","2000s","90s","80s","70s","60s","2010s","2020s");
+            case "genres":return continuous&&any(n,"action","adventure","comedy","crime","drama","family","fantasy","history","horror","mystery","romance","thriller");
+            case "dubbed":return continuous&&any(n,"dubbed");
+            case "premieres":return continuous&&any(n,"new release","now in cinema");
+            case "realitylive":return any(n,"bigg boss");
+            case "comedy":return !continuous&&any(n,"adithya","sirippoli","comedy");
             case "canada":return any(n,"ca","canada","canadian","tamil one","tvi","tet","eet tv");
             case "devotional":return any(n,"bakthi","bhakti","devotional","sri sankara","spiritual");
             case "sports":return any(n,"sports","sport","cricket");
@@ -70,10 +79,10 @@ final class TamilPackages {
     }
     static String title(String id){switch(id){
         case "sun":return "SUN NETWORK";case "vijay":return "VIJAY PACKAGE";case "zee":return "ZEE PACKAGE";case "colors":return "COLORS TAMIL";case "jaya":return "JAYA PACKAGE";case "raj":return "RAJ PACKAGE";case "kalaignar":return "KALAIGNAR";case "ibc":return "IBC PACKAGE";
-        case "music":return "தமிழ் இசை";case "news":return "செய்திகள்";case "cinema":return "24/7 சினிமா";case "comedy":return "நகைச்சுவை";case "canada":return "கனடிய தமிழ்";case "devotional":return "ஆன்மீகம்";case "sports":return "விளையாட்டு";default:return "அனைத்து தமிழ்";
+        case "music":return "தமிழ் இசை";case "news":return "செய்திகள்";case "cinema":return "24/7 சினிமா";case "comedy":return "நகைச்சுவை";case "canada":return "கனடிய தமிழ்";case "devotional":return "ஆன்மீகம்";case "sports":return "விளையாட்டு";case "documentary":return "Documentaries";case "moviechannels":return "Movie Channels";case "cinemania":return "Cinemania";case "actors":return "Actor Collections";case "decades":return "Decade Collections";case "genres":return "Genre Channels";case "dubbed":return "Dubbed Cinema";case "premieres":return "New Release Cinema";case "realitylive":return "Live Reality";default:return "அனைத்து தமிழ்";
     }}
     static String subtitle(String id){switch(id){
         case "sun":return "Sun TV · KTV";case "vijay":return "Star Vijay · Super";case "zee":return "Zee Tamil · Thirai";case "colors":return "Entertainment";case "jaya":return "Jaya TV · Max";case "raj":return "Raj TV · Music";case "kalaignar":return "Kalaignar network";case "ibc":return "IBC · Bakthi";
-        case "music":return "Tamil Music";case "news":return "Tamil News";case "cinema":return "Live movie channels";case "comedy":return "Tamil Comedy";case "canada":return "Canadian Tamil";case "devotional":return "Devotional";case "sports":return "Tamil Sports";default:return "All Tamil TV";
+        case "music":return "Tamil Music";case "news":return "Tamil News";case "cinema":return "Live movie channels";case "comedy":return "Tamil Comedy";case "canada":return "Canadian Tamil";case "devotional":return "Devotional";case "sports":return "Tamil Sports";case "documentary":return "Nature & History";case "moviechannels":return "KTV · Zee Thirai";case "cinemania":return "Continuous movies";case "actors":return "Star collections";case "decades":return "60s to 2020s";case "genres":return "Action · Comedy · Drama";case "dubbed":return "Tamil dubbed";case "premieres":return "New releases";case "realitylive":return "Reality broadcasts";default:return "All Tamil TV";
     }}
 }
