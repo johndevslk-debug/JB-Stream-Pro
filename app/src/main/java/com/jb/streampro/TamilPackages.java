@@ -15,7 +15,11 @@ final class TamilPackages {
     private static boolean kalaignar(String n){return any(n,"kalaignar","sirippoli","isai aruvi","murasu","seithigal");}
     private static boolean ibc(String n){return any(n,"ibc","ibc bakthi");}
     private static boolean nonstop(String n,String category){return any(category,"24x7","24 7","24hrs","24 hours")||any(n,"cinemania","tamil actors","tamil cinema","tamil new release cinema","tamil now in cinema");}
+    private static boolean foreignKtv(String n){return any(n,"ktv")&&any(n,"kw","kuwait","kuwaiti","ethra","ethraa","ithra","ithraa");}
+    static boolean excludedFromTamil(String name,String category,String language){String n=normalized(name),g=normalized(category),l=normalized(language);return foreignKtv(n)||(any(n,"ktv")&&any(g,"kuwait","kuwaiti","arabic","arab"))||(!any(l,"tamil","tam","ta","தமிழ்")&&any(l,"arabic","ara","ar"));}
     private static boolean tamil(String n,String category,String language){
+        if(foreignKtv(n)||(any(n,"ktv")&&any(category,"kuwait","kuwaiti","arabic","arab")))return false;
+        if(!any(language,"tamil","tam","ta","தமிழ்")&&any(language,"arabic","ara","ar"))return false;
         if(any(language,"tamil","tam","ta","தமிழ்"))return true;
         if(any(language,"english","hindi","telugu","malayalam","kannada","bengali","sinhala"))return false;
         if(any(category,"tamil","tam","தமிழ்")||any(n,"tamil","tam","தமிழ்"))return true;

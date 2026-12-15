@@ -35,6 +35,7 @@ final class CatalogueExport {
         return n.matches("(?s).*(?<![a-z])(?:sun tv|ktv|sun music|sun news|vijay tv|star vijay|vijay super|zee tamil|jaya tv|jaya max|jaya plus|kalaignar tv|polimer tv|polimer news|puthiya thalaimurai|thanthi tv|captain tv|makkal tv|vasanth tv|chithiram|chutti tv|adithya tv)(?![a-z]).*");
     }
     private static boolean tamilItem(String category,String title,String language,boolean channel){
+        if(channel&&TamilPackages.excludedFromTamil(title,category,language))return false;
         if(explicitTamilLanguage(language))return true;
         if(otherLanguage(language))return false;
         if(tamil(title)||tamilScript(title))return true;

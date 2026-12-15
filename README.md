@@ -123,3 +123,6 @@ Dashboard and Settings action refreshes current authorized TV genres, live chann
 
 ## 0.6.5 Front MAC selector
 Front toolbar MAC ID dropdown opens a remote-friendly saved-profile chooser, with active identity and Add authorized MAC. Saved identities scoped to the locally configured provider URL, selected only by explicit user action, and stored on device. Switching reconnects through the existing authorized session flow with per-profile favourites. New TV installs prompt for a provider-assigned MAC instead of automatically generating one. No personal MACs or tokens committed to public source. Smart Organize retained; physical TV testing pending.
+
+## 0.6.6 Tamil channel classification
+Exclude Kuwait / KW KTV and Ethra variants from Tamil virtual packages and Tamil-only CSV, even when a shared KTV name or mislabelled category would otherwise match. Explicit Arabic-only language metadata is also excluded. Genuine Tamil KTV retained; other channels remain accessible in All TV. Smart Organize recomputes package membership.
