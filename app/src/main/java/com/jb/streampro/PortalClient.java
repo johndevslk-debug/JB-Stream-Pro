@@ -155,8 +155,8 @@ final class PortalClient {
             if(!id.isEmpty()&&!name.isEmpty()&&!"*".equals(id))result.put(id,name);}
         return result;
     }
-    MoviePage movies(String category,String search,int page) throws Exception {
-        requireSession();Object obj=call("vod","get_ordered_list","&category="+enc(category)+"&search="+enc(search)+"&p="+page+"&sortby=added");
+    MoviePage movies(String category,String search,int page,boolean newestFirst) throws Exception {
+        requireSession();Object obj=call("vod","get_ordered_list","&category="+enc(category)+"&search="+enc(search)+"&p="+page+(newestFirst?"&sortby=added":""));
         JSONObject envelope=obj instanceof JSONObject?(JSONObject)obj:null;
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:envelope==null?null:envelope.optJSONArray("data");
         if(rows==null)throw new IOException("Provider did not return a supported movie list.");
@@ -173,7 +173,7 @@ final class PortalClient {
         Collections.sort(rawKeys);
         String pageKey=rawKeys.toString();
         boolean dates=!result.isEmpty();for(Movie m:result)if(m.added<=0){dates=false;break;}
-        if(dates)result.sort((a,b)->Long.compare(b.added,a.added));
+        if(newestFirst&&dates)result.sort((a,b)->Long.compare(b.added,a.added));
         return new MoviePage(result,more,dates,total,rows.length(),pageKey);
     }
     String resolveMovie(Movie movie) throws Exception {

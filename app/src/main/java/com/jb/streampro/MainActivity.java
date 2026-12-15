@@ -375,7 +375,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.4.0",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.4.1",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -458,7 +458,9 @@ public class MainActivity extends Activity {
         movieBrowse=null;movieRequest++;movieBack=()->renderMovieCategories(body,active,cats,group);body.removeAllViews();pageTitle.setText(movieGroupTitle(group));
         action(body,"‹ Back to categories",movieBack);
         LinearLayout controls=card(body);add(controls,heading(label,20));
-        TextView sortHint=text("Newest additions requested • scroll to load more",12);sortHint.setTextColor(MUTED);add(controls,sortHint);
+        final boolean[] newestFirst={true};
+        Button sort=button("Sort: Recently added first  ▾");add(controls,sort);
+        TextView sortHint=text("Scroll to load more movies",12);sortHint.setTextColor(MUTED);add(controls,sortHint);
         EditText query=input("Search movies in this category");add(controls,query);
         Button find=button("Search");primary(find);add(controls,find);
         TextView message=text("",13);message.setTextColor(MUTED);add(controls,message);
@@ -466,7 +468,7 @@ public class MainActivity extends Activity {
         Button more=button("Load more movies");add(body,more);
         ScrollView scroll=body.getParent() instanceof ScrollView?(ScrollView)body.getParent():null;
         Runnable searchAction=()->{
-            movieBrowse=new MovieBrowse(active,category,query.getText().toString().trim(),results,message,more);
+            movieBrowse=new MovieBrowse(active,category,query.getText().toString().trim(),results,message,more,newestFirst[0]);
             results.removeAllViews();MovieBrowse current=movieBrowse;
             more.setOnClickListener(v->loadMoreMovies(current));
             if(scroll!=null){
@@ -476,16 +478,18 @@ public class MainActivity extends Activity {
             }
             loadMoreMovies(current);
         };
+        sort.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Sort movies").setSingleChoiceItems(new String[]{"Recently added first","Provider order"},newestFirst[0]?0:1,(dialog,which)->{dialog.dismiss();boolean chosen=which==0;if(newestFirst[0]==chosen)return;newestFirst[0]=chosen;sort.setText(chosen?"Sort: Recently added first  ▾":"Sort: Provider order  ▾");searchAction.run();}).setNegativeButton("Cancel",null).show());
         find.setOnClickListener(v->searchAction.run());searchAction.run();
     }
     private final class MovieBrowse{
         final PortalClient active;final String category,query;final LinearLayout results;final TextView message;final Button more;
         final Set<String> seen=new HashSet<>(),pages=new HashSet<>();
         final List<PortalClient.Movie> shown=new ArrayList<>();
+        final boolean newestFirst;
         boolean allDates=true;
         int next=1,loaded=0,total=-1,raw=0;boolean loading=false,ended=false,failed=false;
-        MovieBrowse(PortalClient active,String category,String query,LinearLayout results,TextView message,Button more){
-            this.active=active;this.category=category;this.query=query;this.results=results;this.message=message;this.more=more;
+        MovieBrowse(PortalClient active,String category,String query,LinearLayout results,TextView message,Button more,boolean newestFirst){
+            this.active=active;this.category=category;this.query=query;this.results=results;this.message=message;this.more=more;this.newestFirst=newestFirst;
         }
     }
     private boolean activeBrowse(MovieBrowse b){return !isDestroyed()&&movieBrowse==b&&client==b.active&&"Movies".equals(screen);}
@@ -496,7 +500,7 @@ public class MainActivity extends Activity {
         if(!activeBrowse(b)||b.loading||b.ended||requestBusy||movieDialog!=null)return;
         b.loading=true;b.failed=false;b.more.setEnabled(false);b.more.setText("Loading more…");b.message.setText(movieCount(b)+" • Loading…");
         final int page=b.next;
-        worker.execute(()->{try{PortalClient.MoviePage data=b.active.movies(b.category,b.query,page);runOnUiThread(()->{
+        worker.execute(()->{try{PortalClient.MoviePage data=b.active.movies(b.category,b.query,page,b.newestFirst);runOnUiThread(()->{
             if(!activeBrowse(b))return;
             b.loading=false;if(data.total>=0)b.total=data.total;
             boolean repeated=data.rawCount>0&&!b.pages.add(data.pageKey);
@@ -512,11 +516,11 @@ public class MainActivity extends Activity {
                 if(!b.seen.add(key))continue;
                 LinearLayout tile=card(b.results);tile.addView(heading(m.name,17));if(!m.year.isEmpty())tile.addView(text(m.year,12));
                 action(tile,"Details / Play",()->movieDetails(b.active,m));
-                int index=b.shown.size();if(b.allDates){while(index>0&&b.shown.get(index-1).added<m.added)index--;}
+                int index=b.shown.size();if(b.newestFirst&&b.allDates){while(index>0&&b.shown.get(index-1).added<m.added)index--;}
                 if(index<b.shown.size()){b.results.removeView(tile);b.results.addView(tile,index);}
                 b.shown.add(index,m);b.loaded++;
             }
-            b.message.setText(movieCount(b));b.more.setText("Load more movies");b.more.setEnabled(true);
+            b.message.setText(movieCount(b)+(b.newestFirst&&!b.allDates?" • Added dates unavailable; using server order for new pages":""));b.more.setText("Load more movies");b.more.setEnabled(true);
             // Preload the first three pages; subsequent requests follow scrolling or the button.
             if(page<3&&!requestBusy&&movieDialog==null)loadMoreMovies(b);
         });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.loading=false;b.failed=true;b.more.setEnabled(true);b.more.setText("Retry loading more");b.message.setText(movieCount(b)+" • "+movieError(e));});}});

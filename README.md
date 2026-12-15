@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.4.0 prototype
+# JB Stream Pro — 0.4.1 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -66,3 +66,6 @@ Preloads up to three pages, appends distinct movies, fetches additional pages ne
 
 ## 0.4.0 movie ordering correction
 Remove the app-created Recently Added Movies shortcut and restore provider category order. The three language menus remain Tamil Movies, English Movies and All Movies. Each actual movie catalogue requests sortby=added and inserts new pages in descending added timestamp across loaded titles while all dates are available; if metadata is missing, continue appending in provider order. Continuous pagination remains. Global ordering depends on portal support and metadata; no hourly sync introduced.
+
+## 0.4.1 catalogue sorting control
+Every existing movie catalogue opens with Recently added first selected by default. The Sort button offers Recently added first or Provider order, resetting pagination and retaining the search term on change. No app-generated category or shortcut is added. Newest-first requests sortby=added and uses returned timestamps where available; provider behavior determines global ordering. Continuous loading remains.
