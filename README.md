@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.3.4 prototype
+# JB Stream Pro — 0.3.5 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -48,3 +48,6 @@ Universal phone/TV APK with existing Leanback launcher entry and banner; TV mode
 
 ## 0.3.4 Tamil-first Google TV visual design
 TV mode uses a cinematic navy background, bilingual Tamil/English section headings, distinct gradient cards, gold Tamil accents, larger remote-friendly tiles, visible focus borders and subtle focus scaling. Live TV has four cards in a row and Movies has three. The standalone Movies screen has a three-card language layout, followed by provider category grids. Phone UI remains unchanged in layout. No provider imagery is assumed or copied; physical TV testing and playback validation pending.
+
+## 0.3.5 Google TV first setup
+Fresh TV installs prefill the configured GPROD subscriber endpoint and generate a locally administered random device MAC once, preserving an existing saved MAC or portal. The activation screen displays the MAC and portal beside onboarding steps, with copy and check connection actions. The existing one-time HTTP notice must be accepted before network access. On later launches or re-entry while disconnected, the app attempts the saved authorized connection; failed requests return to setup with a connection error, not a claim that activation is missing. Successful channel retrieval enters the existing dashboard or selected startup mode; movie categories load on entry. Provider registration remains required. Clearing app data or uninstalling removes locally saved identity. Phone flow unchanged; no background hourly sync or device test.

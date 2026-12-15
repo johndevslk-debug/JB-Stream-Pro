@@ -50,6 +50,9 @@ public class MainActivity extends Activity {
     private android.app.Dialog movieDialog;
     private static final String HTTP_ACCEPTED="network_notice_accepted";
     private static final String SAVED_MAC="portal_mac";
+    private static final String DEFAULT_PORTAL="http://new.gprod.co/stalker_portal/server/load.php";
+    private Button activationRetry;
+    private boolean tvLaunchAttempted=false;
     private final Set<String> hiddenGenres=new HashSet<>();
     private static final int BG=0xff000000,SURFACE=0xff111111,ALT=0xff1b1b1b,BORDER=0xff2a2a2a,ACCENT=0xff55a7ff,FG=0xfff3f6fb,MUTED=0xff91a1bd;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -160,7 +163,7 @@ public class MainActivity extends Activity {
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){} public void onTextChanged(CharSequence s,int a,int b,int c){filter();} public void afterTextChanged(Editable e){}});
         // Persistent portal form is reattached to the Portals page when opened.
         settings=column();settings.setPadding(dp(4),dp(4),dp(4),dp(4));
-        portal=input("Provider portal URL");portal.setInputType(17);String storedPortal=getPreferences(MODE_PRIVATE).getString("portal_url","http://new.gprod.co/stalker_portal/server/load.php");if("http://new.gprod.co/".equals(storedPortal)||"http://new.gprod.co".equals(storedPortal))storedPortal="http://new.gprod.co/stalker_portal/server/load.php";portal.setText(storedPortal);add(settings,portal);
+        portal=input("Provider portal URL");portal.setInputType(17);String storedPortal=getPreferences(MODE_PRIVATE).getString("portal_url",DEFAULT_PORTAL);if("http://new.gprod.co/".equals(storedPortal)||"http://new.gprod.co".equals(storedPortal))storedPortal="http://new.gprod.co/stalker_portal/server/load.php";portal.setText(storedPortal);add(settings,portal);
         endpointButton=button("Choose provider-approved API path");add(settings,endpointButton);endpointButton.setOnClickListener(v->chooseEndpoint());
         mac=input("Provider-assigned MAC address");mac.setInputType(129);mac.setSaveEnabled(false);add(settings,mac);
         String saved=getPreferences(MODE_PRIVATE).getString(SAVED_MAC,getPreferences(MODE_PRIVATE).getString("generated_virtual_mac",""));if(!saved.isEmpty())mac.setText(saved);
@@ -175,13 +178,56 @@ public class MainActivity extends Activity {
         String[] labels={"TV","Movies","Favorite"};
         String[] symbols={"▣","▶","☆"};
         for(int i=0;i<labels.length;i++){final String label=labels[i];Button b=button(symbols[i]+"\n"+("Favorite".equals(label)?"Favourite":label));b.setTextSize(television?16:14);b.setPadding(0,0,0,0);if(television){b.setText(symbols[i]+"   "+("Favorite".equals(label)?"Favourite":label));b.setBackground(cinematicShape(0xff162437,0xff101925,ACCENT));}b.setContentDescription(label);nav.addView(b,new LinearLayout.LayoutParams(0,-1,1));tabs.put(label,b);b.setOnClickListener(v->showPage(label));}
-        rebuildCategories();showPage("TV");
-        if(getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&httpPlaybackAccepted){
+        rebuildCategories();
+        if(television){
+            prepareTvIdentity();
+            showPage(httpPlaybackAccepted?"TV":"Activation");
+        }else showPage("TV");
+        if(!television&&getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&httpPlaybackAccepted){
             startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);
             reloadSavedPortal();
-        }else if(!getPreferences(MODE_PRIVATE).contains(SAVED_MAC)){
+        }else if(!television&&!getPreferences(MODE_PRIVATE).contains(SAVED_MAC)){
             status.setText("First setup: open Settings → Portal Configuration.");
         }
+    }
+    private String newLocalMac(){
+        byte[] bytes=new byte[5];new java.security.SecureRandom().nextBytes(bytes);
+        StringBuilder id=new StringBuilder("02");for(byte b:bytes)id.append(String.format(Locale.ROOT,":%02X",b&255));return id.toString();
+    }
+    private void prepareTvIdentity(){
+        android.content.SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+        String saved=prefs.getString(SAVED_MAC,"").trim().toUpperCase(Locale.ROOT);
+        String url=prefs.getString("portal_url",DEFAULT_PORTAL);
+        boolean generated=false;
+        if(!saved.matches("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")){
+            saved=prefs.getString("generated_virtual_mac","").trim().toUpperCase(Locale.ROOT);
+            if(!saved.matches("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}"))saved=newLocalMac();
+            generated=true;
+        }
+        if(url.isEmpty()||"http://new.gprod.co".equals(url)||"http://new.gprod.co/".equals(url))url=DEFAULT_PORTAL;
+        android.content.SharedPreferences.Editor edit=prefs.edit().putString(SAVED_MAC,saved).putString("portal_url",url);
+        if(generated)edit.putString("generated_virtual_mac",saved);
+        if(!edit.commit()){status.setText("Could not save device identity. Please check storage.");return;}
+        portal.setText(url);mac.setText(saved);
+    }
+    private void renderActivation(LinearLayout body){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);body.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout left=column();left.setPadding(dp(12),dp(12),dp(18),dp(12));row.addView(left,new LinearLayout.LayoutParams(0,-2,1));
+        TextView tag=text("JB STREAM PRO  /  GOOGLE TV",12);tag.setTextColor(ACCENT);add(left,tag);
+        add(left,heading("Welcome • வணக்கம்",28));
+        add(left,text("Activate your TV with your provider",18));
+        TextView steps=text("1. Share the device MAC with your authorized provider.\n2. Ask them to activate this device.\n3. Select Check connection, or reopen the app after activation.",15);steps.setTextColor(MUTED);add(left,steps);
+        activationRetry=button(httpPlaybackAccepted?"Check connection":"Accept & check connection");primary(activationRetry);add(left,activationRetry);
+        activationRetry.setEnabled(!requestBusy);activationRetry.setOnClickListener(v->{if(requestBusy)return;startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);reloadSavedPortal();});
+        action(left,"Advanced portal settings",()->showPage("Portals"));
+        LinearLayout right=column();right.setPadding(dp(20),dp(22),dp(20),dp(22));right.setBackground(cinematicShape(0xff164a59,0xff112735,0xffffd28c));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(10),dp(10),dp(4),dp(10));row.addView(right,lp);
+        TextView label=text("YOUR DEVICE MAC",13);label.setTextColor(0xffffd28c);add(right,label);
+        TextView id=heading(getPreferences(MODE_PRIVATE).getString(SAVED_MAC,"Not saved"),28);id.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);id.setTextColor(FG);add(right,id);
+        add(right,text("Portal",13));TextView url=text(getPreferences(MODE_PRIVATE).getString("portal_url",DEFAULT_PORTAL),13);url.setTextColor(MUTED);add(right,url);
+        add(right,text("This identifier stays the same between launches. Provider activation is required.",13));
+        action(right,"Copy MAC",()->copyVirtualMac());
+        activationRetry.post(()->{if("Activation".equals(screen)&&activationRetry.isEnabled())activationRetry.requestFocus();});
     }
     private void addTvTiles(LinearLayout parent,String[] labels,String[] values,boolean movies){
         int columns=television?labels.length:2;LinearLayout row=null;
@@ -260,8 +306,8 @@ public class MainActivity extends Activity {
         boolean wasMovie="Movies".equals(screen);
         if(wasMovie&&!"Movies".equals(target)){movieRequest++;movieBack=null;if(movieDialog!=null)movieDialog.dismiss();}
         if("TV".equals(screen)||"Favorite".equals(screen)){hideTvPlayer();}else if(!"TV".equals(target)&&!"Favorite".equals(target)&&player!=null){player.stop();}
-        screen=target;favouritesOnly="Favorite".equals(target);
-        pageTitle.setText("TV".equals(target)?"JB Stream Pro":"Favorite".equals(target)?"Favourite":target);
+        screen=target;favouritesOnly="Favorite".equals(target);if(!"Activation".equals(target))activationRetry=null;nav.setVisibility("Activation".equals(target)?View.GONE:View.VISIBLE);
+        pageTitle.setText("TV".equals(target)||"Activation".equals(target)?"JB Stream Pro":"Favorite".equals(target)?"Favourite":target);
         pageHome.setVisibility("Home".equals(target)?View.VISIBLE:View.GONE);
         boolean live="TV".equals(target)||favouritesOnly;pageTv.setVisibility(live?View.VISIBLE:View.GONE);
         pageOther.setVisibility(!live&&!"Home".equals(target)?View.VISIBLE:View.GONE);
@@ -269,7 +315,9 @@ public class MainActivity extends Activity {
         if("Home".equals(target)){refreshHome();return;}
         if(live){tvBrowsing=favouritesOnly;tvGroup="";tvLanding.setVisibility(favouritesOnly?View.GONE:View.VISIBLE);tvBrowse.setVisibility(favouritesOnly?View.VISIBLE:View.GONE);search.setText("");categories.setSelection(0);filter();if(client!=null&&!requestBusy)status.setText("");if(television){View focus=favouritesOnly?list:firstTvTile;if(focus!=null)focus.post(()->{if(focus.isShown())focus.requestFocus();});}return;}
         pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
-        if("Movies".equals(target)){
+        if("Activation".equals(target)){
+            renderActivation(body);
+        }else if("Movies".equals(target)){
             renderMovies(body);
         }else if("Portals".equals(target)){
             LinearLayout c=card(body);c.addView(heading("Portal Configuration",20));TextView hint=text("Save your authorized Stalker portal URL and MAC on this device. Use Save & connect to load channels.",13);hint.setTextColor(MUTED);c.addView(hint);
@@ -286,7 +334,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.3.4",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.3.5",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -415,7 +463,7 @@ public class MainActivity extends Activity {
         d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Movie closed.");});d.show();
     }
     private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("TV");}).show();}
-    @Override public void onBackPressed(){if("TV".equals(screen)&&tvBrowsing){showPage("TV");return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"TV".equals(screen)){showPage("TV");}else super.onBackPressed();}
+    @Override public void onBackPressed(){if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage("TV");return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"TV".equals(screen)){showPage("TV");}else super.onBackPressed();}
     private void generateVirtualMac(){String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty()){mac.setText(saved);status.setText("Existing virtual MAC restored. Ask your provider to register it.");return;}
         new android.app.AlertDialog.Builder(this).setTitle("Create virtual MAC?").setMessage("This creates a new local identifier for provider registration. It cannot activate a subscription by itself. Your current entry will be replaced.").setNegativeButton("Cancel",null).setPositiveButton("Generate",(dialog,which)->{byte[] bytes=new byte[5];new java.security.SecureRandom().nextBytes(bytes);StringBuilder id=new StringBuilder("02");for(byte b:bytes)id.append(String.format(Locale.ROOT,":%02X",b&255));String value=id.toString();getPreferences(MODE_PRIVATE).edit().putString("generated_virtual_mac",value).apply();mac.setText(value);status.setText("Virtual MAC created. Copy it and ask your provider to authorize it.");}).show();}
     private void copyVirtualMac(){String value=mac.getText().toString().trim().toUpperCase(Locale.ROOT);if(!value.matches("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")){status.setText("Enter or generate a valid MAC first.");return;}android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard!=null){android.content.ClipData clip=android.content.ClipData.newPlainText("Virtual MAC",value);if(android.os.Build.VERSION.SDK_INT>=33){android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);}clipboard.setPrimaryClip(clip);status.setText("MAC copied. Share only with your authorized provider.");}}
@@ -472,7 +520,7 @@ public class MainActivity extends Activity {
         worker.execute(()->{try{String guide=active.epg(channel);runOnUiThread(()->{if(isDestroyed())return;busy(false);status.setText(channel.name);
             new android.app.AlertDialog.Builder(this).setTitle(channel.name+" • TV guide").setMessage(guide).setPositiveButton("Close",null).show();});}catch(Exception e){fail(e);}});
     }
-    private void busy(boolean b){requestBusy=b;savePortalButton.setEnabled(!b);connect.setEnabled(!b);list.setEnabled(!b);play.setEnabled(!b);generateMacButton.setEnabled(!b);copyMacButton.setEnabled(!b);mac.setEnabled(!b);portal.setEnabled(!b);endpointButton.setEnabled(!b);categories.setEnabled(!b);guideButton.setEnabled(!b&&selected!=null&&client!=null);updateBulkButton();}
+    private void busy(boolean b){requestBusy=b;if(activationRetry!=null)activationRetry.setEnabled(!b);savePortalButton.setEnabled(!b);connect.setEnabled(!b);list.setEnabled(!b);play.setEnabled(!b);generateMacButton.setEnabled(!b);copyMacButton.setEnabled(!b);mac.setEnabled(!b);portal.setEnabled(!b);endpointButton.setEnabled(!b);categories.setEnabled(!b);guideButton.setEnabled(!b&&selected!=null&&client!=null);updateBulkButton();}
     private void acceptNetworkNotice(Runnable next){
         if(httpPlaybackAccepted){next.run();return;}
         new android.app.AlertDialog.Builder(this).setTitle("First-time network setup")
@@ -513,8 +561,8 @@ public class MainActivity extends Activity {
         worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m);List<PortalClient.Channel> result=candidate.connect();String scope=scope(url,candidate.mac);runOnUiThread(()->{if(isDestroyed())return;client=candidate;channels.addAll(result);
             favouriteScope=scope;favourites.addAll(getPreferences(MODE_PRIVATE).getStringSet(scope,Collections.emptySet()));
             getPreferences(MODE_PRIVATE).edit().putString("portal_url",url).apply();rebuildCategories();filter();
-            boolean auto=startupPending&&foreground&&"TV".equals(screen)&&!tvBrowsing;startupPending=false;
-            status.setText("");busy(false);if(auto){if(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false)){requestedMovieGroup="tamil";showPage("Movies");}else autoStartTamil();}else if("TV".equals(screen)&&tvBrowsing){filter();}else if("Movies".equals(screen)){showPage("Movies");}else if("Favorite".equals(screen)){showPage("Favorite");}else showPage("TV");});}catch(Exception e){fail(e);}});
+            boolean auto=startupPending&&foreground&&("TV".equals(screen)||"Activation".equals(screen))&&!tvBrowsing;startupPending=false;
+            status.setText("");busy(false);if(auto){if(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false)){requestedMovieGroup="tamil";showPage("Movies");}else{if("Activation".equals(screen))showPage("TV");autoStartTamil();}}else if("TV".equals(screen)&&tvBrowsing){filter();}else if("Movies".equals(screen)){showPage("Movies");}else if("Favorite".equals(screen)){showPage("Favorite");}else showPage("TV");});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;startupPending=false;busy(false);if(television&&("TV".equals(screen)||"Activation".equals(screen))){showPage("Activation");}fail(e);});}});
     }
     private void autoStartTamil(){
         PortalClient.Channel first=null,last=null;String remembered=getPreferences(MODE_PRIVATE).getString("last_tamil_"+favouriteScope,"");
@@ -531,7 +579,7 @@ public class MainActivity extends Activity {
         playStream(url,name);
     }
     private void playStream(String url,String name){if(("TV".equals(screen)||"Favorite".equals(screen))&&tvBrowsing){video.setVisibility(View.VISIBLE);fullscreenButton.setVisibility(View.VISIBLE);guideButton.setVisibility(selected!=null?View.VISIBLE:View.GONE);}if(player==null){player=new ExoPlayer.Builder(this).build();video.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlayerError(PlaybackException e){status.setText("Playback failed: "+e.getErrorCodeName());}});} player.setMediaItem(MediaItem.fromUri(url));player.prepare();player.play();status.setText("Playing: "+name);video.requestFocus();}
-    @Override protected void onStart(){super.onStart();foreground=true;}
+    @Override protected void onStart(){super.onStart();foreground=true;if(television&&client==null&&!requestBusy&&httpPlaybackAccepted&&getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&(!tvLaunchAttempted||"Activation".equals(screen)||"TV".equals(screen))){tvLaunchAttempted=true;startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);reloadSavedPortal();}}
     @Override protected void onStop(){foreground=false;startupPending=false;if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 }
