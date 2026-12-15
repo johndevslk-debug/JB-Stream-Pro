@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.1.6 prototype
+# JB Stream Pro — 0.2.0 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -9,3 +9,6 @@ Confirm your provider permits third-party clients and provides an approved endpo
 
 ## Verification
 Version 0.1.5 compiled in GitHub Actions; version 0.1.6 needs a fresh build. A user screenshot confirmed that a portal channel list loaded; playback compatibility is not yet verified. Use an authorized test stream before trying portal connectivity.
+
+## Interface redesign
+Independent native UI informed by the supplied STB Air 1.4.9 Android resource layouts and color values. Black background, blue accent, rounded cards, Home / TV / Movies / Radio / Series / Favorite / Offline navigation, separate portal settings, channel rows, fullscreen playback and EPG. Home, TV, Favorite, portal settings, basic appearance and category visibility work. Movies, Series, Radio, Offline, M3U, Xtream, profile import/share and full appearance customization are not implemented; unavailable sections are labeled. No original APK artwork, code or activation features copied. Stream URL validation unchanged; provider playback still requires verification.

@@ -3,6 +3,10 @@ package com.jb.streampro;
 import android.app.Activity;
 import android.os.Bundle;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.content.res.ColorStateList;
 import android.view.*;
 import android.widget.*;
 import android.text.*;
@@ -23,48 +27,74 @@ public class MainActivity extends Activity {
     private String favouriteScope="";
     private PortalClient.Channel selected;
     private boolean rebuildingCategories;
-    private LinearLayout settings;
+    private LinearLayout settings, pageHome, pageTv, pageOther, nav, toolbar;
+    private TextView pageTitle, homeInfo, otherText, channelCount;
+    private final Map<String,Button> tabs=new LinkedHashMap<>();
+    private String screen="Home";
+    private boolean favouritesOnly=false, compact=false, hideRadio=false;
+    private final Set<String> hiddenGenres=new HashSet<>();
+    private static final int BG=0xff000000,SURFACE=0xff111111,ALT=0xff1b1b1b,BORDER=0xff2a2a2a,ACCENT=0xff55a7ff,FG=0xfff3f6fb,MUTED=0xff91a1bd;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final List<PortalClient.Channel> channels=new ArrayList<>(), filtered=new ArrayList<>();
     private ArrayAdapter<PortalClient.Channel> adapter;
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
-    private TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(Color.WHITE);return t;}
-    private EditText input(String hint){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setTextSize(16);return e;}
-    private Button button(String title){Button b=new Button(this);b.setText(title);b.setAllCaps(false);return b;}
+    private GradientDrawable shape(int color,int stroke,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;
+    }
+    private StateListDrawable focusShape(int color,int radius){
+        StateListDrawable s=new StateListDrawable();s.addState(new int[]{android.R.attr.state_focused},shape(ALT,ACCENT,radius));s.addState(new int[]{android.R.attr.state_pressed},shape(0xff303030,ACCENT,radius));s.addState(new int[]{},shape(color,BORDER,radius));return s;
+    }
+    private TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(FG);return t;}
+    private TextView heading(String s,int size){TextView t=text(s,size);t.setTypeface(null,Typeface.BOLD);return t;}
+    private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+    private LinearLayout card(LinearLayout parent){
+        LinearLayout l=column();l.setPadding(dp(14),dp(12),dp(14),dp(12));l.setBackground(shape(SURFACE,BORDER,20));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,0,0,dp(12));parent.addView(l,lp);return l;
+    }
+    private EditText input(String hint){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setTextSize(15);e.setTextColor(FG);e.setHintTextColor(MUTED);e.setPadding(dp(12),dp(9),dp(12),dp(9));e.setBackground(focusShape(SURFACE,12));e.setMinHeight(dp(48));return e;}
+    private Button button(String title){Button b=new Button(this);b.setText(title);b.setAllCaps(false);b.setTextColor(FG);b.setTextSize(13);b.setMinHeight(dp(44));b.setMinimumHeight(dp(44));b.setPadding(dp(10),dp(6),dp(10),dp(6));b.setBackground(focusShape(SURFACE,12));return b;}
+    private void primary(Button b){b.setTextColor(BG);b.setBackgroundTintList(ColorStateList.valueOf(ACCENT));}
+    private void add(LinearLayout parent,View child){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(4),0,dp(4));parent.addView(child,lp);}
+    private void action(LinearLayout p,String label,Runnable run){Button b=button(label);add(p,b);b.setOnClickListener(v->run.run());}
+    private ScrollView scroller(LinearLayout parent,LinearLayout contents){ScrollView s=new ScrollView(this);s.setFillViewport(true);parent.addView(s,new LinearLayout.LayoutParams(-1,-1));s.addView(contents,new ScrollView.LayoutParams(-1,-2));return s;}
     @Override public void onCreate(Bundle state){super.onCreate(state);
+        compact=getPreferences(MODE_PRIVATE).getBoolean("compact",false);
+        hideRadio=getPreferences(MODE_PRIVATE).getBoolean("hide_radio",false);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(12),dp(16),dp(12));root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(16)+insets.getSystemWindowInsetLeft(),dp(12)+insets.getSystemWindowInsetTop(),dp(16)+insets.getSystemWindowInsetRight(),dp(12)+insets.getSystemWindowInsetBottom());return insets;});root.setBackgroundColor(Color.rgb(16,24,39));setContentView(root);
-        TextView title=text("JB STREAM PRO",24);title.setTextColor(Color.rgb(56,189,248));root.addView(title);
-        status=text("Use only your authorized provider account. Generated virtual MAC is saved locally.",13);root.addView(status);
-        Button setup=button("Portal settings / show or hide");root.addView(setup);
-        settings=new LinearLayout(this);settings.setOrientation(1);root.addView(settings);
-        setup.setOnClickListener(v->settings.setVisibility(settings.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
-        portal=input("Provider portal URL");portal.setInputType(17);portal.setText(getPreferences(MODE_PRIVATE).getString("portal_url","http://new.gprod.co/"));settings.addView(portal);
-        endpointButton=button("Choose provider-approved API path");settings.addView(endpointButton);
-        endpointButton.setOnClickListener(v->chooseEndpoint());
-        mac=input("Provider-assigned MAC address");mac.setInputType(129);mac.setSaveEnabled(false);settings.addView(mac);
-        String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty())mac.setText(saved);
-        LinearLayout macActions=new LinearLayout(this);macActions.setOrientation(LinearLayout.HORIZONTAL);settings.addView(macActions);
-        generateMacButton=button("Generate MAC");macActions.addView(generateMacButton,new LinearLayout.LayoutParams(0,-2,1));generateMacButton.setOnClickListener(v->generateVirtualMac());
-        copyMacButton=button("Copy MAC");macActions.addView(copyMacButton,new LinearLayout.LayoutParams(0,-2,1));copyMacButton.setOnClickListener(v->copyVirtualMac());
-        connect=button("Connect portal");settings.addView(connect);connect.setOnClickListener(v->connect());
-        direct=input("Authorized HTTPS stream URL (optional)");direct.setInputType(17);settings.addView(direct);
-        play=button("Play direct stream");settings.addView(play);play.setOnClickListener(v->{try{startPlayback(PortalClient.validateStream(direct.getText().toString()),"Direct stream");}catch(Exception e){status.setText("Enter a valid HTTPS stream URL.");}});
-        LinearLayout tools=new LinearLayout(this);tools.setOrientation(0);root.addView(tools);
-        categories=new Spinner(this);tools.addView(categories,new LinearLayout.LayoutParams(0,-2,1));
-        guideButton=button("TV guide");guideButton.setEnabled(false);tools.addView(guideButton);
-        guideButton.setOnClickListener(v->showGuide());
-        search=input("Search channels");root.addView(search);
-        LinearLayout content=new LinearLayout(this);boolean wide=getResources().getConfiguration().screenWidthDp>=600;content.setOrientation(wide?0:1);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
-        list=new ListView(this);adapter=new ArrayAdapter<PortalClient.Channel>(this,android.R.layout.simple_list_item_1,filtered){
+        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+        root=column();root.setPadding(dp(14),dp(8),dp(14),dp(4));root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(14)+insets.getSystemWindowInsetLeft(),dp(8)+insets.getSystemWindowInsetTop(),dp(14)+insets.getSystemWindowInsetRight(),dp(4)+insets.getSystemWindowInsetBottom());return insets;});root.setBackgroundColor(BG);setContentView(root);
+        toolbar=new LinearLayout(this);toolbar.setGravity(Gravity.CENTER_VERTICAL);root.addView(toolbar);
+        pageTitle=heading("JB Stream Pro",30);pageTitle.setTextColor(ACCENT);toolbar.addView(pageTitle,new LinearLayout.LayoutParams(0,-2,1));
+        Button gear=button("⚙");gear.setContentDescription("Settings");toolbar.addView(gear,new LinearLayout.LayoutParams(dp(50),dp(46)));gear.setOnClickListener(v->showPage("Settings"));
+        status=text("Connect your authorized portal to start watching.",12);status.setTextColor(MUTED);add(root,status);
+        FrameLayout pages=new FrameLayout(this);root.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
+        pageHome=column();pageTv=column();pageOther=column();
+        for(LinearLayout pg:new LinearLayout[]{pageHome,pageTv,pageOther})pages.addView(pg,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout home=column();scroller(pageHome,home);
+        LinearLayout account=card(home);account.addView(heading("Application status",20));homeInfo=text("Not connected",14);homeInfo.setTextColor(MUTED);add(account,homeInfo);
+        action(account,"Manage Portals",()->showPage("Portals"));action(account,"Reload Portal / M3U / Xtream",()->showPage("Portals"));
+        LinearLayout shortcuts=card(home);shortcuts.addView(heading("Browse",20));
+        action(shortcuts,"Live TV",()->showPage("TV"));action(shortcuts,"Movies & Series",()->showPage("Movies"));action(shortcuts,"Favorite",()->showPage("Favorite"));
+        LinearLayout recent=card(home);recent.addView(heading("Recent TV",19));action(recent,"Open last selected channel",()->{if(selected!=null){showPage("TV");resolve(selected);}else showPage("TV");});
+        LinearLayout movie=card(home);movie.addView(heading("Recent Movies",19));TextView empty=text("Movie history is not available in this build.",13);empty.setTextColor(MUTED);movie.addView(empty);
+        LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER_VERTICAL);pageTv.addView(tools);
+        categories=new Spinner(this);categories.setBackground(focusShape(SURFACE,12));tools.addView(categories,new LinearLayout.LayoutParams(0,dp(48),1));
+        guideButton=button("EPG");guideButton.setEnabled(false);tools.addView(guideButton,new LinearLayout.LayoutParams(dp(72),dp(48)));guideButton.setOnClickListener(v->showGuide());
+        Button fullscreen=button("⛶");fullscreen.setContentDescription("Fullscreen player");tools.addView(fullscreen,new LinearLayout.LayoutParams(dp(50),dp(48)));fullscreen.setOnClickListener(v->fullScreen());
+        search=input("Search channels");add(pageTv,search);
+        channelCount=text("Channels",13);channelCount.setTextColor(MUTED);add(pageTv,channelCount);
+        LinearLayout content=new LinearLayout(this);boolean wide=getResources().getConfiguration().screenWidthDp>=600;content.setOrientation(wide?0:1);pageTv.addView(content,new LinearLayout.LayoutParams(-1,0,1));
+        list=new ListView(this);list.setDivider(new android.graphics.drawable.ColorDrawable(BORDER));list.setDividerHeight(dp(1));
+        adapter=new ArrayAdapter<PortalClient.Channel>(this,android.R.layout.simple_list_item_1,filtered){
             @Override public View getView(int position,View convertView,android.view.ViewGroup parent){
-                TextView row=(TextView)super.getView(position,convertView,parent);
-                PortalClient.Channel c=getItem(position);row.setText((favourites.contains(key(c))?"★  ":"")+c.name);return row;
+                LinearLayout row=column();row.setPadding(dp(12),dp(compact?5:10),dp(12),dp(compact?5:10));row.setBackground(focusShape(SURFACE,10));
+                PortalClient.Channel c=getItem(position);TextView name=heading((favourites.contains(key(c))?"★  ":"▸  ")+c.name,compact?14:16);name.setMaxLines(2);row.addView(name);
+                if(!compact){TextView sub=text(client==null?"Live TV":client.genres.getOrDefault(c.genre,"Live TV"),11);sub.setTextColor(MUTED);row.addView(sub);}return row;
             }
         };list.setAdapter(adapter);
         video=new PlayerView(this);video.setUseController(true);
         if(wide){content.addView(list,new LinearLayout.LayoutParams(0,-1,1));content.addView(video,new LinearLayout.LayoutParams(0,-1,2));}
-        else{content.addView(video,new LinearLayout.LayoutParams(-1,0,1));content.addView(list,new LinearLayout.LayoutParams(-1,0,1));}
+        else{content.addView(video,new LinearLayout.LayoutParams(-1,dp(200)));content.addView(list,new LinearLayout.LayoutParams(-1,0,1));}
         list.setOnItemClickListener((p,v,pos,id)->resolve(filtered.get(pos)));
         list.setOnItemLongClickListener((p,v,pos,id)->{PortalClient.Channel c=filtered.get(pos);String k=key(c);
             if(!favourites.add(k))favourites.remove(k);
@@ -74,9 +104,67 @@ public class MainActivity extends Activity {
             public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){if(!rebuildingCategories)filter();}
             public void onNothingSelected(android.widget.AdapterView<?> p){}
         });
-        rebuildCategories();
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){} public void onTextChanged(CharSequence s,int a,int b,int c){filter();} public void afterTextChanged(Editable e){}});
+        // Persistent portal form is reattached to the Portals page when opened.
+        settings=column();settings.setPadding(dp(4),dp(4),dp(4),dp(4));
+        portal=input("Provider portal URL");portal.setInputType(17);portal.setText(getPreferences(MODE_PRIVATE).getString("portal_url","http://new.gprod.co/"));add(settings,portal);
+        endpointButton=button("Choose provider-approved API path");add(settings,endpointButton);endpointButton.setOnClickListener(v->chooseEndpoint());
+        mac=input("Provider-assigned MAC address");mac.setInputType(129);mac.setSaveEnabled(false);add(settings,mac);
+        String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty())mac.setText(saved);
+        LinearLayout macActions=new LinearLayout(this);settings.addView(macActions);
+        generateMacButton=button("Generate MAC");macActions.addView(generateMacButton,new LinearLayout.LayoutParams(0,-2,1));generateMacButton.setOnClickListener(v->generateVirtualMac());
+        copyMacButton=button("Copy MAC");macActions.addView(copyMacButton,new LinearLayout.LayoutParams(0,-2,1));copyMacButton.setOnClickListener(v->copyVirtualMac());
+        connect=button("Connect");primary(connect);add(settings,connect);connect.setOnClickListener(v->connect());
+        direct=input("Authorized HTTPS stream URL");direct.setInputType(17);direct.setSaveEnabled(false);add(settings,direct);
+        play=button("Play direct stream");add(settings,play);play.setOnClickListener(v->{try{String url=PortalClient.validateStream(direct.getText().toString());showPage("TV");startPlayback(url,"Direct stream");}catch(Exception e){status.setText("Enter a valid HTTPS stream URL.");}});
+        nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(0,dp(4),0,0);root.addView(nav,new LinearLayout.LayoutParams(-1,dp(64)));
+        String[] labels={"Home","TV","Movies","Radio","Series","Favorite","Offline"};
+        String[] symbols={"⌂","▣","▶","♫","▤","☆","↓"};
+        for(int i=0;i<labels.length;i++){final String label=labels[i];Button b=button(symbols[i]+"\n"+label);b.setTextSize(10);b.setPadding(0,0,0,0);b.setContentDescription(label);nav.addView(b,new LinearLayout.LayoutParams(0,-1,1));tabs.put(label,b);b.setOnClickListener(v->showPage(label));}
+        rebuildCategories();showPage("Home");
     }
+    private void fullScreen(){
+        if(player==null){status.setText("Select a channel first.");return;}
+        final android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        LinearLayout layout=column();layout.setBackgroundColor(BG);
+        Button close=button("Exit fullscreen");layout.addView(close);
+        PlayerView full=new PlayerView(this);layout.addView(full,new LinearLayout.LayoutParams(-1,0,1));
+        video.setPlayer(null);full.setPlayer(player);d.setContentView(layout);
+        close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{full.setPlayer(null);if(player!=null)video.setPlayer(player);});d.show();
+    }
+    private void refreshHome(){homeInfo.setText(client==null?"Not connected":"Connected • "+channels.size()+" channels\nActive portal: "+portal.getText().toString().trim());}
+    private void showPage(String target){
+        screen=target;favouritesOnly="Favorite".equals(target);
+        pageTitle.setText("Home".equals(target)?"JB Stream Pro":"TV".equals(target)?"Live TV":target);
+        pageHome.setVisibility("Home".equals(target)?View.VISIBLE:View.GONE);
+        boolean live="TV".equals(target)||favouritesOnly;pageTv.setVisibility(live?View.VISIBLE:View.GONE);
+        pageOther.setVisibility(!live&&!"Home".equals(target)?View.VISIBLE:View.GONE);
+        for(Map.Entry<String,Button> e:tabs.entrySet()){e.getValue().setTextColor(target.equals(e.getKey())?ACCENT:MUTED);e.getValue().setSelected(target.equals(e.getKey()));}
+        tabs.get("Radio").setVisibility(hideRadio?View.GONE:View.VISIBLE);
+        if("Home".equals(target)){refreshHome();return;}
+        if(live){categories.setSelection(0);filter();return;}
+        pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
+        if("Portals".equals(target)){
+            LinearLayout c=card(body);c.addView(heading("Add Portal, M3U, or Xtream",20));TextView hint=text("Stalker / MAG and direct HTTPS streams are supported. M3U playlists and Xtream are not implemented yet.",13);hint.setTextColor(MUTED);c.addView(hint);
+            if(settings.getParent()!=null)((android.view.ViewGroup)settings.getParent()).removeView(settings);c.addView(settings);settings.setVisibility(View.VISIBLE);
+        }else if("Settings".equals(target)){
+            LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal / M3U / Xtream",()->showPage("Portals"));action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
+            TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
+        }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.2.0",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+        }else if("Appearance".equals(target)){
+            LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
+        }else if("Manage Categories".equals(target)){
+            LinearLayout c=card(body);Switch radio=new Switch(this);radio.setText("Show Radio tab");radio.setTextColor(FG);radio.setChecked(!hideRadio);add(c,radio);radio.setOnCheckedChangeListener((b,on)->{hideRadio=!on;getPreferences(MODE_PRIVATE).edit().putBoolean("hide_radio",hideRadio).apply();tabs.get("Radio").setVisibility(on?View.VISIBLE:View.GONE);});
+            c.addView(heading("TV categories",18));if(client==null)c.addView(text("Connect a portal to manage categories.",13));
+            else for(Map.Entry<String,String> e:client.genres.entrySet()){Switch toggle=new Switch(this);toggle.setText(e.getValue());toggle.setTextColor(FG);toggle.setChecked(!hiddenGenres.contains(e.getKey()));add(c,toggle);toggle.setOnCheckedChangeListener((b,on)->{if(on)hiddenGenres.remove(e.getKey());else hiddenGenres.add(e.getKey());rebuildCategories();filter();});}
+            action(c,"Settings",()->showPage("Settings"));
+        }else{
+            LinearLayout c=card(body);c.addView(heading("Offline".equals(target)?"Downloads":target,22));otherText=text("This section is not implemented in the current build. Live TV and Favorite are available.",14);otherText.setTextColor(MUTED);add(c,otherText);action(c,"Browse Live TV",()->showPage("TV"));
+        }
+    }
+    private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("Home");}).show();}
+    @Override public void onBackPressed(){if(!"Home".equals(screen)){showPage("Home");}else super.onBackPressed();}
     private void generateVirtualMac(){String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty()){mac.setText(saved);status.setText("Existing virtual MAC restored. Ask your provider to register it.");return;}
         new android.app.AlertDialog.Builder(this).setTitle("Create virtual MAC?").setMessage("This creates a new local identifier for provider registration. It cannot activate a subscription by itself. Your current entry will be replaced.").setNegativeButton("Cancel",null).setPositiveButton("Generate",(dialog,which)->{byte[] bytes=new byte[5];new java.security.SecureRandom().nextBytes(bytes);StringBuilder id=new StringBuilder("02");for(byte b:bytes)id.append(String.format(Locale.ROOT,":%02X",b&255));String value=id.toString();getPreferences(MODE_PRIVATE).edit().putString("generated_virtual_mac",value).apply();mac.setText(value);status.setText("Virtual MAC created. Copy it and ask your provider to authorize it.");}).show();}
     private void copyVirtualMac(){String value=mac.getText().toString().trim().toUpperCase(Locale.ROOT);if(!value.matches("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")){status.setText("Enter or generate a valid MAC first.");return;}android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard!=null){android.content.ClipData clip=android.content.ClipData.newPlainText("Virtual MAC",value);if(android.os.Build.VERSION.SDK_INT>=33){android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);}clipboard.setPrimaryClip(clip);status.setText("MAC copied. Share only with your authorized provider.");}}
@@ -97,16 +185,16 @@ public class MainActivity extends Activity {
     private void rebuildCategories(){
         rebuildingCategories=true;categoryIds.clear();
         ArrayList<String> labels=new ArrayList<>();categoryIds.add("");labels.add("All channels");categoryIds.add("@fav");labels.add("★ Favourites");
-        if(client!=null){for(Map.Entry<String,String> entry:client.genres.entrySet()){categoryIds.add(entry.getKey());labels.add(entry.getValue());}
-            for(PortalClient.Channel c:channels)if(!c.genre.isEmpty()&&!categoryIds.contains(c.genre)){categoryIds.add(c.genre);labels.add("Category "+c.genre);}}
+        if(client!=null){for(Map.Entry<String,String> entry:client.genres.entrySet()){if(hiddenGenres.contains(entry.getKey()))continue;categoryIds.add(entry.getKey());labels.add(entry.getValue());}
+            for(PortalClient.Channel c:channels)if(!c.genre.isEmpty()&&!hiddenGenres.contains(c.genre)&&!categoryIds.contains(c.genre)){categoryIds.add(c.genre);labels.add("Category "+c.genre);}}
         ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);categories.setAdapter(a);categories.setSelection(0);rebuildingCategories=false;
     }
     private void filter(){filtered.clear();String q=search.getText().toString().toLowerCase(Locale.ROOT);
         int pos=categories.getSelectedItemPosition();String category=pos>=0&&pos<categoryIds.size()?categoryIds.get(pos):"";
-        for(PortalClient.Channel c:channels)if(c.name.toLowerCase(Locale.ROOT).contains(q)&&
+        for(PortalClient.Channel c:channels)if(!hiddenGenres.contains(c.genre)&&(!favouritesOnly||favourites.contains(key(c)))&&c.name.toLowerCase(Locale.ROOT).contains(q)&&
             (category.isEmpty()||("@fav".equals(category)?favourites.contains(key(c)):category.equals(c.genre))))filtered.add(c);
-        adapter.notifyDataSetChanged();
+        adapter.notifyDataSetChanged();channelCount.setText(filtered.size()+" channels");
     }
     private void showGuide(){
         final PortalClient active=client;final PortalClient.Channel channel=selected;if(active==null||channel==null)return;
@@ -116,11 +204,11 @@ public class MainActivity extends Activity {
     }
     private void busy(boolean b){connect.setEnabled(!b);list.setEnabled(!b);play.setEnabled(!b);generateMacButton.setEnabled(!b);copyMacButton.setEnabled(!b);mac.setEnabled(!b);portal.setEnabled(!b);endpointButton.setEnabled(!b);categories.setEnabled(!b);guideButton.setEnabled(!b&&selected!=null&&client!=null);}
     private void connect(){String url=portal.getText().toString().trim(),m=mac.getText().toString();if(url.regionMatches(true,0,"http://",0,7)){new android.app.AlertDialog.Builder(this).setTitle("Unencrypted portal").setMessage("HTTP sends your MAC and session credentials without encryption. Use HTTPS if your provider supports it. Continue only on a trusted network with your authorized account.").setNegativeButton("Cancel",null).setPositiveButton("Connect anyway",(dialog,which)->connectPortal(url,m)).show();return;}connectPortal(url,m);}
-    private void connectPortal(String url,String m){busy(true);status.setText("Connecting to authorized portal…");client=null;selected=null;guideButton.setEnabled(false);channels.clear();favourites.clear();favouriteScope="";rebuildCategories();filter();
+    private void connectPortal(String url,String m){busy(true);status.setText("Connecting to authorized portal…");client=null;selected=null;guideButton.setEnabled(false);channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();
         worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m);List<PortalClient.Channel> result=candidate.connect();String scope=scope(url,candidate.mac);runOnUiThread(()->{if(isDestroyed())return;client=candidate;channels.addAll(result);
             favouriteScope=scope;favourites.addAll(getPreferences(MODE_PRIVATE).getStringSet(scope,Collections.emptySet()));
             getPreferences(MODE_PRIVATE).edit().putString("portal_url",url).apply();rebuildCategories();filter();
-            status.setText(result.size()+" channels • long-press to favourite");settings.setVisibility(View.GONE);busy(false);});}catch(Exception e){fail(e);}});
+            status.setText(result.size()+" channels • long-press to favourite");busy(false);showPage("TV");});}catch(Exception e){fail(e);}});
     }
     private void resolve(PortalClient.Channel channel){PortalClient active=client;if(active==null)return;busy(true);status.setText("Opening channel…");worker.execute(()->{try{String url=active.resolve(channel);runOnUiThread(()->{if(isDestroyed())return;selected=channel;busy(false);startPlayback(url,channel.name);});}catch(Exception e){fail(e);}});}
     private void fail(Exception e){String message=e instanceof java.io.IOException?e.getMessage():"Unsupported portal response or invalid configuration.";if(message==null||message.contains("http://")||message.contains("https://"))message="Connection failed. Check the approved endpoint and account.";final String safe=message;runOnUiThread(()->{if(isDestroyed())return;status.setText(safe);busy(false);});}
