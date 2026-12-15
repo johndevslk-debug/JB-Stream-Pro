@@ -107,6 +107,14 @@ final class PortalClient {
         }catch(JSONException ignored){}
         progress.stage("Connecting: downloading live channels…");return catalogueChannels();
     }
+    Map<String,String> refreshGenreSnapshot() throws Exception {
+        requireSession();Object obj=call("itv","get_genres","");
+        JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:obj instanceof JSONObject?((JSONObject)obj).optJSONArray("data"):null;
+        if(rows==null)throw new IOException("Provider did not return TV genres.");
+        Map<String,String> result=new LinkedHashMap<>();
+        for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;String id=o.optString("id",""),title=o.optString("title","");if(!id.isEmpty()&&!title.isEmpty()&&!"*".equals(id))result.put(id,title);}
+        return result;
+    }
     List<Channel> catalogueChannels() throws Exception {
         requireSession();
         Object payload=call("itv","get_all_channels", "");

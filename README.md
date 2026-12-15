@@ -117,3 +117,6 @@ Treat rows at episode depth as playable even if provider marks is_series. If com
 
 ## 0.6.3 Separate movie and show categories
 TV shows, serials and series categories are excluded from movie language groups. Tamil show categories remain in Shows with a shortcut from Movies and defensive redirect. Movie selection counter reflects loaded movie rows, not unfiltered provider totals. No provider catalogue changes.
+
+## 0.6.4 Smart Organize
+Dashboard and Settings action refreshes current authorized TV genres, live channels and VOD category metadata, builds existing virtual Tamil package membership on a worker and shows category counts. Does not download every movie or episode or modify provider data. Preserves favourites, assigned MAC and playback history. Retains previous lists on network failure; previous genre labels used if genre refresh fails. Latest successful VOD category snapshot is a session-local fallback. Explicit movie-labelled collections retained, series categories separated; no Shows shortcut within movie categories. Physical-device and provider verification pending.

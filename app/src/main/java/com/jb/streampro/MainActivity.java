@@ -178,6 +178,7 @@ public class MainActivity extends Activity {
             add(landingBody,heading("நேரலை / Live TV",18));
             addTvTiles(landingBody,new String[]{"தமிழ்\nTamil TV","EN\nEnglish TV","⚽\nSports","▣\nAll TV"},new String[]{"Tamil","English","Sports",""},false);
         }
+        organizeButton=button("✦ Smart Organize / தானாக ஒழுங்குபடுத்து");organizeButton.setContentDescription("Smart Organize: refresh and classify provider catalogue");organizeButton.setBackground(cinematicShape(0xff24584e,0xff112b29,TV_GOLD));add(landingBody,organizeButton);organizeButton.setOnClickListener(v->smartOrganize());
         Button showsShortcut=movieTile("தமிழ் நிகழ்ச்சிகள் / TV Shows","Super Singer • Reality • Series");add(landingBody,showsShortcut);showsShortcut.setOnClickListener(v->showPage("Shows"));
         add(landingBody,heading("திரைப்படங்கள் / Movies",television?19:18));
         addTvTiles(landingBody,new String[]{"தமிழ் Movies","EN\nEnglish Movies","▤\nAll Movies"},new String[]{"tamil","english","all"},true);
@@ -288,6 +289,10 @@ public class MainActivity extends Activity {
     }
     private final Map<String,TextView> packageCounts=new LinkedHashMap<>();
     private Map<PortalClient.Channel,Integer> packageIndex=Collections.emptyMap();
+    private Button organizeButton;
+    private Map<String,String> organizedVod=Collections.emptyMap();
+    private PortalClient organizedClient;
+    private long organizedAt;
     private void addPackageRow(LinearLayout parent,String[] ids,int[] colors){
         LinearLayout row=new LinearLayout(this);row.setClipChildren(false);row.setClipToPadding(false);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
         for(int i=0;i<ids.length;i++){
@@ -470,7 +475,7 @@ public class MainActivity extends Activity {
             if(settings.getParent()!=null)((android.view.ViewGroup)settings.getParent()).removeView(settings);c.addView(settings);settings.setVisibility(View.VISIBLE);
             action(c,"Back to Settings",()->showPage("Settings"));
         }else if("Settings".equals(target)){
-            LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));
+            LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Smart Organize / தானாக ஒழுங்குபடுத்து",()->smartOrganize());action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));
             Switch auto=new Switch(this);auto.setText("Auto-play Tamil TV in fullscreen");auto.setTextColor(FG);auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false));add(c,auto);
             TextView explain=text("On launch, play the last opened Tamil channel, or the first matching Tamil channel. Back returns to the main menu.",13);explain.setTextColor(MUTED);add(c,explain);
             Switch autoMovies=new Switch(this);autoMovies.setText("Open தமிழ் Movies on startup");autoMovies.setTextColor(FG);autoMovies.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false));add(c,autoMovies);
@@ -481,7 +486,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.6.3",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.6.4",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -493,6 +498,42 @@ public class MainActivity extends Activity {
             LinearLayout c=card(body);c.addView(heading("Offline".equals(target)?"Downloads":target,22));otherText=text("This section is not implemented in the current build. Live TV and Favorite are available.",14);otherText.setTextColor(MUTED);add(c,otherText);action(c,"Browse Live TV",()->showPage("TV"));
         }
         if(!"Activation".equals(target))focusFirstContent(body);
+    }
+    private Map<String,String> browseVodCategories(PortalClient active)throws Exception{
+        try{return active.movieCategories();}catch(Exception e){
+            if(organizedClient==active&&!organizedVod.isEmpty())return new LinkedHashMap<>(organizedVod);
+            throw e;
+        }
+    }
+    private void smartOrganize(){
+        if(requestBusy||catalogueCancel!=null){status.setText("Finish the current portal request first.");return;}
+        final PortalClient active=client;
+        if(active==null){status.setText("Connect your saved portal first, then use Smart Organize.");return;}
+        final String originalScreen=screen;final Map<String,String> oldGenres=new LinkedHashMap<>(active.genres);
+        startupPending=false;busy(true);status.setText("Smart Organize: refreshing provider catalogue…");
+        worker.execute(()->{try{
+            Map<String,String> genres=oldGenres;boolean freshGenres=true;
+            try{genres=active.refreshGenreSnapshot();}catch(Exception e){freshGenres=false;}
+            List<PortalClient.Channel> fresh=active.catalogueChannels();
+            Map<String,String> vod=active.movieCategories();
+            if(fresh.isEmpty()&&!channels.isEmpty())throw new java.io.IOException("Provider returned an empty live list; current catalogue kept.");
+            Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();
+            int tamil=0;for(PortalClient.Channel item:fresh){if(Thread.currentThread().isInterrupted())return;int mask=TamilPackages.mask(item,genres.getOrDefault(item.genre,""));if(mask!=0){index.put(item,mask);if(TamilPackages.has(mask,"tamil"))tamil++;}}
+            int movies=0,shows=0;for(Map.Entry<String,String> entry:vod.entrySet()){if("*".equals(entry.getKey()))continue;if(showCategory(entry.getValue()))shows++;else if(movieGroupMatches(entry.getValue(),"tamil"))movies++;}
+            final int tc=tamil,mc=movies,sc=shows;final boolean genreOK=freshGenres;final Map<String,String> snapshot=genres;
+            runOnUiThread(()->{
+                if(isDestroyed()||client!=active)return;
+                try{
+                    if(player!=null)player.stop();tvRequest++;movieRequest++;showRequest++;movieBrowse=null;selected=null;
+                    active.genres.clear();active.genres.putAll(snapshot);channels.clear();channels.addAll(fresh);packageIndex=index;
+                    organizedClient=active;organizedVod=new LinkedHashMap<>(vod);organizedAt=System.currentTimeMillis();
+                    rebuildCategories();filter();busy(false);
+                    if("Movies".equals(screen))showPage("Movies");else if("Shows".equals(screen))showPage("Shows");else if("TV".equals(screen))showPage("TV");
+                    status.setText("Organized: "+tc+" Tamil channels • "+mc+" movie categories • "+sc+" show categories"+(genreOK?"":" • Used previous TV genres"));
+                    if(foreground&&originalScreen.equals(screen))new android.app.AlertDialog.Builder(this).setTitle("Smart Organize complete").setMessage(tc+" Tamil channels organized into network and theme packages.\n"+mc+" Tamil movie categories.\n"+sc+" Tamil show and series categories.\n\nFavourites and saved MAC retained. Provider content unchanged."+(genreOK?"":"\nTV genre refresh failed; previous labels retained.")).setPositiveButton("OK",null).show();
+                }catch(RuntimeException e){busy(false);status.setText("Smart Organize: dashboard update failed. Reload saved portal.");}
+            });
+        }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&client==active){busy(false);status.setText("Smart Organize could not refresh; previous catalogue kept. Check your connection.");}});}});
     }
     private void startCatalogueExport(){
         if(client==null){new android.app.AlertDialog.Builder(this).setTitle("Connect portal first").setMessage("Connect your authorized service before exporting its catalogue.").setPositiveButton("OK",null).show();return;}
@@ -558,7 +599,9 @@ public class MainActivity extends Activity {
         String l=label.toLowerCase(Locale.ROOT);
         if(l.contains("நிகழ்ச்சி")||l.contains("தொடர்"))return true;
         boolean explicit=l.matches(".*\\b(?:shows?|serials?)\\b.*")||l.contains("web series")||l.contains("tv series");
-        return explicit||(l.matches(".*\\bseries\\b.*")&&!l.matches(".*\\b(?:movies?|films?)\\s+series\\b.*"));
+        if(explicit)return true;
+        if(l.matches(".*\\b(?:movies?|films?|cinema)\\b.*"))return false;
+        return l.matches(".*\\bseries\\b.*");
     }
     private boolean showCategory(String label){return isTamil(label)&&seriesCategory(label);}
     private String requestedShowCategory=null;
@@ -569,7 +612,7 @@ public class MainActivity extends Activity {
         if(active==null){add(body,text("Connect your authorized portal first.",15));action(body,"Reload saved portal",()->reloadSavedPortal());return;}
         if(requestBusy){add(body,text("Another request is running.",15));action(body,"Retry",()->renderShows(body));return;}
         TextView message=text("Loading Tamil show categories…",15);add(body,message);
-        worker.execute(()->{try{Map<String,String> cats=active.movieCategories();runOnUiThread(()->{
+        worker.execute(()->{try{Map<String,String> cats=browseVodCategories(active);runOnUiThread(()->{
             if(!activeShow(active,request))return;
             LinkedHashMap<String,String> shows=new LinkedHashMap<>();for(Map.Entry<String,String> entry:cats.entrySet())if(showCategory(entry.getValue()))shows.put(entry.getKey(),entry.getValue());
             if(shows.isEmpty()){message.setText("No Tamil TV show or series category returned by provider.");action(body,"Refresh",()->renderShows(body));return;}
@@ -682,7 +725,7 @@ public class MainActivity extends Activity {
         if(!connect.isEnabled()){LinearLayout c=card(body);c.addView(text("Another portal request is running.",14));action(c,"Retry",()->showPage("Movies"));return;}
         LinearLayout c=card(body);c.addView(heading("Movie categories",20));
         TextView message=text("Loading categories from your portal…",13);message.setTextColor(MUTED);add(c,message);
-        worker.execute(()->{try{Map<String,String> cats=active.movieCategories();runOnUiThread(()->{
+        worker.execute(()->{try{Map<String,String> cats=browseVodCategories(active);runOnUiThread(()->{
             if(!validMovieRequest(active,request))return;
             if(initialGroup!=null)renderMovieCategories(body,active,cats,initialGroup);else renderMovieGroups(body,active,cats);
         });}catch(Exception e){runOnUiThread(()->{if(!validMovieRequest(active,request))return;
@@ -717,7 +760,7 @@ public class MainActivity extends Activity {
         tvCatalogueChrome(false);parkMenuFocus();movieBrowse=null;movieRequest++;movieBack=()->renderMovieGroups(body,active,cats);body.removeAllViews();pageTitle.setText(movieGroupTitle(group));
         action(body,"‹ All movie sections",movieBack);
         add(body,heading(television?"பிரிவைத் தேர்ந்தெடுக்கவும் / Select a category":"Select a category",20));
-        if(!"english".equals(group))action(body,"தமிழ் நிகழ்ச்சிகள் / Browse TV Shows & Series",()->showPage("Shows"));
+        action(body,"↻ Refresh movie categories",()->{requestedMovieGroup=group;showPage("Movies");});
         EditText categorySearch=input("Search categories");add(body,categorySearch);
         TextView count=text("",13);count.setTextColor(MUTED);add(body,count);
         LinearLayout grid=column();body.addView(grid);
@@ -943,7 +986,7 @@ public class MainActivity extends Activity {
         Button close=button("Back to Movies");add(layout,close);PlayerView full=new PlayerView(this);layout.addView(full,new LinearLayout.LayoutParams(-1,0,1));video.setPlayer(null);full.setPlayer(player);
         d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{saveShowProgress();movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Playback closed.");if(movieBrowse!=null&&movieBrowse.grid!=null&&!movieBrowse.failed)loadMoreMovies(movieBrowse);});d.show();
     }
-    private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("TV");}).show();}
+    private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;organizedClient=null;organizedVod=Collections.emptyMap();organizedAt=0;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("TV");}).show();}
     @Override public void onBackPressed(){if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage("TV");return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Shows".equals(screen)&&showBack!=null){showBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"TV".equals(screen)){showPage("TV");}else super.onBackPressed();}
     private void generateVirtualMac(){String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty()){mac.setText(saved);status.setText("Existing virtual MAC restored. Ask your provider to register it.");return;}
         new android.app.AlertDialog.Builder(this).setTitle("Create virtual MAC?").setMessage("This creates a new local identifier for provider registration. It cannot activate a subscription by itself. Your current entry will be replaced.").setNegativeButton("Cancel",null).setPositiveButton("Generate",(dialog,which)->{byte[] bytes=new byte[5];new java.security.SecureRandom().nextBytes(bytes);StringBuilder id=new StringBuilder("02");for(byte b:bytes)id.append(String.format(Locale.ROOT,":%02X",b&255));String value=id.toString();getPreferences(MODE_PRIVATE).edit().putString("generated_virtual_mac",value).apply();mac.setText(value);status.setText("Virtual MAC created. Copy it and ask your provider to authorize it.");}).show();}
@@ -1002,7 +1045,7 @@ public class MainActivity extends Activity {
         worker.execute(()->{try{String guide=active.epg(channel);runOnUiThread(()->{if(isDestroyed())return;busy(false);status.setText(channel.name);
             new android.app.AlertDialog.Builder(this).setTitle(channel.name+" • TV guide").setMessage(guide).setPositiveButton("Close",null).show();});}catch(Exception e){fail(e);}});
     }
-    private void busy(boolean b){requestBusy=b;if(activationRetry!=null)activationRetry.setEnabled(!b);savePortalButton.setEnabled(!b);connect.setEnabled(!b);list.setEnabled(!b);play.setEnabled(!b);generateMacButton.setEnabled(!b);copyMacButton.setEnabled(!b);mac.setEnabled(!b);portal.setEnabled(!b);endpointButton.setEnabled(!b);categories.setEnabled(!b);guideButton.setEnabled(!b&&selected!=null&&client!=null);updateBulkButton();}
+    private void busy(boolean b){requestBusy=b;if(organizeButton!=null)organizeButton.setEnabled(!b);if(activationRetry!=null)activationRetry.setEnabled(!b);savePortalButton.setEnabled(!b);connect.setEnabled(!b);list.setEnabled(!b);play.setEnabled(!b);generateMacButton.setEnabled(!b);copyMacButton.setEnabled(!b);mac.setEnabled(!b);portal.setEnabled(!b);endpointButton.setEnabled(!b);categories.setEnabled(!b);guideButton.setEnabled(!b&&selected!=null&&client!=null);updateBulkButton();}
     private void acceptNetworkNotice(Runnable next){
         if(httpPlaybackAccepted){next.run();return;}
         new android.app.AlertDialog.Builder(this).setTitle("First-time network setup")
@@ -1026,7 +1069,7 @@ public class MainActivity extends Activity {
             boolean saved=getPreferences(MODE_PRIVATE).edit().putString("portal_url",url).putString(SAVED_MAC,m).commit();
             if(!saved){status.setText("Could not save portal configuration. Please try again.");return;}
             if(player!=null)player.stop();
-            client=null;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";
+            client=null;organizedClient=null;organizedVod=Collections.emptyMap();organizedAt=0;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";
             rebuildCategories();filter();busy(false);refreshHome();
             if(connectAfter)connectPortal(url,m);else status.setText("Portal configuration saved.");
         });
@@ -1039,8 +1082,8 @@ public class MainActivity extends Activity {
         final String savedUrl=url,savedMac=m;
         acceptNetworkNotice(()->{portal.setText(savedUrl);mac.setText(savedMac);connectPortal(savedUrl,savedMac);});
     }
-    private void connectPortal(String url,String m){if(player!=null)player.stop();busy(true);status.setText("Connecting to authorized portal…");client=null;packageIndex=Collections.emptyMap();selected=null;guideButton.setEnabled(false);channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();
-        worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m);List<PortalClient.Channel> result=candidate.connect(stage->runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText(stage);}));String scope=scope(url,candidate.mac);runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText("Organizing channel packages…");});Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();if(television)for(PortalClient.Channel item:result){if(Thread.currentThread().isInterrupted())return;int mask=TamilPackages.mask(item,candidate.genres.getOrDefault(item.genre,""));if(mask!=0)index.put(item,mask);}runOnUiThread(()->{if(isDestroyed())return;try{client=candidate;packageIndex=index;channels.addAll(result);
+    private void connectPortal(String url,String m){if(player!=null)player.stop();busy(true);status.setText("Connecting to authorized portal…");client=null;organizedClient=null;organizedVod=Collections.emptyMap();organizedAt=0;packageIndex=Collections.emptyMap();selected=null;guideButton.setEnabled(false);channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();
+        worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m);List<PortalClient.Channel> result=candidate.connect(stage->runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText(stage);}));String scope=scope(url,candidate.mac);runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText("Organizing channel packages…");});Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();for(PortalClient.Channel item:result){if(Thread.currentThread().isInterrupted())return;int mask=TamilPackages.mask(item,candidate.genres.getOrDefault(item.genre,""));if(mask!=0)index.put(item,mask);}runOnUiThread(()->{if(isDestroyed())return;try{client=candidate;packageIndex=index;channels.addAll(result);
             favouriteScope=scope;favourites.addAll(getPreferences(MODE_PRIVATE).getStringSet(scope,Collections.emptySet()));
             getPreferences(MODE_PRIVATE).edit().putString("portal_url",url).apply();rebuildCategories();filter();
             boolean auto=startupPending&&foreground&&("TV".equals(screen)||"Activation".equals(screen))&&!tvBrowsing;startupPending=false;
