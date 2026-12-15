@@ -21,16 +21,16 @@ public class InspectorActivity extends Activity {
     final Runnable refresh=new Runnable(){public void run(){status.setText(AuditService.status);start.setEnabled(!AuditService.running);resume.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.state").exists());stop.setEnabled(AuditService.running);export.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.jsonl").exists());handler.postDelayed(this,750);}};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);int p=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);scroll.addView(root);setContentView(scroll);
-        TextView t=new TextView(this);t.setText("JB MAG Turbo Inspector 3.0");t.setTextSize(26);root.addView(t);
-        TextView info=new TextView(this);info.setText("Tamil-only authorized MAG/Stalker client audit. Turbo mode skips episode traversal. Separate config, channel and VOD modes. Screen-off scanning and list checkpoints. No account secrets or stream URLs exported.");root.addView(info);
+        TextView t=new TextView(this);t.setText("JB MAG Config Intelligence 3.1");t.setTextSize(26);root.addView(t);
+        TextView info=new TextView(this);info.setText("Authorized MAG/Stalker client configuration audit. CONFIG ONLY is selected by default: handshake and profile only. Exports allowlisted client settings; no account secrets or stream URLs. Other Tamil catalog modes remain optional.");root.addView(info);
         endpoint=edit(root,"Exact approved portal API URL (HTTPS preferred)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);mac=edit(root,"Assigned MAC (XX:XX:XX:XX:XX:XX)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        budget=edit(root,"Requests per session (10–20000)",InputType.TYPE_CLASS_NUMBER);budget.setText("20000");
-        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"TURBO ALL — config + channels + VOD titles","VOD + channels (catalog only)","DEEP — show / season / episode hierarchy","CHANNELS ONLY","CONFIG ONLY","VOD ONLY"}));root.addView(mode);
+        budget=edit(root,"Requests per session (10–20000)",InputType.TYPE_CLASS_NUMBER);budget.setText("100");
+        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"TURBO ALL — config + channels + VOD titles","VOD + channels (catalog only)","DEEP — show / season / episode hierarchy","CHANNELS ONLY","CONFIG ONLY","VOD ONLY"}));root.addView(mode);mode.setSelection(4);
         deep=check(root,"Walk hierarchy (DEEP mode only)",true);details=check(root,"Exact episode files (DEEP mode only)",false);epg=check(root,"Short EPG sample (up to 50 channels)",false);wifi=check(root,"Wi-Fi only",true);http=check(root,"Allow unencrypted HTTP (network exposure risk)",false);
         start=new Button(this);start.setText("START NEW SCAN");root.addView(start);resume=new Button(this);resume.setText("RESUME CHECKPOINT");root.addView(resume);stop=new Button(this);stop.setText("STOP & SAVE PROGRESS");root.addView(stop);export=new Button(this);export.setText("EXPORT INTELLIGENCE ZIP");root.addView(export);status=new TextView(this);root.addView(status);
         start.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("New scan").setMessage("Replace the previous private scan? Export it first if needed.").setNegativeButton("Cancel",null).setPositiveButton("Start",(d,w)->launch(false)).show());
         resume.setOnClickListener(v->launch(true));stop.setOnClickListener(v->startService(new Intent(this,AuditService.class).setAction("STOP")));
-        export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_mag_turbo_v3.zip");startActivityForResult(i,100);});
+        export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_mag_config_v31.zip");startActivityForResult(i,100);});
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},101);
     }
     EditText edit(LinearLayout r,String hint,int type){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setInputType(type);r.addView(e);return e;}
@@ -88,7 +88,29 @@ public class InspectorActivity extends Activity {
                 return data;
             }finally{c.disconnect();}
         }
-        static JSONObject publicCapabilities(Object p)throws JSONException{JSONObject out=new JSONObject();if(!(p instanceof JSONObject))return out;JSONObject in=(JSONObject)p;for(String k:new String[]{"version","ver","api_version","stalker_version","middleware_version","hd","enable_tv_archive","enable_timeshift","enable_pvr","enable_vod","enable_epg","max_page_items","page_size","timezone","stb_lang"}){Object v=in.opt(k);if(v instanceof Boolean||v instanceof Number)out.put(k,v);else if(v instanceof String){String x=(String)v;if(x.length()<=80&&x.matches("[A-Za-z0-9_ .+/-]+")&&!x.contains("://"))out.put(k,x);}}return out;}
+        // Only explicitly approved, non-secret client settings are exported.
+        static JSONObject publicCapabilities(Object p)throws JSONException{
+            JSONObject out=new JSONObject();if(!(p instanceof JSONObject))return out;JSONObject in=(JSONObject)p;
+            for(String k:new String[]{"hd","enable_tv_archive","enable_timeshift","enable_pvr","enable_vod","enable_epg","max_page_items","page_size","hls_fast_start","playback_buffer_size","playback_buffer_bytes","enable_buffering_indication","enable_arrow_keys_setpos","tv_playback_retry_limit","fading_tv_retry_timeout","keep_alive","playback_limit","strict_stb_type_check","ts_enabled","ts_buffer_use","tv_archive_continued","force_ch_link_check"}){
+                Object v=in.opt(k);if(v instanceof Boolean||v instanceof Number)out.put(k,v);
+                else if(v instanceof String&&((String)v).matches("(?i)([0-9]{1,12}|true|false|yes|no|on|off|enabled|disabled)"))out.put(k,v);
+            }
+            for(String k:new String[]{"stb_lang","pri_audio_lang","sec_audio_lang","rtsp_type","rtsp_flags"}){
+                Object v=in.opt(k);if(v instanceof String&&((String)v).matches("[A-Za-z0-9_, -]{0,24}"))out.put(k,v);else if(v instanceof Number||v instanceof Boolean)out.put(k,v);
+            }
+            for(String k:new String[]{"version","ver","api_version","stalker_version","middleware_version","image_version"}){
+                Object v=in.opt(k);if(v instanceof Number)out.put(k,v);else if(v instanceof String){
+                    String x=(String)v;java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)^(?:(?:stalker|ministra|version|ver|v)[ :_-]*)?([0-9]{1,4}(?:\\.[0-9]{1,5}){1,4})(?:$|[ ;,\\r\\n])").matcher(x);
+                    if(m.find())out.put(k,m.group(1));
+                }
+            }
+            for(String k:new String[]{"allowed_stb_types","allowed_stb_types_for_local_recording"}){
+                JSONArray a=in.optJSONArray(k);if(a==null)continue;JSONArray b=new JSONArray();
+                for(int i=0;i<Math.min(a.length(),200);i++){Object v=a.opt(i);if(v instanceof String&&((String)v).matches("(?i)(?:MAG|AURA|AUR|WR|IPTV|STB|MINISTRA|ANDROID|SMARTTV|SMART TV|WEBOS|TIZEN|TVIP|FORMULER|BROWSER|PC|IOS|APPLE TV|DUNE|NV)[A-Z0-9 _.-]{0,32}"))b.put(v);}
+                out.put(k,b);out.put(k+"_reported_count",a.length());out.put(k+"_exported_count",b.length());
+            }
+            return out;
+        }
         static String clean(String s){
             // Avoid URLs, embedded account-like secrets and email addresses in shareable metadata.
             if(s.matches("(?is).*([a-z][a-z0-9+.-]*://|www\\.|@|bearer\\s|token\\s*=|password\\s*=|(?:[0-9a-f]{2}:){5}[0-9a-f]{2}).*"))return "[redacted]";
@@ -170,7 +192,7 @@ public class InspectorActivity extends Activity {
         static int depth(Node n){return !n.episode.equals("0")?3:!n.season.equals("0")?2:!n.movie.equals("0")?1:0;}
         String run(File dir,boolean descend,boolean detail,boolean withEpg,boolean again,int scanMode,boolean wifi,android.content.Context ctx)throws Exception{
             mode=scanMode;wifiOnly=wifi;context=ctx;stateFile=new File(dir,"audit.state");File log=new File(dir,"audit.jsonl");File summary=new File(dir,"audit-summary.json");
-            identity=hash("mag-turbo-v3|"+uri.toString()+"|"+mac+"|"+mode+"|"+descend+"|"+detail+"|"+withEpg);
+            identity=hash("mag-config-v31|"+uri.toString()+"|"+mac+"|"+mode+"|"+descend+"|"+detail+"|"+withEpg);
             if(again){restore(log);}else{new android.util.AtomicFile(stateFile).delete();if(log.exists()&&!log.delete())throw new IOException();if(summary.exists())summary.delete();}
             String reason="Selected scan finished";boolean finished=false;
             try(FileOutputStream f=new FileOutputStream(log,true)){
@@ -217,7 +239,7 @@ public class InspectorActivity extends Activity {
                 }catch(End e){reason=e.getMessage();}catch(Exception e){reason="Request or response failed ("+e.getClass().getSimpleName()+")";}
                 finally{token=null;journal.flush();f.getFD().sync();}
             }
-            JSONObject report=obj("format_version",3,"scope","Tamil-labeled content only","requests_this_session",calls,"http_errors",errors,"records",records,"committed_bytes",committedBytes,"scheduled_lists",queue.size(),"completed_list_attempts",completed.size(),"finished_selected_scope",finished,"status",reason,"mode",mode,"show_hierarchy",descend&&mode==2,"exact_episode_details",detail&&mode==2,"epg_sample",withEpg,"note","Resume is at completed-list boundaries; partial last list may be scanned again. No admin access, stream URLs or playback testing. Numeric IDs only. Failed list attempts are reported, not retried automatically.");
+            JSONObject report=obj("format_version",31,"scope","Tamil-labeled content only","requests_this_session",calls,"http_errors",errors,"records",records,"committed_bytes",committedBytes,"scheduled_lists",queue.size(),"completed_list_attempts",completed.size(),"finished_selected_scope",finished,"status",reason,"mode",mode,"show_hierarchy",descend&&mode==2,"exact_episode_details",detail&&mode==2,"epg_sample",withEpg,"note","Resume is at completed-list boundaries; partial last list may be scanned again. No admin access, stream URLs or playback testing. Numeric IDs only. Failed list attempts are reported, not retried automatically.");
             try(FileOutputStream s=new FileOutputStream(summary)){s.write(report.toString(2).getBytes(StandardCharsets.UTF_8));}
             return (finished?"Selected audit complete. ":"Partial audit saved. ")+reason+" — "+calls+" requests, "+records+" records.";
         }
