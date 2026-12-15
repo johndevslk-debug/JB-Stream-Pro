@@ -114,3 +114,6 @@ Explicit focus targets on page/category transitions; first content tile, channel
 
 ## 0.6.2 Episode playback compatibility
 Treat rows at episode depth as playable even if provider marks is_series. If command missing, request details using the selected provider episode ID within the authorized session and accept only matching provider-returned commands. No guessed stream URLs. More specific missing-command errors; physical portal playback remains to be tested.
+
+## 0.6.3 Separate movie and show categories
+TV shows, serials and series categories are excluded from movie language groups. Tamil show categories remain in Shows with a shortcut from Movies and defensive redirect. Movie selection counter reflects loaded movie rows, not unfiltered provider totals. No provider catalogue changes.
