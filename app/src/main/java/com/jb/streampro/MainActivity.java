@@ -762,8 +762,18 @@ public class MainActivity extends Activity {
     }
     private void homePoster(LinearLayout row,PortalClient active,PortalClient.Movie movie,String name,Runnable click){
         LinearLayout tile=column();tile.setPadding(dp(4),dp(4),dp(4),dp(3));tile.setBackground(cinemaDashboardShape(0xff262626,0xff111111));tvFocus(tile);
-        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(0xff151518);tile.addView(image,new LinearLayout.LayoutParams(-1,dp(television?102:76)));loadArtwork(active,movie,image);
-        TextView caption=text(name,television?13:10);caption.setMaxLines(2);caption.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(caption,new LinearLayout.LayoutParams(-1,dp(television?34:30)));
+        ImageView image=new ImageView(this){
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                int width=View.MeasureSpec.getSize(widthSpec);
+                if(width<=0){super.onMeasure(widthSpec,heightSpec);return;}
+                // Portrait poster frame follows its actual card width at every TV resolution.
+                setMeasuredDimension(width,Math.round(width*1.5f));
+            }
+        };
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setBackgroundColor(0xff151518);image.setClipToOutline(true);image.setBackground(shape(0xff151518,0,5));
+        tile.addView(image,new LinearLayout.LayoutParams(-1,-2));loadArtwork(active,movie,image);
+        TextView caption=text(name,television?13:10);caption.setMaxLines(2);caption.setGravity(Gravity.CENTER_VERTICAL);caption.setEllipsize(android.text.TextUtils.TruncateAt.END);caption.setPadding(dp(2),0,dp(2),0);tile.addView(caption,new LinearLayout.LayoutParams(-1,dp(television?38:32)));
         tile.setContentDescription(name);tile.setOnClickListener(v->click.run());addHomeTile(row,tile);
     }
 
