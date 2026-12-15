@@ -11,6 +11,8 @@ final class PortalClient {
     private String endpoint;
     final String mac;
     private String token;
+    private final Map<String,Channel> playbackChannels=new HashMap<>();
+    String cacheIdentity(){return endpoint+"\n"+mac;}
     String reportedMagModel="unknown";
     private Map<String,String> vodCategoriesCache; private long vodCategoriesAt;
     void invalidateVodCategories(){vodCategoriesCache=null;vodCategoriesAt=0;}
@@ -91,8 +93,8 @@ final class PortalClient {
     }
     interface ConnectProgress {void stage(String message);}
     List<Channel> connect() throws Exception {return connect(message->{});}
-    List<Channel> connect(ConnectProgress progress) throws Exception {
-        progress.stage("Connecting: requesting session…");token=null;
+    private void authenticate(ConnectProgress progress) throws Exception {
+        progress.stage("Connecting: requesting session…");token=null;playbackChannels.clear();
         Object response=call("stb","handshake","&token=");
         if(!(response instanceof JSONObject)) throw new IOException("Unsupported handshake response.");
         token=((JSONObject)response).optString("token", "");
@@ -101,6 +103,9 @@ final class PortalClient {
         Object profile=call("stb","get_profile", "");
         if(!(profile instanceof JSONObject)) throw new IOException("Provider profile not available.");
         JSONObject p=(JSONObject)profile;for(String key:new String[]{"stb_type","stb_model","model","device_model"}){String v=p.optString(key,"").trim().toUpperCase(Locale.ROOT);if(v.matches("MAG[0-9]{3,4}[A-Z0-9._-]{0,12}")){reportedMagModel=v;break;}}
+    }
+    List<Channel> connect(ConnectProgress progress) throws Exception {
+        authenticate(progress);
         progress.stage("Connecting: loading TV categories…");genres.clear();
         try {
             Object genrePayload=call("itv","get_genres","");
@@ -139,7 +144,7 @@ final class PortalClient {
         return result;
     }
     String epg(Channel channel) throws Exception {
-        if(channel.id.isEmpty())return "No programme guide available.";
+        requireSession();if(channel.id.isEmpty())return "No programme guide available.";
         Object obj=call("itv","get_short_epg","&ch_id="+enc(channel.id)+"&size=5");
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:obj instanceof JSONObject?((JSONObject)obj).optJSONArray("data"):null;
         if(rows==null&&obj instanceof JSONObject)rows=((JSONObject)obj).optJSONArray(channel.id);
@@ -178,8 +183,8 @@ final class PortalClient {
         final int total,rawCount,pageSize,lastPage;final String pageKey;
         MoviePage(List<Movie> rows,boolean more,boolean hasAddedDates,int total,int rawCount,int pageSize,int lastPage,String pageKey){this.rows=rows;this.more=more;this.hasAddedDates=hasAddedDates;this.total=total;this.rawCount=rawCount;this.pageSize=pageSize;this.lastPage=lastPage;this.pageKey=pageKey;}
     }
-    private void requireSession() throws IOException {
-        if(token==null||token.isEmpty())throw new IOException("Connect your authorized portal first.");
+    private void requireSession() throws Exception {
+        if(token==null||token.isEmpty())authenticate(message->{});
     }
     Map<String,String> movieCategories() throws Exception {
         requireSession();if(vodCategoriesCache!=null&&android.os.SystemClock.elapsedRealtime()-vodCategoriesAt<300000)return new LinkedHashMap<>(vodCategoriesCache);Object obj=call("vod","get_categories","");
@@ -301,7 +306,9 @@ final class PortalClient {
         return resolveLink("vod",movie.command);
     }
     String resolve(Channel channel) throws Exception {
-        requireSession();return resolveLink("itv",channel.command);
+        requireSession();Channel playable=channel;
+        if(channel.command.isEmpty()){String key=channel.id.isEmpty()?"name:"+channel.name:"id:"+channel.id;playable=playbackChannels.get(key);if(playable==null){for(Channel item:catalogueChannels())playbackChannels.put(item.id.isEmpty()?"name:"+item.name:"id:"+item.id,item);playable=playbackChannels.get(key);}if(playable==null||playable.command.isEmpty())throw new IOException("Channel is no longer available. Refresh your catalogue.");}
+        return resolveLink("itv",playable.command);
     }
     private String resolveLink(String type,String command) throws Exception {return resolveLink(type,command,"");}
     private String resolveLink(String type,String command,String episodeNumber) throws Exception {
