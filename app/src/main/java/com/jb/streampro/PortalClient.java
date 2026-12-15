@@ -17,17 +17,18 @@ final class PortalClient {
     }
     PortalClient(String url, String mac) throws Exception {
         URI uri = new URI(url.trim());
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null || uri.getQuery()!=null || uri.getFragment()!=null)
-            throw new IOException("Enter a provider-approved HTTPS portal URL or API endpoint.");
+        if (!allowedPortal(uri) || uri.getHost()==null || uri.getUserInfo()!=null || uri.getQuery()!=null || uri.getFragment()!=null)
+            throw new IOException("Enter an approved HTTPS portal or http://new.gprod.co.");
         String path=uri.getPath();
         if(path==null) path="";
         if(path.endsWith("/c/")) path=path.substring(0,path.length()-2)+"portal.php";
         else if(path.endsWith("/c")) path=path.substring(0,path.length()-1)+"portal.php";
         else if(!path.endsWith(".php")) path=path.replaceAll("/+$", "")+"/portal.php";
-        endpoint=new URI("https",null,uri.getHost(),uri.getPort(),path,null,null).toString();
+        endpoint=new URI(uri.getScheme().toLowerCase(Locale.ROOT),null,uri.getHost(),uri.getPort(),path,null,null).toString();
         this.mac=mac.trim().toUpperCase(Locale.ROOT);
         if(!this.mac.matches("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")) throw new IOException("Enter your provider-assigned MAC in XX:XX:XX:XX:XX:XX format.");
     }
+    private static boolean allowedPortal(URI u) { return "https".equalsIgnoreCase(u.getScheme()) || ("http".equalsIgnoreCase(u.getScheme()) && "new.gprod.co".equalsIgnoreCase(u.getHost())); }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s,"UTF-8"); }
     private Object call(String type,String action,String extra) throws Exception {
         URL url=new URL(endpoint+"?type="+enc(type)+"&action="+enc(action)+"&JsHttpRequest=1-xml"+extra);
@@ -69,11 +70,13 @@ final class PortalClient {
         String value=((JSONObject)obj).optString("cmd", "").trim();
         if(value.startsWith("ffmpeg ")) value=value.substring(7).trim();
         if(value.startsWith("ffrt ")) value=value.substring(5).trim();
+        URI stream=new URI(value);
+        if ("http".equalsIgnoreCase(new URI(endpoint).getScheme()) && "http".equalsIgnoreCase(stream.getScheme()) && "new.gprod.co".equalsIgnoreCase(stream.getHost()) && stream.getUserInfo()==null) return stream.toString();
         return validateStream(value);
     }
     static String validateStream(String value) throws Exception {
         URI u=new URI(value.trim());
-        if(!"https".equalsIgnoreCase(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null) throw new IOException("Only HTTPS playback URLs are enabled in this prototype.");
+        if(!"https".equalsIgnoreCase(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null) throw new IOException("Playback requires HTTPS or an approved same-host HTTP portal stream.");
         return u.toString();
     }
 }

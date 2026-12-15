@@ -28,8 +28,8 @@ public class MainActivity extends Activity {
         root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(12),dp(16),dp(12));root.setBackgroundColor(Color.rgb(16,24,39));setContentView(root);
         TextView title=text("JB STREAM PRO",24);title.setTextColor(Color.rgb(56,189,248));root.addView(title);
         status=text("Use only your authorized provider account. Credentials stay in this session.",13);root.addView(status);
-        portal=input("Provider HTTPS portal URL");portal.setInputType(17);root.addView(portal);
-        mac=input("Provider-assigned MAC address");mac.setInputType(129);root.addView(mac);
+        portal=input("Provider portal URL");portal.setInputType(17);portal.setText("http://new.gprod.co");root.addView(portal);
+        mac=input("Provider-assigned MAC address");mac.setInputType(129);mac.setSaveEnabled(false);root.addView(mac);
         connect=button("Connect portal");root.addView(connect);connect.setOnClickListener(v->connect());
         direct=input("Authorized HTTPS stream URL (optional)");direct.setInputType(17);root.addView(direct);
         play=button("Play direct stream");root.addView(play);play.setOnClickListener(v->{try{startPlayback(PortalClient.validateStream(direct.getText().toString()),"Direct stream");}catch(Exception e){status.setText("Enter a valid HTTPS stream URL.");}});
@@ -44,7 +44,8 @@ public class MainActivity extends Activity {
     }
     private void filter(){filtered.clear();String q=search.getText().toString().toLowerCase(Locale.ROOT);for(PortalClient.Channel c:channels)if(c.name.toLowerCase(Locale.ROOT).contains(q))filtered.add(c);adapter.notifyDataSetChanged();}
     private void busy(boolean b){connect.setEnabled(!b);list.setEnabled(!b);play.setEnabled(!b);}
-    private void connect(){String url=portal.getText().toString(),m=mac.getText().toString();busy(true);status.setText("Connecting to authorized portal…");client=null;channels.clear();filter();
+    private void connect(){String url=portal.getText().toString().trim(),m=mac.getText().toString();if(url.regionMatches(true,0,"http://",0,7)){new android.app.AlertDialog.Builder(this).setTitle("Unencrypted portal").setMessage("HTTP sends your MAC and session credentials without encryption. Use HTTPS if your provider supports it. Continue only on a trusted network with your authorized account.").setNegativeButton("Cancel",null).setPositiveButton("Connect anyway",(dialog,which)->connectPortal(url,m)).show();return;}connectPortal(url,m);}
+    private void connectPortal(String url,String m){busy(true);status.setText("Connecting to authorized portal…");client=null;channels.clear();filter();
         worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m);List<PortalClient.Channel> result=candidate.connect();runOnUiThread(()->{if(isDestroyed())return;client=candidate;channels.addAll(result);filter();status.setText(result.size()+" channels received");busy(false);});}catch(Exception e){fail(e);}});
     }
     private void resolve(PortalClient.Channel channel){PortalClient active=client;if(active==null)return;busy(true);status.setText("Opening channel…");worker.execute(()->{try{String url=active.resolve(channel);runOnUiThread(()->{if(isDestroyed())return;busy(false);startPlayback(url,channel.name);});}catch(Exception e){fail(e);}});}
