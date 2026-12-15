@@ -1,7 +1,7 @@
-name: Build JB Server Inspector
+name: Build JB MAG Turbo Inspector
 on:
   push:
-    branches: [server-inspector-v1]
+    branches: [mag-turbo-inspector-v3]
     paths: ['server-inspector/**', '.github/workflows/server-inspector.yml']
   workflow_dispatch:
 permissions:
@@ -24,9 +24,9 @@ jobs:
       - name: Build standalone collector
         run: gradle -p server-inspector assembleDebug --no-daemon
       - name: Name APK
-        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-Deep-Server-Pull-2.0.apk
+        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-MAG-Turbo-Inspector-3.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-Deep-Server-Pull-2.0
-          path: JB-Deep-Server-Pull-2.0.apk
+          name: JB-MAG-Turbo-Inspector-3.0
+          path: JB-MAG-Turbo-Inspector-3.0.apk
           if-no-files-found: error
