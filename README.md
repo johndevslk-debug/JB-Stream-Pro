@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.3.5 prototype
+# JB Stream Pro — 0.3.6 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -51,3 +51,6 @@ TV mode uses a cinematic navy background, bilingual Tamil/English section headin
 
 ## 0.3.5 Google TV first setup
 Fresh TV installs prefill the configured GPROD subscriber endpoint and generate a locally administered random device MAC once, preserving an existing saved MAC or portal. The activation screen displays the MAC and portal beside onboarding steps, with copy and check connection actions. The existing one-time HTTP notice must be accepted before network access. On later launches or re-entry while disconnected, the app attempts the saved authorized connection; failed requests return to setup with a connection error, not a claim that activation is missing. Successful channel retrieval enters the existing dashboard or selected startup mode; movie categories load on entry. Provider registration remains required. Clearing app data or uninstalling removes locally saved identity. Phone flow unchanged; no background hourly sync or device test.
+
+## 0.3.6 activation screen cleanup
+The first-run TV activation card displays only the generated device MAC and its explanatory text. Portal URL and Copy MAC are removed from that screen; both remain available in Advanced portal settings. Saved identity and automatic connection behavior are unchanged.

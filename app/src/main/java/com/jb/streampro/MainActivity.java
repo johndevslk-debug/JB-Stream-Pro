@@ -224,9 +224,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(10),dp(10),dp(4),dp(10));row.addView(right,lp);
         TextView label=text("YOUR DEVICE MAC",13);label.setTextColor(0xffffd28c);add(right,label);
         TextView id=heading(getPreferences(MODE_PRIVATE).getString(SAVED_MAC,"Not saved"),28);id.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);id.setTextColor(FG);add(right,id);
-        add(right,text("Portal",13));TextView url=text(getPreferences(MODE_PRIVATE).getString("portal_url",DEFAULT_PORTAL),13);url.setTextColor(MUTED);add(right,url);
         add(right,text("This identifier stays the same between launches. Provider activation is required.",13));
-        action(right,"Copy MAC",()->copyVirtualMac());
         activationRetry.post(()->{if("Activation".equals(screen)&&activationRetry.isEnabled())activationRetry.requestFocus();});
     }
     private void addTvTiles(LinearLayout parent,String[] labels,String[] values,boolean movies){
@@ -334,7 +332,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.3.5",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.3.6",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
