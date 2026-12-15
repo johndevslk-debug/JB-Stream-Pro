@@ -16,62 +16,41 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.*;
 
 public class InspectorActivity extends Activity {
-    EditText endpoint, mac, budget; CheckBox deep, details, epg, http; Button start, stop; TextView status;
-    AtomicBoolean cancelled = new AtomicBoolean(); volatile boolean running;
-    String savedEndpoint, savedMac; int savedBudget; boolean savedDeep,savedDetails,savedEpg,savedHttp;
-    @Override public void onCreate(Bundle b) {
-        super.onCreate(b);
-        ScrollView scroll=new ScrollView(this); LinearLayout root=new LinearLayout(this);root.setOrientation(1);
-        int pad=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(pad,pad,pad,pad);
-        scroll.addView(root);setContentView(scroll);
-        TextView title=new TextView(this);title.setText("JB Server Inspector 1.0");title.setTextSize(26);root.addView(title);
-        TextView intro=new TextView(this);intro.setText("Authorized read-only catalog audit. No media downloads, account dumps or credential exports. Large scans can take hours; choose a request budget and run on Wi-Fi. Keep the app open. Save the ZIP and review before sharing.");root.addView(intro);
-        endpoint=edit(root,"Exact approved portal API URL (HTTPS preferred)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-        mac=edit(root,"Assigned MAC (XX:XX:XX:XX:XX:XX)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        budget=edit(root,"Maximum requests (10–20000)",InputType.TYPE_CLASS_NUMBER);budget.setText("1500");
-        deep=check(root,"Walk show → season → episode lists",true);
-        details=check(root,"Request exact episode detail for every discovered episode (many requests)",false);
-        epg=check(root,"Collect short EPG for up to 50 live channels",true);
-        http=check(root,"Allow unencrypted HTTP on my own server (credentials can be exposed on the network)",false);
-        start=new Button(this);start.setText("START AUDIT & SAVE ZIP");root.addView(start);
-        stop=new Button(this);stop.setText("STOP AND KEEP PARTIAL REPORT");stop.setEnabled(false);root.addView(stop);
-        status=new TextView(this);status.setText("Ready");root.addView(status);
-        start.setOnClickListener(v->prepare());stop.setOnClickListener(v->{cancelled.set(true);stop.setEnabled(false);status.setText("Stopping after current request…");});
+    EditText endpoint,mac,budget; CheckBox deep,details,epg,http,wifi; Spinner mode; TextView status; Button start,resume,stop,export;
+    final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+    final Runnable refresh=new Runnable(){public void run(){status.setText(AuditService.status);start.setEnabled(!AuditService.running);resume.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.state").exists());stop.setEnabled(AuditService.running);export.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.jsonl").exists());handler.postDelayed(this,750);}};
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);int p=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);scroll.addView(root);setContentView(scroll);
+        TextView t=new TextView(this);t.setText("JB Deep Server Pull 2.0");t.setTextSize(26);root.addView(t);
+        TextView info=new TextView(this);info.setText("Read-only authorized audit • Runs with screen off • Checkpoints after each catalog list • Re-enter the same portal and assigned MAC to resume. No account secrets or stream URLs are exported. Review reports before sharing.");root.addView(info);
+        endpoint=edit(root,"Exact approved portal API URL (HTTPS preferred)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);mac=edit(root,"Assigned MAC (XX:XX:XX:XX:XX:XX)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        budget=edit(root,"Requests per session (10–20000)",InputType.TYPE_CLASS_NUMBER);budget.setText("1500");
+        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Tamil episodes first","Tamil catalog only","All catalog & series","Live TV / EPG only"}));root.addView(mode);
+        deep=check(root,"Walk show → season → episode lists",true);details=check(root,"Exact episode detail requests",true);epg=check(root,"Short EPG sample (up to 50 channels)",false);wifi=check(root,"Wi-Fi only",true);http=check(root,"Allow unencrypted HTTP (network exposure risk)",false);
+        start=new Button(this);start.setText("START NEW SCAN");root.addView(start);resume=new Button(this);resume.setText("RESUME CHECKPOINT");root.addView(resume);stop=new Button(this);stop.setText("STOP & SAVE PROGRESS");root.addView(stop);export=new Button(this);export.setText("EXPORT INTELLIGENCE ZIP");root.addView(export);status=new TextView(this);root.addView(status);
+        start.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("New scan").setMessage("Replace the previous private scan? Export it first if needed.").setNegativeButton("Cancel",null).setPositiveButton("Start",(d,w)->launch(false)).show());
+        resume.setOnClickListener(v->launch(true));stop.setOnClickListener(v->startService(new Intent(this,AuditService.class).setAction("STOP")));
+        export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_server_inspector_v2.zip");startActivityForResult(i,100);});
+        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},101);
     }
     EditText edit(LinearLayout r,String hint,int type){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setInputType(type);r.addView(e);return e;}
     CheckBox check(LinearLayout r,String text,boolean checked){CheckBox c=new CheckBox(this);c.setText(text);c.setChecked(checked);r.addView(c);return c;}
-    void prepare(){
-        if(running)return;
-        try{
-            savedEndpoint=endpoint.getText().toString().trim();savedMac=mac.getText().toString().trim().toUpperCase(Locale.ROOT);
-            savedBudget=Integer.parseInt(budget.getText().toString());savedDeep=deep.isChecked();savedDetails=details.isChecked();savedEpg=epg.isChecked();savedHttp=http.isChecked();
-            new Collector(savedEndpoint,savedMac,savedBudget,savedHttp,new AtomicBoolean(),s->{});
-            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/zip");i.putExtra(Intent.EXTRA_TITLE,"jb_server_inspector.zip");startActivityForResult(i,100);
-        }catch(Exception e){status.setText("Enter a valid exact API URL, assigned MAC and request budget (10–20000). HTTP requires explicit consent.");}
-    }
-    @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request!=100||result!=RESULT_OK||data==null||data.getData()==null||running)return;
-        cancelled.set(false);running=true;start.setEnabled(false);stop.setEnabled(true);
-        android.net.Uri dest=data.getData();
-        new Thread(()->{
-            String message;
-            try(OutputStream out=getContentResolver().openOutputStream(dest,"w")){
-                if(out==null)throw new IOException();
-                Collector c=new Collector(savedEndpoint,savedMac,savedBudget,savedHttp,cancelled,s->runOnUiThread(()->status.setText(s)));
-                message=c.run(out,savedDeep,savedDetails,savedEpg);
-            }catch(Exception e){message="Export failed. Check storage and retry. No credentials are displayed.";}
-            final String done=message;runOnUiThread(()->{running=false;start.setEnabled(true);stop.setEnabled(false);status.setText(done);});
-        },"JB-catalog-audit").start();
-    }
-    @Override protected void onDestroy(){cancelled.set(true);super.onDestroy();}
+    void launch(boolean again){try{
+        String url=endpoint.getText().toString().trim(),m=mac.getText().toString().trim().toUpperCase(Locale.ROOT);int b=Integer.parseInt(budget.getText().toString());new Collector(url,m,b,http.isChecked(),new AtomicBoolean(),s->{});
+        Intent i=new Intent(this,AuditService.class).setAction("SCAN").putExtra("url",url).putExtra("mac",m).putExtra("budget",b).putExtra("http",http.isChecked()).putExtra("deep",deep.isChecked()).putExtra("detail",details.isChecked()).putExtra("epg",epg.isChecked()).putExtra("wifi",wifi.isChecked()).putExtra("mode",mode.getSelectedItemPosition()).putExtra("resume",again);
+        if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
+    }catch(Exception e){status.setText("Invalid portal URL, assigned MAC or request budget.");}}
+    @Override protected void onStart(){super.onStart();handler.post(refresh);}
+    @Override protected void onStop(){handler.removeCallbacks(refresh);super.onStop();}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=100||result!=RESULT_OK||data==null||data.getData()==null)return;if(AuditService.running)return;try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"w")){if(out==null)throw new IOException();AuditService.export(getFilesDir(),out);AuditService.status="ZIP exported. Review and attach to ChatGPT.";}catch(Exception e){AuditService.status="Export failed. Retry.";}}
 
     /** Reusable, independent read-only API collector; no media playback or access-control workarounds. */
     static final class Collector {
         interface Progress {void update(String s);}
-        static final Set<String> VALUES=new HashSet<>(Arrays.asList("id","movie_id","season_id","episode_id","episode_number","season_number","number","name","title","category","category_id","genre_id","tv_genre_id","genre","genres_str","is_series","year","language","languages","audio_language","audio_languages","lang","language_name","country","hd","archive","tv_archive_duration","added","added_at","date_added","created_at","time","duration","runtime","rating","rating_imdb","start_timestamp","stop_timestamp","total_items","max_page_items","page_size","items_per_page","limit","last_page","max_page","series","description","plot"));
+        static final Set<String> VALUES=new HashSet<>(Arrays.asList("id","movie_id","season_id","episode_id","episode_number","season_number","number","name","title","category","category_id","genre_id","tv_genre_id","genre","genres_str","is_series","year","language","languages","audio_language","audio_languages","lang","language_name","country","hd","archive","tv_archive_duration","added","added_at","date_added","created_at","time","duration","runtime","director","directors","actors","cast","release_date","age_rating","rating","rating_imdb","start_timestamp","stop_timestamp","total_items","max_page_items","page_size","items_per_page","limit","last_page","max_page","series","description","plot"));
         static final Set<String> STRUCT=new HashSet<>(Arrays.asList("data","items","episodes","seasons","results","result","episode","season","series"));
         final URI uri; final String mac; final int max; final AtomicBoolean stop; final Progress progress;
-        String token; int calls,errors; long records; boolean incomplete; ZipOutputStream zip;
+        String token; int calls,errors; long records; boolean incomplete; OutputStream journal; java.io.FileOutputStream fileOut; int mode; boolean wifiOnly; android.content.Context context; final Set<String> completed=new HashSet<>(); File stateFile; String identity; boolean initialized; long committedBytes;
         final Set<String> visited=new HashSet<>(); final ArrayList<Node> queue=new ArrayList<>();
         static final class End extends IOException {End(String s){super(s);}}
         static final class Node {final String cat,movie,season,episode;Node(String c,String m,String s,String e){cat=c;movie=m;season=s;episode=e;}}
@@ -83,11 +62,12 @@ public class InspectorActivity extends Activity {
         }
         static String enc(String s)throws Exception{return URLEncoder.encode(s,"UTF-8");}
         static JSONObject obj(Object...kv)throws JSONException{JSONObject o=new JSONObject();for(int i=0;i<kv.length;i+=2)o.put((String)kv[i],kv[i+1]);return o;}
-        void line(JSONObject o)throws IOException{zip.write((o.toString()+"\n").getBytes(StandardCharsets.UTF_8));records++;}
+        void line(JSONObject o)throws IOException{journal.write((o.toString()+"\n").getBytes(StandardCharsets.UTF_8));records++;}
         Object request(String type,String action,String extra,boolean report)throws Exception{
             if(stop.get())throw new End("Cancelled");
             if(calls>=max)throw new End("Request budget reached");
-            if(calls>0)Thread.sleep(300);
+            if(wifiOnly&&context!=null){android.net.ConnectivityManager cm=(android.net.ConnectivityManager)context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);android.net.NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());if(caps==null||!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))throw new End("Wi-Fi unavailable; resume when connected");}
+            if(calls>0)Thread.sleep(350);
             if(stop.get())throw new End("Cancelled");
             calls++;long t=android.os.SystemClock.elapsedRealtime();
             progress.update("Requests "+calls+" / "+max+" · Records "+records+" · "+type+"."+action);
@@ -158,7 +138,7 @@ public class InspectorActivity extends Activity {
                     line(obj("kind","vod_row","category",n.cat,"movie",n.movie,"season",n.season,"episode",n.episode,"page",page,"row",safe(row,0)));
                     if(descend&&!rid.isEmpty()&&!rid.equals("0")){
                         if(n.movie.equals("0")&&series(row))enqueue(new Node(n.cat,rid,"0","0"));
-                        else if(!n.movie.equals("0")&&n.season.equals("0"))enqueue(new Node(n.cat,n.movie,rid,"0"));
+                        else if(!n.movie.equals("0")&&n.season.equals("0")){String sid=id(row,"season_id","id");if(!sid.isEmpty()&&!sid.equals("0"))enqueue(new Node(n.cat,n.movie,sid,"0"));}
                         else if(detail&&!n.season.equals("0")){String eid=id(row,"episode_id","id");if(!eid.isEmpty()&&!eid.equals("0"))enqueue(new Node(n.cat,n.movie,n.season,eid));}
                     }
                 }
@@ -167,36 +147,74 @@ public class InspectorActivity extends Activity {
             if(!complete)incomplete=true;
             line(obj("kind","list_summary","category",n.cat,"movie",n.movie,"season",n.season,"episode",n.episode,"rows_seen",fetched,"unique_numeric_ids",seenIds.size(),"reported_total",total,"ended_cleanly",complete));
         }
-        String run(OutputStream out,boolean descend,boolean detail,boolean withEpg)throws Exception{
+        static String key(Node n){return n.cat+"/"+n.movie+"/"+n.season+"/"+n.episode;}
+        static String hash(String s)throws Exception{byte[] b=java.security.MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));StringBuilder h=new StringBuilder();for(byte x:b)h.append(String.format(Locale.ROOT,"%02x",x&255));return h.toString();}
+        void checkpoint()throws Exception{
+            journal.flush();fileOut.getFD().sync();
+            JSONArray q=new JSONArray();for(Node n:queue)q.put(new JSONArray(Arrays.asList(n.cat,n.movie,n.season,n.episode)));
+            JSONObject st=obj("identity",identity,"offset",fileOut.getChannel().position(),"records",records,"initialized",initialized,"queue",q,"completed",new JSONArray(completed),"incomplete",incomplete);
+            android.util.AtomicFile atomic=new android.util.AtomicFile(stateFile);FileOutputStream a=atomic.startWrite();try{a.write(st.toString().getBytes(StandardCharsets.UTF_8));atomic.finishWrite(a);}catch(Exception e){atomic.failWrite(a);throw e;}committedBytes=st.getLong("offset");
+        }
+        void restore(File log)throws Exception{
+            android.util.AtomicFile atomic=new android.util.AtomicFile(stateFile);JSONObject s=new JSONObject(new String(atomic.readFully(),StandardCharsets.UTF_8));if(!identity.equals(s.getString("identity")))throw new End("Resume requires same portal, assigned MAC and scan options");
+            committedBytes=s.getLong("offset");records=s.getLong("records");initialized=s.getBoolean("initialized");incomplete=s.optBoolean("incomplete");
+            if(!log.isFile()||log.length()<committedBytes)throw new End("Checkpoint data missing; export then start new scan");
+            try(RandomAccessFile r=new RandomAccessFile(log,"rw")){r.setLength(committedBytes);}
+            JSONArray q=s.getJSONArray("queue");for(int i=0;i<q.length();i++){JSONArray a=q.getJSONArray(i);enqueue(new Node(a.getString(0),a.getString(1),a.getString(2),a.getString(3)));}
+            JSONArray done=s.getJSONArray("completed");for(int i=0;i<done.length();i++)completed.add(done.getString(i));
+        }
+        static boolean tamil(JSONObject c){String s=c.optString("title",c.optString("name","")).toLowerCase(Locale.ROOT);return s.contains("tamil")||s.contains("தமிழ்");}
+        static int depth(Node n){return !n.episode.equals("0")?3:!n.season.equals("0")?2:!n.movie.equals("0")?1:0;}
+        String run(File dir,boolean descend,boolean detail,boolean withEpg,boolean again,int scanMode,boolean wifi,android.content.Context ctx)throws Exception{
+            mode=scanMode;wifiOnly=wifi;context=ctx;stateFile=new File(dir,"audit.state");File log=new File(dir,"audit.jsonl");File summary=new File(dir,"audit-summary.json");
+            identity=hash(uri.toString()+"|"+mac+"|"+mode+"|"+descend+"|"+detail+"|"+withEpg);
+            if(again){restore(log);}else{new android.util.AtomicFile(stateFile).delete();if(log.exists()&&!log.delete())throw new IOException();if(summary.exists())summary.delete();}
             String reason="Selected scan finished";boolean finished=false;
-            try(ZipOutputStream z=new ZipOutputStream(out)){
-                zip=z;z.putNextEntry(new ZipEntry("catalog.jsonl"));
+            try(FileOutputStream f=new FileOutputStream(log,true)){
+                fileOut=f;journal=f;
                 try{
+                    checkpoint();
                     Object h=request("stb","handshake","&token=",false);
                     if(!(h instanceof JSONObject))throw new End("Handshake unavailable");
                     token=((JSONObject)h).optString("token","");if(token.isEmpty()||token.matches(".*[\\r\\n].*"))throw new End("No authorized session");
-                    request("stb","get_profile","",false); // Response deliberately discarded.
-                    Object genres=request("itv","get_genres","",true);JSONArray g=rows(genres);
-                    if(g!=null)for(int i=0;i<g.length();i++)line(obj("kind","tv_category","row",safe(g.opt(i),0)));
-                    Object channels=request("itv","get_all_channels","",true);JSONArray ch=rows(channels);
-                    if(ch!=null)for(int i=0;i<ch.length();i++)line(obj("kind","channel","row",safe(ch.opt(i),0)));
-                    Object cats=request("vod","get_categories","",true);JSONArray ca=rows(cats);
-                    if(ca==null)throw new End("VOD category list unsupported");
-                    for(int i=0;i<ca.length();i++){JSONObject c=ca.optJSONObject(i);if(c==null)continue;
-                        line(obj("kind","vod_category","row",safe(c,0)));String id=id(c,"id");if(!id.isEmpty()&&!id.equals("0"))enqueue(new Node(id,"0","0","0"));}
-                    if(withEpg&&ch!=null)for(int i=0;i<Math.min(ch.length(),50);i++){JSONObject c=ch.optJSONObject(i);if(c==null)continue;String id=id(c,"id");if(id.isEmpty())continue;
-                        try{Object guide=request("itv","get_short_epg","&ch_id="+enc(id)+"&size=5",true);line(obj("kind","epg","channel",id,"payload",safe(guide,0)));}
-                        catch(End e){throw e;}catch(Exception e){incomplete=true;line(obj("kind","epg_unavailable","channel",id));}}
-                    for(int j=0;j<queue.size();j++){Node n=queue.get(j);
-                        try{catalog(n,descend,detail);}catch(End e){throw e;}catch(Exception e){incomplete=true;line(obj("kind","list_error","category",n.cat,"movie",n.movie,"season",n.season,"episode",n.episode));}}
+                    request("stb","get_profile","",false);
+                    if(!initialized){
+                        Object genres=request("itv","get_genres","",true);JSONArray g=rows(genres);
+                        if(g!=null)for(int i=0;i<g.length();i++)line(obj("kind","tv_category","row",safe(g.opt(i),0)));
+                        Object channels=request("itv","get_all_channels","",true);JSONArray ch=rows(channels);
+                        if(ch!=null)for(int i=0;i<ch.length();i++)line(obj("kind","channel","row",safe(ch.opt(i),0)));
+                        if(mode!=3){
+                            Object cats=request("vod","get_categories","",true);JSONArray ca=rows(cats);
+                            if(ca==null)throw new End("VOD category list unsupported");
+                            ArrayList<JSONObject> categories=new ArrayList<>();
+                            for(int i=0;i<ca.length();i++){JSONObject c=ca.optJSONObject(i);if(c!=null){line(obj("kind","vod_category","row",safe(c,0)));categories.add(c);}}
+                            categories.sort((a,b)->Boolean.compare(tamil(b),tamil(a)));
+                            if(mode==0)categories.sort((a,b)->Integer.compare(rank(a),rank(b)));
+                            for(JSONObject c:categories){if((mode==0||mode==1)&&!tamil(c))continue;String cid=id(c,"id");if(!cid.isEmpty()&&!cid.equals("0"))enqueue(new Node(cid,"0","0","0"));}
+                        }
+                        if(withEpg&&ch!=null)for(int i=0;i<Math.min(ch.length(),50);i++){JSONObject c=ch.optJSONObject(i);if(c==null)continue;String cid=id(c,"id");if(cid.isEmpty())continue;
+                            try{Object guide=request("itv","get_short_epg","&ch_id="+enc(cid)+"&size=5",true);line(obj("kind","epg","channel",cid,"payload",safe(guide,0)));}
+                            catch(End e){throw e;}catch(Exception e){incomplete=true;line(obj("kind","epg_unavailable","channel",cid,"error",e.getClass().getSimpleName()));}}
+                        initialized=true;checkpoint();
+                    }
+                    // Depth-first priority ensures episodes are visited before the next top-level catalog.
+                    while(true){
+                        Node next=null;
+                        for(Node candidate:queue){if(completed.contains(key(candidate)))continue;if(next==null||(mode==0&&depth(candidate)>depth(next)))next=candidate;}
+                        if(next==null)break;
+                        try{catalog(next,descend&&mode!=1,detail);}
+                        catch(End e){throw e;}
+                        catch(Exception e){incomplete=true;line(obj("kind","list_error","category",next.cat,"movie",next.movie,"season",next.season,"episode",next.episode,"error",e.getClass().getSimpleName()));}
+                        completed.add(key(next));checkpoint();
+                    }
                     finished=!incomplete;
-                }catch(End e){reason=e.getMessage();}catch(Exception e){reason="Request or response failed; partial report";}
-                finally{token=null;}
-                z.closeEntry();z.putNextEntry(new ZipEntry("summary.json"));
-                z.write(obj("format_version",1,"requests",calls,"http_errors",errors,"records",records,"scheduled_lists",queue.size(),"finished_selected_scope",finished,"status",reason,"show_hierarchy",descend,"exact_episode_details",detail,"epg_sample",withEpg,"note","Subscriber API only; no admin or database access. Numeric IDs only for traversal; unsupported or missing data is not proof of absence. No raw commands, account profile, passwords, MAC, tokens or media URLs.").toString(2).getBytes(StandardCharsets.UTF_8));
-                z.closeEntry();
+                }catch(End e){reason=e.getMessage();}catch(Exception e){reason="Request or response failed ("+e.getClass().getSimpleName()+")";}
+                finally{token=null;journal.flush();f.getFD().sync();}
             }
-            return (finished?"Selected audit complete. ":"Partial audit saved. ")+reason+" — "+calls+" requests, "+records+" records. Attach the ZIP in ChatGPT after review.";
+            JSONObject report=obj("format_version",2,"requests_this_session",calls,"http_errors",errors,"records",records,"committed_bytes",committedBytes,"scheduled_lists",queue.size(),"completed_list_attempts",completed.size(),"finished_selected_scope",finished,"status",reason,"mode",mode,"show_hierarchy",descend,"exact_episode_details",detail,"epg_sample",withEpg,"note","Resume is at completed-list boundaries; partial last list may be scanned again. No admin access, stream URLs or playback testing. Numeric IDs only. Failed list attempts are reported, not retried automatically.");
+            try(FileOutputStream s=new FileOutputStream(summary)){s.write(report.toString(2).getBytes(StandardCharsets.UTF_8));}
+            return (finished?"Selected audit complete. ":"Partial audit saved. ")+reason+" — "+calls+" requests, "+records+" records.";
         }
+        static int rank(JSONObject c){String s=c.optString("title",c.optString("name","")).toLowerCase(Locale.ROOT);return (s.contains("series")||s.contains("show")||s.contains("serial"))?0:1;}
     }
 }
