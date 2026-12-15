@@ -108,7 +108,7 @@ public class MainActivity extends Activity {
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){} public void onTextChanged(CharSequence s,int a,int b,int c){filter();} public void afterTextChanged(Editable e){}});
         // Persistent portal form is reattached to the Portals page when opened.
         settings=column();settings.setPadding(dp(4),dp(4),dp(4),dp(4));
-        portal=input("Provider portal URL");portal.setInputType(17);portal.setText(getPreferences(MODE_PRIVATE).getString("portal_url","http://new.gprod.co/"));add(settings,portal);
+        portal=input("Provider portal URL");portal.setInputType(17);String storedPortal=getPreferences(MODE_PRIVATE).getString("portal_url","http://new.gprod.co/stalker_portal/server/load.php");if("http://new.gprod.co/".equals(storedPortal)||"http://new.gprod.co".equals(storedPortal))storedPortal="http://new.gprod.co/stalker_portal/server/load.php";portal.setText(storedPortal);add(settings,portal);
         endpointButton=button("Choose provider-approved API path");add(settings,endpointButton);endpointButton.setOnClickListener(v->chooseEndpoint());
         mac=input("Provider-assigned MAC address");mac.setInputType(129);mac.setSaveEnabled(false);add(settings,mac);
         String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty())mac.setText(saved);
@@ -152,7 +152,7 @@ public class MainActivity extends Activity {
             LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal / M3U / Xtream",()->showPage("Portals"));action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.2.1",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.2.2",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
