@@ -219,7 +219,7 @@ final class PortalClient {
             episodeId=Movie.field(o,"episode_id");
             number=Movie.field(o,"episode_number","season_number","number");
             String title=Movie.field(o,"name","title");name=title.isEmpty()?(number.isEmpty()?"Untitled":number):title;
-            command=Movie.field(o,"cmd","command");added=Movie.addedTime(o);
+            command=validEpisodeCommand(Movie.field(o,"cmd","command"));added=Movie.addedTime(o);
             series=o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series",""));
             episodeNumbers=new ArrayList<>();JSONArray a=o.optJSONArray("series");
             if(a!=null)for(int i=0;i<a.length();i++){String n=a.optString(i,"");if(n.matches("[0-9]{1,8}"))episodeNumbers.add(n);}
@@ -251,17 +251,25 @@ final class PortalClient {
         if(id.isEmpty()||"0".equals(id))throw new IOException("Episode has no provider ID or playback command.");
         String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id="+enc(id)+"&fav=0&hd=0&not_ended=0&p=1&category="+enc(category);
         Object obj=call("vod","get_ordered_list",extra);
-        JSONObject env=obj instanceof JSONObject?(JSONObject)obj:null;
-        JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:env==null?null:env.optJSONArray("data");
-        List<ShowItem> candidates=new ArrayList<>();
-        if(rows!=null){for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o!=null)candidates.add(new ShowItem(o));}}
-        else if(env!=null&&env.has("data")&&env.optJSONObject("data")!=null)candidates.add(new ShowItem(env.optJSONObject("data")));
-        else if(env!=null)candidates.add(new ShowItem(env));
+        List<ShowItem> candidates=new ArrayList<>();collectEpisodeCandidates(obj,candidates,0);
+        int matches=0;
         for(ShowItem candidate:candidates){
-            boolean same=id.equals(candidate.id)||id.equals(candidate.episodeId)||(!item.name.equals("Untitled")&&item.name.equals(candidate.name));
-            if(same&&!candidate.command.isEmpty())return resolveLink("vod",candidate.command,episodeNumber);
+            boolean same=id.equals(candidate.id)||id.equals(candidate.episodeId);
+            if(!same)continue;matches++;
+            if(!candidate.command.isEmpty())return resolveLink("vod",candidate.command,episodeNumber);
         }
-        throw new IOException("Episode "+id+": provider returned no matching playback command. Ask provider to confirm episode playback support.");
+        throw new IOException("Episode "+id+": "+matches+" matching records, no playable command. Provider must supply episode playback details.");
+    }
+    private static String validEpisodeCommand(String value){
+        if(value==null)return "";String v=value.trim();return v.isEmpty()||"false".equalsIgnoreCase(v)||"null".equalsIgnoreCase(v)||"0".equals(v)?"":v;
+    }
+    private static void collectEpisodeCandidates(Object obj,List<ShowItem> out,int depth){
+        if(depth>5||out.size()>=500)return;
+        if(obj instanceof JSONArray){JSONArray arr=(JSONArray)obj;for(int i=0;i<arr.length()&&out.size()<500;i++)collectEpisodeCandidates(arr.opt(i),out,depth+1);}
+        else if(obj instanceof JSONObject){JSONObject o=(JSONObject)obj;
+            if(o.has("id")||o.has("episode_id"))out.add(new ShowItem(o));
+            for(String key:new String[]{"data","items","episodes","episode","result"}){Object nested=o.opt(key);if(nested instanceof JSONObject||nested instanceof JSONArray)collectEpisodeCandidates(nested,out,depth+1);}
+        }
     }
     String resolveMovie(Movie movie) throws Exception {
         requireSession();
