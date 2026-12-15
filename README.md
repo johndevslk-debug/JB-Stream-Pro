@@ -99,3 +99,6 @@ Dashboard and Settings include Pull channels & movies. Uses the authorized conne
 
 ## 0.5.7 Tamil-only pull
 Export now writes jb_tamil_catalogue.csv. Live API returns accessible channels and filters locally using Tamil-labelled genres, title/script, language metadata and a small Tamil channel-name list. Movie requests are limited to Tamil-labelled provider categories, with item filtering in mixed-language categories. No fallback to all movies. Unlabelled Tamil movies may be missed; metadata is not independently verified. Existing full browsing stays available. Old all-content exports are not offered by Share last catalogue.
+
+## 0.5.8 Tamil-first TV dashboard
+Virtual network packages and thematic shortcuts are matched against the current authorized channel names, genres and available language metadata. Provider order is retained within priority groups. Counts recalculate after connection/filters. TV settings uses a gear only. Movie categories and pagination remain provider-driven, mobile UI retained. Device MAC is entered and saved locally; no personal MAC embedded in public source. Physical TV verification required.

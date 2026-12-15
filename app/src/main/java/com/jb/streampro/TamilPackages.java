@@ -1,0 +1,64 @@
+package com.jb.streampro;
+import java.util.Locale;
+
+/** Virtual packages derived from current provider metadata, never from fixed channel IDs. */
+final class TamilPackages {
+    private static String normalized(String value){return value==null?"":value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\\u0B80-\\u0BFF]+"," ").trim();}
+    private static boolean any(String value,String... terms){String n=" "+normalized(value)+" ";for(String t:terms)if(n.contains(" "+normalized(t)+" "))return true;return false;}
+    private static boolean sun(String n){return any(n,"sun tv","sun music","sun news","ktv","adithya","chutti tv");}
+    private static boolean vijay(String n){return any(n,"star vijay","vijay tv","vijay super","vijay music");}
+    private static boolean zee(String n){return any(n,"zee tam","zee tamil","zee thirai");}
+    private static boolean colors(String n){return any(n,"colors tam","colors tamil","colours tamil");}
+    private static boolean jaya(String n){return any(n,"jaya tv","jaya max","jaya plus","jaya movies");}
+    private static boolean raj(String n){return any(n,"raj tv","raj digital plus","raj music","raj news");}
+    private static boolean kalaignar(String n){return any(n,"kalaignar","sirippoli","isai aruvi","murasu","seithigal");}
+    private static boolean ibc(String n){return any(n,"ibc","ibc bakthi");}
+    private static boolean nonstop(String n,String category){return any(category,"24x7","24 7","24hrs","24 hours")||any(n,"cinemania","tamil actors","tamil cinema","tamil new release cinema","tamil now in cinema");}
+    private static boolean tamil(PortalClient.Channel c,String category){
+        String n=c.name;
+        if(any(c.language,"tamil","tam","ta","தமிழ்"))return true;
+        if(any(c.language,"english","hindi","telugu","malayalam","kannada","bengali","sinhala"))return false;
+        if(any(category,"tamil","tam","தமிழ்")||any(n,"tamil","tam","தமிழ்"))return true;
+        return sun(n)||vijay(n)||zee(n)||colors(n)||jaya(n)||raj(n)||kalaignar(n)||ibc(n)||any(n,"tamil one","tvi","tet","eet tv","tune 6","puthiya thalaimurai","thanthi tv","makkal tv","captain tv","captain news","aathi tv","polimer news");
+    }
+    static boolean matches(String id,PortalClient.Channel c,String category){
+        String n=c.name;if(!tamil(c,category))return false;
+        boolean continuous=nonstop(n,category);
+        switch(id){
+            case "sun":return !continuous&&sun(n);
+            case "vijay":return !continuous&&vijay(n);
+            case "zee":return !continuous&&zee(n);
+            case "colors":return !continuous&&colors(n);
+            case "jaya":return !continuous&&jaya(n);
+            case "raj":return !continuous&&raj(n);
+            case "kalaignar":return !continuous&&kalaignar(n);
+            case "ibc":return !continuous&&ibc(n);
+            case "music":return any(n,"music","isai aruvi","jaya max","murasu","tune 6");
+            case "news":return any(n,"news","news7","seithigal","thanthi tv","puthiya thalaimurai","polimer news");
+            case "cinema":return continuous||any(n,"ktv","zee thirai","vijay super","jaya movies","raj digital plus","sony pix","star movies");
+            case "comedy":return any(n,"adithya","sirippoli","comedy");
+            case "canada":return any(n,"ca","canada","canadian","tamil one","tvi","tet","eet tv");
+            case "devotional":return any(n,"bakthi","bhakti","devotional","sri sankara","spiritual");
+            case "sports":return any(n,"sports","sport","cricket");
+            case "tamil":return true;
+            default:return false;
+        }
+    }
+    static int priority(String id,String n){
+        if("sun".equals(id)){if(any(n,"sun tv"))return 0;if(any(n,"ktv"))return 1;if(any(n,"sun music"))return 2;if(any(n,"sun news"))return 3;}
+        if("vijay".equals(id)&&any(n,"star vijay")&&!any(n,"super","music"))return 0;
+        if("zee".equals(id)&&any(n,"zee tamil","zee tam"))return 0;
+        if("music".equals(id)){if(any(n,"sun music"))return 0;if(any(n,"isai aruvi"))return 1;if(any(n,"jaya max"))return 2;if(any(n,"raj music"))return 3;if(any(n,"murasu"))return 4;}
+        if("cinema".equals(id)&&any(n,"new release","now in cinema"))return 0;
+        if("tamil".equals(id)){if(any(n,"sun tv"))return 0;if(any(n,"star vijay")&&!any(n,"super"))return 1;if(any(n,"zee tamil","zee tam"))return 2;}
+        return 10;
+    }
+    static String title(String id){switch(id){
+        case "sun":return "SUN NETWORK";case "vijay":return "VIJAY PACKAGE";case "zee":return "ZEE PACKAGE";case "colors":return "COLORS TAMIL";case "jaya":return "JAYA PACKAGE";case "raj":return "RAJ PACKAGE";case "kalaignar":return "KALAIGNAR";case "ibc":return "IBC PACKAGE";
+        case "music":return "தமிழ் இசை";case "news":return "செய்திகள்";case "cinema":return "24/7 சினிமா";case "comedy":return "நகைச்சுவை";case "canada":return "கனடிய தமிழ்";case "devotional":return "ஆன்மீகம்";case "sports":return "விளையாட்டு";default:return "அனைத்து தமிழ்";
+    }}
+    static String subtitle(String id){switch(id){
+        case "sun":return "Sun TV · KTV";case "vijay":return "Star Vijay · Super";case "zee":return "Zee Tamil · Thirai";case "colors":return "Entertainment";case "jaya":return "Jaya TV · Max";case "raj":return "Raj TV · Music";case "kalaignar":return "Kalaignar network";case "ibc":return "IBC · Bakthi";
+        case "music":return "Tamil Music";case "news":return "Tamil News";case "cinema":return "Live movie channels";case "comedy":return "Tamil Comedy";case "canada":return "Canadian Tamil";case "devotional":return "Devotional";case "sports":return "Tamil Sports";default:return "All Tamil TV";
+    }}
+}
