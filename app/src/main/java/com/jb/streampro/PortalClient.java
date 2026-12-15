@@ -352,7 +352,7 @@ final class PortalClient {
     }
     String resolve(Channel channel) throws Exception {
         requireSession();Channel playable=channel;
-        if(channel.command.isEmpty()){String key=channel.id.isEmpty()?"name:"+channel.name:"id:"+channel.id;playable=playbackChannels.get(key);if(playable==null){for(Channel item:catalogueChannels())playbackChannels.put(item.id.isEmpty()?"name:"+item.name:"id:"+item.id,item);playable=playbackChannels.get(key);}if(playable==null||playable.command.isEmpty())throw new IOException("Channel is no longer available. Refresh your catalogue.");}
+        if(channel.command.isEmpty()){String key=channel.id.isEmpty()?"name:"+channel.name:"id:"+channel.id;playable=playbackChannels.get(key);if(playable==null){List<Channel> fresh=catalogueChannels();Map<Channel,Integer> index=new IdentityHashMap<>();for(Channel item:fresh){playbackChannels.put(item.id.isEmpty()?"name:"+item.name:"id:"+item.id,item);int mask=TamilPackages.mask(item,genres.getOrDefault(item.genre,""));if(mask!=0)index.put(item,mask);}saveChannelReferences(fresh,index);playable=playbackChannels.get(key);}if(playable==null||playable.command.isEmpty())throw new IOException("Channel is no longer available. Refresh your catalogue.");}
         return resolveLink("itv",playable.command);
     }
     private String resolveLink(String type,String command) throws Exception {return resolveLink(type,command,"");}
