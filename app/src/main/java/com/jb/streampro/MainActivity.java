@@ -375,7 +375,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.3.9",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.4.0",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -414,29 +414,16 @@ public class MainActivity extends Activity {
     private Button movieTile(String label,String subtitle){
         Button tile=button(label+"\n"+subtitle);tile.setTextSize(television?18:16);tile.setAllCaps(false);tile.setMaxLines(4);tile.setPadding(dp(12),dp(12),dp(12),dp(12));tile.setMinHeight(dp(90));if(television){tile.setBackground(cinematicShape(0xff263d58,0xff142133,ACCENT));tvFocus(tile);}else tile.setBackground(focusShape(0xff202e40,16));return tile;
     }
-    private boolean recentCategory(String label){
-        String s=label.toLowerCase(Locale.ROOT);
-        return s.contains("recently added")||s.contains("newly added")||s.contains("latest added")||s.contains("new additions")||s.contains("recent additions")||s.contains("புதிதாக சேர்க்கப்பட்ட");
-    }
-    private List<Map.Entry<String,String>> orderedMovieCategories(Map<String,String> cats){
-        List<Map.Entry<String,String>> entries=new ArrayList<>(cats.entrySet());
-        entries.sort((a,b)->Boolean.compare(recentCategory(b.getValue()),recentCategory(a.getValue())));
-        return entries;
-    }
     private void renderMovieGroups(LinearLayout body,PortalClient active,Map<String,String> cats){
         if(client!=active||!"Movies".equals(screen))return;
         movieBrowse=null;movieRequest++;movieBack=null;body.removeAllViews();pageTitle.setText("Movies");
-        Button recent=movieTile("Recently Added Movies","Latest additions from your provider");
-        if(television)recent.setBackground(cinematicShape(0xff44304a,0xff202033,0xffffc784));
-        add(body,recent);recent.setOnClickListener(v->renderMovieCatalogue(body,active,cats,"recent","*","Recently Added Movies"));
         TextView h=heading("Browse by language",21);add(body,h);
-        if(television)recent.post(()->{if(recent.isShown())recent.requestFocus();});
         String[] groups={"tamil","english","all"};
         LinearLayout movieRow=null;if(television){movieRow=new LinearLayout(this);movieRow.setClipChildren(false);body.addView(movieRow);}
         for(String group:groups){
             int count=0;for(Map.Entry<String,String> entry:cats.entrySet())if(!"*".equals(entry.getKey())&&movieGroupMatches(entry.getValue(),group))count++;
             Button tile=movieTile(movieGroupTitle(group),count+" provider categories");
-            if(television){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(136),1);lp.setMargins(dp(7),dp(6),dp(7),dp(6));movieRow.addView(tile,lp);}else add(body,tile);tile.setOnClickListener(v->renderMovieCategories(body,active,cats,group));
+            if(television){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(136),1);lp.setMargins(dp(7),dp(6),dp(7),dp(6));movieRow.addView(tile,lp);}else add(body,tile);tile.setOnClickListener(v->renderMovieCategories(body,active,cats,group));if(television&&"tamil".equals(group))tile.post(()->{if(tile.isShown())tile.requestFocus();});
         }
     }
     private void renderMovieCategories(LinearLayout body,PortalClient active,Map<String,String> cats,String group){
@@ -450,7 +437,7 @@ public class MainActivity extends Activity {
         Runnable populate=()->{
             grid.removeAllViews();String q=categorySearch.getText().toString().trim().toLowerCase(Locale.ROOT);
             LinearLayout row=null;int n=0;int columns=television?3:2;
-            for(Map.Entry<String,String> entry:orderedMovieCategories(cats)){
+            for(Map.Entry<String,String> entry:cats.entrySet()){
                 final String id=entry.getKey(),label=entry.getValue();
                 if("*".equals(id)&&!"all".equals(group))continue;
                 if(!movieGroupMatches(label,group)||!label.toLowerCase(Locale.ROOT).contains(q))continue;
@@ -468,8 +455,8 @@ public class MainActivity extends Activity {
     }
     private void renderMovieCatalogue(LinearLayout body,PortalClient active,Map<String,String> cats,String group,String category,String label){
         if(client!=active||!"Movies".equals(screen))return;
-        movieBrowse=null;movieRequest++;boolean recent="recent".equals(group);movieBack=recent?()->renderMovieGroups(body,active,cats):()->renderMovieCategories(body,active,cats,group);body.removeAllViews();pageTitle.setText(recent?"Recently Added Movies":movieGroupTitle(group));
-        action(body,recent?"‹ All movie sections":"‹ Back to categories",movieBack);
+        movieBrowse=null;movieRequest++;movieBack=()->renderMovieCategories(body,active,cats,group);body.removeAllViews();pageTitle.setText(movieGroupTitle(group));
+        action(body,"‹ Back to categories",movieBack);
         LinearLayout controls=card(body);add(controls,heading(label,20));
         TextView sortHint=text("Newest additions requested • scroll to load more",12);sortHint.setTextColor(MUTED);add(controls,sortHint);
         EditText query=input("Search movies in this category");add(controls,query);
@@ -494,6 +481,8 @@ public class MainActivity extends Activity {
     private final class MovieBrowse{
         final PortalClient active;final String category,query;final LinearLayout results;final TextView message;final Button more;
         final Set<String> seen=new HashSet<>(),pages=new HashSet<>();
+        final List<PortalClient.Movie> shown=new ArrayList<>();
+        boolean allDates=true;
         int next=1,loaded=0,total=-1,raw=0;boolean loading=false,ended=false,failed=false;
         MovieBrowse(PortalClient active,String category,String query,LinearLayout results,TextView message,Button more){
             this.active=active;this.category=category;this.query=query;this.results=results;this.message=message;this.more=more;
@@ -517,11 +506,15 @@ public class MainActivity extends Activity {
                 if(b.loaded==0)add(b.results,text("No movies returned.",14));return;
             }
             b.raw+=data.rawCount;b.next=page+1;
+            for(PortalClient.Movie m:data.rows)if(m.added<=0)b.allDates=false;
             for(PortalClient.Movie m:data.rows){
                 String key=m.id.isEmpty()?m.name+"|"+m.command:m.id;
                 if(!b.seen.add(key))continue;
                 LinearLayout tile=card(b.results);tile.addView(heading(m.name,17));if(!m.year.isEmpty())tile.addView(text(m.year,12));
-                action(tile,"Details / Play",()->movieDetails(b.active,m));b.loaded++;
+                action(tile,"Details / Play",()->movieDetails(b.active,m));
+                int index=b.shown.size();if(b.allDates){while(index>0&&b.shown.get(index-1).added<m.added)index--;}
+                if(index<b.shown.size()){b.results.removeView(tile);b.results.addView(tile,index);}
+                b.shown.add(index,m);b.loaded++;
             }
             b.message.setText(movieCount(b));b.more.setText("Load more movies");b.more.setEnabled(true);
             // Preload the first three pages; subsequent requests follow scrolling or the button.
