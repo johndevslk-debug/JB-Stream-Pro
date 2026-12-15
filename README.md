@@ -111,3 +111,6 @@ Precompute package membership once on the connection worker, avoid repetitive re
 
 ## 0.6.1 Google TV focus
 Explicit focus targets on page/category transitions; first content tile, channel list, movie grid and episode list. Keep focus on the selected navigation tab while loading and move into content when available. Settings remains manually reachable by D-pad. Phone behavior unchanged. Physical remote verification pending.
+
+## 0.6.2 Episode playback compatibility
+Treat rows at episode depth as playable even if provider marks is_series. If command missing, request details using the selected provider episode ID within the authorized session and accept only matching provider-returned commands. No guessed stream URLs. More specific missing-command errors; physical portal playback remains to be tested.

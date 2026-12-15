@@ -199,17 +199,18 @@ final class PortalClient {
         return new MoviePage(result,more,dates,total,rows.length(),pageSize,lastPage,pageKey);
     }
     static final class ShowItem {
-        final String id,name,command,number;final long added;final boolean series;final List<String> episodeNumbers;
+        final String id,name,command,number,episodeId;final long added;final boolean series;final List<String> episodeNumbers;
         ShowItem(JSONObject o){
             id=Movie.field(o,"id","movie_id","season_id","episode_id");
+            episodeId=Movie.field(o,"episode_id");
             number=Movie.field(o,"episode_number","season_number","number");
             String title=Movie.field(o,"name","title");name=title.isEmpty()?(number.isEmpty()?"Untitled":number):title;
-            command=Movie.field(o,"cmd");added=Movie.addedTime(o);
+            command=Movie.field(o,"cmd","command");added=Movie.addedTime(o);
             series=o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series",""));
             episodeNumbers=new ArrayList<>();JSONArray a=o.optJSONArray("series");
             if(a!=null)for(int i=0;i<a.length();i++){String n=a.optString(i,"");if(n.matches("[0-9]{1,8}"))episodeNumbers.add(n);}
         }
-        ShowItem(ShowItem season,String n){id=season.id;name="Episode "+n;command=season.command;number=n;added=0;series=false;episodeNumbers=Collections.emptyList();}
+        ShowItem(ShowItem season,String n){id=season.id;episodeId="";name="Episode "+n;command=season.command;number=n;added=0;series=false;episodeNumbers=Collections.emptyList();}
     }
     static final class ShowPage {
         final List<ShowItem> rows;final int total,rawCount,lastPage;final String key;
@@ -227,10 +228,26 @@ final class PortalClient {
         Collections.sort(keys);
         return new ShowPage(items,env==null?-1:env.optInt("total_items",-1),rows.length(),positiveMetadata(env,"last_page","max_page"),keys.toString());
     }
-    String resolveShow(ShowItem item,String episodeNumber)throws Exception{
-        requireSession();if(item.command.isEmpty())throw new IOException("Provider did not supply a playable episode.");
+    String resolveShow(String category,String movieId,String seasonId,ShowItem item,String episodeNumber,boolean leaf)throws Exception{
+        requireSession();
         if(!episodeNumber.isEmpty()&&!episodeNumber.matches("[0-9]{1,8}"))throw new IOException("Unsupported episode number.");
-        return resolveLink("vod",item.command,episodeNumber);
+        if(!item.command.isEmpty())return resolveLink("vod",item.command,episodeNumber);
+        if(!leaf)throw new IOException("Provider did not supply a playable episode.");
+        String id=!item.episodeId.isEmpty()&&!"0".equals(item.episodeId)?item.episodeId:item.id;
+        if(id.isEmpty()||"0".equals(id))throw new IOException("Episode has no provider ID or playback command.");
+        String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id="+enc(id)+"&fav=0&hd=0&not_ended=0&p=1&category="+enc(category);
+        Object obj=call("vod","get_ordered_list",extra);
+        JSONObject env=obj instanceof JSONObject?(JSONObject)obj:null;
+        JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:env==null?null:env.optJSONArray("data");
+        List<ShowItem> candidates=new ArrayList<>();
+        if(rows!=null){for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o!=null)candidates.add(new ShowItem(o));}}
+        else if(env!=null&&env.has("data")&&env.optJSONObject("data")!=null)candidates.add(new ShowItem(env.optJSONObject("data")));
+        else if(env!=null)candidates.add(new ShowItem(env));
+        for(ShowItem candidate:candidates){
+            boolean same=id.equals(candidate.id)||id.equals(candidate.episodeId)||(!item.name.equals("Untitled")&&item.name.equals(candidate.name));
+            if(same&&!candidate.command.isEmpty())return resolveLink("vod",candidate.command,episodeNumber);
+        }
+        throw new IOException("Episode "+id+": provider returned no matching playback command. Ask provider to confirm episode playback support.");
     }
     String resolveMovie(Movie movie) throws Exception {
         requireSession();

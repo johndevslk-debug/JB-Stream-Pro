@@ -481,7 +481,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.6.1",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.6.2",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -641,22 +641,24 @@ public class MainActivity extends Activity {
         more.setOnClickListener(v->load.run());load.run();
     }
     private void selectShow(LinearLayout body,PortalClient active,Map<String,String> cats,String category,String movieId,String seasonId,PortalClient.ShowItem item,Runnable back,int depth){
+        // A provider may label even individual episode rows as is_series=1.
+        if(depth>=2){playShow(active,category,movieId,seasonId,item,"",true);return;}
         if(!item.episodeNumbers.isEmpty()&&!item.command.isEmpty()){
             parkMenuFocus();showRequest++;showBack=back;body.removeAllViews();action(body,"‹ Back",back);add(body,heading(item.name,20));
             List<String> numbers=new ArrayList<>(item.episodeNumbers);numbers.sort((a,b)->Integer.compare(Integer.parseInt(b),Integer.parseInt(a)));
-            for(String n:numbers){PortalClient.ShowItem episode=new PortalClient.ShowItem(item,n);action(body,episode.name,()->playShow(active,category,depth==0?item.id:movieId,item.id,episode,n));}if(body.getChildCount()>2)focusContent(body.getChildAt(2));else focusFirstContent(body);return;
+            for(String n:numbers){PortalClient.ShowItem episode=new PortalClient.ShowItem(item,n);action(body,episode.name,()->playShow(active,category,depth==0?item.id:movieId,item.id,episode,n,true));}if(body.getChildCount()>2)focusContent(body.getChildAt(2));else focusFirstContent(body);return;
         }
         if(depth<2&&(item.series||item.command.isEmpty()||depth==1)&&!item.id.isEmpty()&&!item.id.equals("0")){
             showList(body,active,cats,category,depth==0?item.id:movieId,depth==0?"0":item.id,"",item.name,back,depth+1);return;
         }
-        if(!item.command.isEmpty()&&!item.series){playShow(active,category,movieId,seasonId,item,"");return;}
+        if(!item.command.isEmpty()&&!item.series){playShow(active,category,movieId,seasonId,item,"",false);return;}
         status.setText("Provider did not return playable episode details.");
     }
-    private void playShow(PortalClient active,String category,String movieId,String seasonId,PortalClient.ShowItem item,String number){
+    private void playShow(PortalClient active,String category,String movieId,String seasonId,PortalClient.ShowItem item,String number,boolean leaf){
         if(client!=active||!"Shows".equals(screen)||requestBusy)return;
         final int request=showRequest;busy(true);status.setText("Opening episode…");
         final String resume="show_progress_"+favouriteScope+"_"+category+"_"+movieId+"_"+seasonId+"_"+item.id+"_"+number+"_"+item.name.hashCode();
-        worker.execute(()->{try{String url=active.resolveShow(item,number);runOnUiThread(()->{
+        worker.execute(()->{try{String url=active.resolveShow(category,movieId,seasonId,item,number,leaf);runOnUiThread(()->{
             if(isDestroyed())return;busy(false);if(!activeShow(active,request)||!foreground)return;
             playStream(url,item.name);if(player!=null){showResumeKey=resume;long position=getPreferences(MODE_PRIVATE).getLong(resume,0);if(position>0)player.seekTo(position);openMoviePlayer(item.name);}
         });}catch(Exception e){runOnUiThread(()->{if(!isDestroyed()){busy(false);if(activeShow(active,request))status.setText(movieError(e));}});}});
