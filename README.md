@@ -105,3 +105,6 @@ Virtual network packages and thematic shortcuts are matched against the current 
 
 ## 0.5.9 Tamil Shows
 Separate Shows tab and dashboard shortcut. Discovers current Tamil show/serial/series VOD categories; popular show buttons search current provider results and never assume availability. Adds paged show/season/episode navigation with provider-returned commands and episode numbers, plus local account-scoped episode resume on reopening. Date-added sorting within returned pages; provider sorting requested across pages. Legacy VOD hierarchy and episode playback require real provider testing, no alternate access or authentication bypass. Existing live packages and movie lists retained.
+
+## 0.6.0 TV startup stability
+Precompute package membership once on the connection worker, avoid repetitive regex and UI counts, report connection stages, guard dashboard setup and prevent resume reconnect loops. Lower-memory splash decode. Saved MAC is preserved across updates; no subscriber MAC in source. Root cause not verified without device logs.

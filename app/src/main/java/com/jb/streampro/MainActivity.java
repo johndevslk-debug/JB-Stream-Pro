@@ -262,6 +262,7 @@ public class MainActivity extends Activity {
         return states;
     }
     private final Map<String,TextView> packageCounts=new LinkedHashMap<>();
+    private Map<PortalClient.Channel,Integer> packageIndex=Collections.emptyMap();
     private void addPackageRow(LinearLayout parent,String[] ids,int[] colors){
         LinearLayout row=new LinearLayout(this);row.setClipChildren(false);row.setClipToPadding(false);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
         for(int i=0;i<ids.length;i++){
@@ -285,7 +286,7 @@ public class MainActivity extends Activity {
         }
     }
     private boolean packageMatch(PortalClient.Channel c,String id){
-        return TamilPackages.matches(id,c,client==null?"":client.genres.getOrDefault(c.genre,""));
+        return TamilPackages.has(packageIndex.getOrDefault(c,0),id);
     }
     private void refreshPackageCounts(){
         if(!television||packageCounts.isEmpty())return;
@@ -455,7 +456,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.5.9",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.6.0",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -907,7 +908,7 @@ public class MainActivity extends Activity {
         Button close=button("Back to Movies");add(layout,close);PlayerView full=new PlayerView(this);layout.addView(full,new LinearLayout.LayoutParams(-1,0,1));video.setPlayer(null);full.setPlayer(player);
         d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{saveShowProgress();movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Playback closed.");if(movieBrowse!=null&&movieBrowse.grid!=null&&!movieBrowse.failed)loadMoreMovies(movieBrowse);});d.show();
     }
-    private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("TV");}).show();}
+    private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("TV");}).show();}
     @Override public void onBackPressed(){if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage("TV");return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Shows".equals(screen)&&showBack!=null){showBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"TV".equals(screen)){showPage("TV");}else super.onBackPressed();}
     private void generateVirtualMac(){String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty()){mac.setText(saved);status.setText("Existing virtual MAC restored. Ask your provider to register it.");return;}
         new android.app.AlertDialog.Builder(this).setTitle("Create virtual MAC?").setMessage("This creates a new local identifier for provider registration. It cannot activate a subscription by itself. Your current entry will be replaced.").setNegativeButton("Cancel",null).setPositiveButton("Generate",(dialog,which)->{byte[] bytes=new byte[5];new java.security.SecureRandom().nextBytes(bytes);StringBuilder id=new StringBuilder("02");for(byte b:bytes)id.append(String.format(Locale.ROOT,":%02X",b&255));String value=id.toString();getPreferences(MODE_PRIVATE).edit().putString("generated_virtual_mac",value).apply();mac.setText(value);status.setText("Virtual MAC created. Copy it and ask your provider to authorize it.");}).show();}
@@ -930,9 +931,9 @@ public class MainActivity extends Activity {
         rebuildingCategories=true;categoryIds.clear();
         ArrayList<String> labels=new ArrayList<>();categoryIds.add("");labels.add("All channels");categoryIds.add("@fav");labels.add("★ Favourites");
         if(client!=null){for(Map.Entry<String,String> entry:client.genres.entrySet()){if(hiddenGenres.contains(entry.getKey()))continue;categoryIds.add(entry.getKey());labels.add(entry.getValue());}
-            for(PortalClient.Channel c:channels)if(!c.genre.isEmpty()&&!hiddenGenres.contains(c.genre)&&!categoryIds.contains(c.genre)){categoryIds.add(c.genre);labels.add("Category "+c.genre);}}
+            Set<String> known=new HashSet<>(categoryIds);for(PortalClient.Channel c:channels)if(!c.genre.isEmpty()&&!hiddenGenres.contains(c.genre)&&known.add(c.genre)){categoryIds.add(c.genre);labels.add("Category "+c.genre);}}
         ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);categories.setAdapter(a);categories.setSelection(0);rebuildingCategories=false;
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);categories.setAdapter(a);categories.setSelection(0);rebuildingCategories=false;refreshPackageCounts();
     }
     private static boolean isTamil(String value){String s=value.toLowerCase(Locale.ROOT);return s.contains("tamil")||s.contains("தமிழ்");}
     private boolean matchesSearch(PortalClient.Channel c,String q){String name=c.name.toLowerCase(Locale.ROOT),genre=client==null?"":client.genres.getOrDefault(c.genre,"").toLowerCase(Locale.ROOT);return name.contains(q)||genre.contains(q)||((q.equals("tamil")||q.equals("தமிழ்"))&&(isTamil(name)||isTamil(genre)));}
@@ -941,7 +942,7 @@ public class MainActivity extends Activity {
         for(PortalClient.Channel c:channels)if(!hiddenGenres.contains(c.genre)&&(!favouritesOnly||favourites.contains(key(c)))&&(!tvGroup.startsWith("@pkg:")||packageMatch(c,tvGroup.substring(5)))&&matchesSearch(c,q)&&
             (category.isEmpty()||("@fav".equals(category)?favourites.contains(key(c)):category.equals(c.genre))))filtered.add(c);
         if(tvGroup.startsWith("@pkg:"))filtered.sort((a,b)->Integer.compare(TamilPackages.priority(tvGroup.substring(5),a.name),TamilPackages.priority(tvGroup.substring(5),b.name)));
-        adapter.notifyDataSetChanged();channelCount.setText(filtered.size()+" channels");refreshPackageCounts();updateBulkButton();
+        adapter.notifyDataSetChanged();channelCount.setText(filtered.size()+" channels");updateBulkButton();
     }
     private void updateBulkButton(){
         int count=0;Set<String> pending=new HashSet<>();for(PortalClient.Channel c:filtered)if(!favourites.contains(key(c)))pending.add(key(c));count=pending.size();
@@ -990,7 +991,7 @@ public class MainActivity extends Activity {
             boolean saved=getPreferences(MODE_PRIVATE).edit().putString("portal_url",url).putString(SAVED_MAC,m).commit();
             if(!saved){status.setText("Could not save portal configuration. Please try again.");return;}
             if(player!=null)player.stop();
-            client=null;selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";
+            client=null;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";
             rebuildCategories();filter();busy(false);refreshHome();
             if(connectAfter)connectPortal(url,m);else status.setText("Portal configuration saved.");
         });
@@ -1003,12 +1004,12 @@ public class MainActivity extends Activity {
         final String savedUrl=url,savedMac=m;
         acceptNetworkNotice(()->{portal.setText(savedUrl);mac.setText(savedMac);connectPortal(savedUrl,savedMac);});
     }
-    private void connectPortal(String url,String m){if(player!=null)player.stop();busy(true);status.setText("Connecting to authorized portal…");client=null;selected=null;guideButton.setEnabled(false);channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();
-        worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m);List<PortalClient.Channel> result=candidate.connect();String scope=scope(url,candidate.mac);runOnUiThread(()->{if(isDestroyed())return;client=candidate;channels.addAll(result);
+    private void connectPortal(String url,String m){if(player!=null)player.stop();busy(true);status.setText("Connecting to authorized portal…");client=null;packageIndex=Collections.emptyMap();selected=null;guideButton.setEnabled(false);channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();
+        worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m);List<PortalClient.Channel> result=candidate.connect(stage->runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText(stage);}));String scope=scope(url,candidate.mac);runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText("Organizing channel packages…");});Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();if(television)for(PortalClient.Channel item:result){if(Thread.currentThread().isInterrupted())return;int mask=TamilPackages.mask(item,candidate.genres.getOrDefault(item.genre,""));if(mask!=0)index.put(item,mask);}runOnUiThread(()->{if(isDestroyed())return;try{client=candidate;packageIndex=index;channels.addAll(result);
             favouriteScope=scope;favourites.addAll(getPreferences(MODE_PRIVATE).getStringSet(scope,Collections.emptySet()));
             getPreferences(MODE_PRIVATE).edit().putString("portal_url",url).apply();rebuildCategories();filter();
             boolean auto=startupPending&&foreground&&("TV".equals(screen)||"Activation".equals(screen))&&!tvBrowsing;startupPending=false;
-            status.setText("");busy(false);if(auto){if(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false)){requestedMovieGroup="tamil";showPage("Movies");}else{if("Activation".equals(screen))showPage("TV");autoStartTamil();}}else if("TV".equals(screen)&&tvBrowsing){filter();}else if("Movies".equals(screen)){showPage("Movies");}else if("Shows".equals(screen)){showPage("Shows");}else if("Favorite".equals(screen)){showPage("Favorite");}else showPage("TV");});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;startupPending=false;busy(false);if(television&&("TV".equals(screen)||"Activation".equals(screen))){showPage("Activation");}fail(e);});}});
+            status.setText("");busy(false);if(auto){if(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false)){requestedMovieGroup="tamil";showPage("Movies");}else{if("Activation".equals(screen))showPage("TV");autoStartTamil();}}else if("TV".equals(screen)&&tvBrowsing){filter();}else if("Movies".equals(screen)){showPage("Movies");}else if("Shows".equals(screen)){showPage("Shows");}else if("Favorite".equals(screen)){showPage("Favorite");}else showPage("TV");}catch(RuntimeException e){android.util.Log.e("JBStreamPro","Connection UI error: "+e.getClass().getSimpleName());startupPending=false;busy(false);status.setText("Dashboard setup failed ("+e.getClass().getSimpleName()+"). Open Settings and reload the saved portal.");}});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;startupPending=false;busy(false);if(television&&("TV".equals(screen)||"Activation".equals(screen))){showPage("Activation");}fail(e);});}});
     }
     private void autoStartTamil(){
         PortalClient.Channel first=null,last=null;String remembered=getPreferences(MODE_PRIVATE).getString("last_tamil_"+favouriteScope,"");
@@ -1029,7 +1030,7 @@ public class MainActivity extends Activity {
         if(!foreground||introPending||welcomeIntro!=null||isFinishing()||isDestroyed())return;
         if(movieBrowse!=null&&!movieBrowse.failed)loadMoreMovies(movieBrowse);
         if(client==null&&!requestBusy&&httpPlaybackAccepted&&getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&
-           (television?(!tvLaunchAttempted||"Activation".equals(screen)||"TV".equals(screen)):!phoneLaunchAttempted)){
+           (television?!tvLaunchAttempted:!phoneLaunchAttempted)){
             if(television)tvLaunchAttempted=true;else phoneLaunchAttempted=true;
             startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);reloadSavedPortal();
         }

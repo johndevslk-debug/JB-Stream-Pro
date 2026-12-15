@@ -81,15 +81,18 @@ final class PortalClient {
         if(from.getScheme().equalsIgnoreCase(to.getScheme())) return effectivePort(from)==effectivePort(to);
         return "http".equalsIgnoreCase(from.getScheme())&&"https".equalsIgnoreCase(to.getScheme())&&effectivePort(from)==80&&effectivePort(to)==443;
     }
-    List<Channel> connect() throws Exception {
-        token=null;
+    interface ConnectProgress {void stage(String message);}
+    List<Channel> connect() throws Exception {return connect(message->{});}
+    List<Channel> connect(ConnectProgress progress) throws Exception {
+        progress.stage("Connecting: requesting session…");token=null;
         Object response=call("stb","handshake","&token=");
         if(!(response instanceof JSONObject)) throw new IOException("Unsupported handshake response.");
         token=((JSONObject)response).optString("token", "");
         if(token.isEmpty()) throw new IOException("No authorized session received.");
+        progress.stage("Connecting: checking provider profile…");
         Object profile=call("stb","get_profile", "");
         if(!(profile instanceof JSONObject)) throw new IOException("Provider profile not available.");
-        genres.clear();
+        progress.stage("Connecting: loading TV categories…");genres.clear();
         try {
             Object genrePayload=call("itv","get_genres","");
             JSONArray rows=genrePayload instanceof JSONArray?(JSONArray)genrePayload:
@@ -102,7 +105,7 @@ final class PortalClient {
         }catch(IOException e){
             if(e.getMessage()!=null&&e.getMessage().startsWith("Portal denied"))throw e;
         }catch(JSONException ignored){}
-        return catalogueChannels();
+        progress.stage("Connecting: downloading live channels…");return catalogueChannels();
     }
     List<Channel> catalogueChannels() throws Exception {
         requireSession();

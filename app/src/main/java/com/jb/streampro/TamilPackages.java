@@ -3,8 +3,9 @@ import java.util.Locale;
 
 /** Virtual packages derived from current provider metadata, never from fixed channel IDs. */
 final class TamilPackages {
-    private static String normalized(String value){return value==null?"":value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\\u0B80-\\u0BFF]+"," ").trim();}
-    private static boolean any(String value,String... terms){String n=" "+normalized(value)+" ";for(String t:terms)if(n.contains(" "+normalized(t)+" "))return true;return false;}
+    private static final java.util.regex.Pattern NORMALIZE=java.util.regex.Pattern.compile("[^a-z0-9\\u0B80-\\u0BFF]+");
+    private static String normalized(String value){return " "+(value==null?"":NORMALIZE.matcher(value.toLowerCase(Locale.ROOT)).replaceAll(" ").trim())+" ";}
+    private static boolean any(String n,String... terms){for(String t:terms)if(n.contains(" "+t+" "))return true;return false;}
     private static boolean sun(String n){return any(n,"sun tv","sun music","sun news","ktv","adithya","chutti tv");}
     private static boolean vijay(String n){return any(n,"star vijay","vijay tv","vijay super","vijay music");}
     private static boolean zee(String n){return any(n,"zee tam","zee tamil","zee thirai");}
@@ -14,16 +15,17 @@ final class TamilPackages {
     private static boolean kalaignar(String n){return any(n,"kalaignar","sirippoli","isai aruvi","murasu","seithigal");}
     private static boolean ibc(String n){return any(n,"ibc","ibc bakthi");}
     private static boolean nonstop(String n,String category){return any(category,"24x7","24 7","24hrs","24 hours")||any(n,"cinemania","tamil actors","tamil cinema","tamil new release cinema","tamil now in cinema");}
-    private static boolean tamil(PortalClient.Channel c,String category){
-        String n=c.name;
-        if(any(c.language,"tamil","tam","ta","தமிழ்"))return true;
-        if(any(c.language,"english","hindi","telugu","malayalam","kannada","bengali","sinhala"))return false;
+    private static boolean tamil(String n,String category,String language){
+        if(any(language,"tamil","tam","ta","தமிழ்"))return true;
+        if(any(language,"english","hindi","telugu","malayalam","kannada","bengali","sinhala"))return false;
         if(any(category,"tamil","tam","தமிழ்")||any(n,"tamil","tam","தமிழ்"))return true;
         return sun(n)||vijay(n)||zee(n)||colors(n)||jaya(n)||raj(n)||kalaignar(n)||ibc(n)||any(n,"tamil one","tvi","tet","eet tv","tune 6","puthiya thalaimurai","thanthi tv","makkal tv","captain tv","captain news","aathi tv","polimer news");
     }
-    static boolean matches(String id,PortalClient.Channel c,String category){
-        String n=c.name;if(!tamil(c,category))return false;
-        boolean continuous=nonstop(n,category);
+    static final String[] IDS={"sun","vijay","zee","colors","jaya","raj","kalaignar","ibc","music","news","cinema","comedy","canada","devotional","sports","tamil"};
+    static int mask(PortalClient.Channel c,String category){String n=normalized(c.name),g=normalized(category),l=normalized(c.language);if(!tamil(n,g,l))return 0;boolean continuous=nonstop(n,g);int result=0;for(int i=0;i<IDS.length;i++)if(matchesNormalized(IDS[i],n,continuous))result|=1<<i;return result;}
+    static boolean has(int mask,String id){for(int i=0;i<IDS.length;i++)if(IDS[i].equals(id))return (mask&(1<<i))!=0;return false;}
+    static boolean matches(String id,PortalClient.Channel c,String category){return has(mask(c,category),id);}
+    private static boolean matchesNormalized(String id,String n,boolean continuous){
         switch(id){
             case "sun":return !continuous&&sun(n);
             case "vijay":return !continuous&&vijay(n);
@@ -45,6 +47,7 @@ final class TamilPackages {
         }
     }
     static int priority(String id,String n){
+        n=normalized(n);
         if("sun".equals(id)){if(any(n,"sun tv"))return 0;if(any(n,"ktv"))return 1;if(any(n,"sun music"))return 2;if(any(n,"sun news"))return 3;}
         if("vijay".equals(id)&&any(n,"star vijay")&&!any(n,"super","music"))return 0;
         if("zee".equals(id)&&any(n,"zee tamil","zee tam"))return 0;

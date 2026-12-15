@@ -26,9 +26,14 @@ final class WelcomeIntro extends Dialog {
         int id=owner.getResources().getIdentifier("welcome_screen","drawable",owner.getPackageName());
         Bitmap bitmap=null;
         if(id!=0){
-            try(java.io.InputStream input=owner.getResources().openRawResource(id)){
-                bitmap=BitmapFactory.decodeStream(input);
-            }catch(Exception ignored){}
+            try{
+                BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
+                try(java.io.InputStream input=owner.getResources().openRawResource(id)){BitmapFactory.decodeStream(input,null,options);}
+                int width=Math.max(1,owner.getResources().getDisplayMetrics().widthPixels),height=Math.max(1,owner.getResources().getDisplayMetrics().heightPixels);
+                int max=Math.min(1920,Math.max(width,height));int sample=1;while(Math.max(options.outWidth,options.outHeight)/sample>max*2)sample*=2;
+                options.inJustDecodeBounds=false;options.inSampleSize=sample;options.inPreferredConfig=Bitmap.Config.RGB_565;
+                try(java.io.InputStream input=owner.getResources().openRawResource(id)){bitmap=BitmapFactory.decodeStream(input,null,options);}
+            }catch(Exception|OutOfMemoryError ignored){}
         }
         if(bitmap!=null){
             ImageView image=new ImageView(owner);
