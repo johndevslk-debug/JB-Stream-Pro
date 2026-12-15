@@ -11,9 +11,12 @@ final class PortalClient {
     private String endpoint;
     final String mac;
     private String token;
+    final Map<String,String> genres=new LinkedHashMap<>();
     static final class Channel {
-        final String name, command;
-        Channel(String name, String command) { this.name=name; this.command=command; }
+        final String name, command, id, genre;
+        Channel(String name, String command, String id, String genre) {
+            this.name=name; this.command=command; this.id=id; this.genre=genre;
+        }
         public String toString() { return name; }
     }
     PortalClient(String url, String mac) throws Exception {
@@ -85,12 +88,40 @@ final class PortalClient {
         if(token.isEmpty()) throw new IOException("No authorized session received.");
         Object profile=call("stb","get_profile", "");
         if(!(profile instanceof JSONObject)) throw new IOException("Provider profile not available.");
+        genres.clear();
+        try {
+            Object genrePayload=call("itv","get_genres","");
+            JSONArray rows=genrePayload instanceof JSONArray?(JSONArray)genrePayload:
+                genrePayload instanceof JSONObject?((JSONObject)genrePayload).optJSONArray("data"):null;
+            if(rows!=null) for(int i=0;i<rows.length();i++){
+                JSONObject g=rows.optJSONObject(i);if(g==null)continue;
+                String id=g.optString("id",""), title=g.optString("title","");
+                if(!id.isEmpty()&&!title.isEmpty()&&!"*".equals(id))genres.put(id,title);
+            }
+        }catch(IOException e){
+            if(e.getMessage()!=null&&e.getMessage().startsWith("Portal denied"))throw e;
+        }catch(JSONException ignored){}
         Object payload=call("itv","get_all_channels", "");
         JSONArray rows=payload instanceof JSONArray?(JSONArray)payload:payload instanceof JSONObject?((JSONObject)payload).optJSONArray("data"):null;
         if(rows==null) throw new IOException("Unsupported channel list format.");
         ArrayList<Channel> result=new ArrayList<>();
-        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=o.optString("cmd", ""); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd)); }
+        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=o.optString("cmd", ""); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd,o.optString("id",""),o.optString("tv_genre_id",o.optString("genre_id","")))); }
         return result;
+    }
+    String epg(Channel channel) throws Exception {
+        if(channel.id.isEmpty())return "No programme guide available.";
+        Object obj=call("itv","get_short_epg","&ch_id="+enc(channel.id)+"&size=5");
+        JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:obj instanceof JSONObject?((JSONObject)obj).optJSONArray("data"):null;
+        if(rows==null&&obj instanceof JSONObject)rows=((JSONObject)obj).optJSONArray(channel.id);
+        if(rows==null||rows.length()==0)return "No programme guide returned by provider.";
+        StringBuilder result=new StringBuilder();
+        for(int i=0;i<Math.min(rows.length(),5);i++){
+            JSONObject item=rows.optJSONObject(i);if(item==null)continue;
+            String title=item.optString("name",item.optString("title",""));
+            String time=item.optString("time",item.optString("start_timestamp",""));
+            if(!title.isEmpty()){if(result.length()>0)result.append("\n\n");if(!time.isEmpty()&&!time.matches("[0-9]{9,}"))result.append(time).append("  ");result.append(title);}
+        }
+        return result.length()==0?"No programme titles returned by provider.":result.toString();
     }
     String resolve(Channel channel) throws Exception {
         Object obj=call("itv","create_link","&cmd="+enc(channel.command));
