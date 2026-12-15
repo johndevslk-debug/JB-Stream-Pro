@@ -19,11 +19,9 @@ final class PortalClient {
         URI uri = new URI(url.trim());
         if (!allowedPortal(uri) || uri.getHost()==null || uri.getUserInfo()!=null || uri.getQuery()!=null || uri.getFragment()!=null)
             throw new IOException("Enter an approved HTTPS portal or http://new.gprod.co.");
+        // Preserve the provider-supplied endpoint instead of guessing the API path.
         String path=uri.getPath();
-        if(path==null) path="";
-        if(path.endsWith("/c/")) path=path.substring(0,path.length()-2)+"portal.php";
-        else if(path.endsWith("/c")) path=path.substring(0,path.length()-1)+"portal.php";
-        else if(!path.endsWith(".php")) path=path.replaceAll("/+$", "")+"/portal.php";
+        if(path==null||path.isEmpty()) path="/";
         endpoint=new URI(uri.getScheme().toLowerCase(Locale.ROOT),null,uri.getHost(),uri.getPort(),path,null,null).toString();
         this.mac=mac.trim().toUpperCase(Locale.ROOT);
         if(!this.mac.matches("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")) throw new IOException("Enter your provider-assigned MAC in XX:XX:XX:XX:XX:XX format.");
@@ -41,10 +39,14 @@ final class PortalClient {
         try {
             int status=c.getResponseCode();
             if(status==401||status==403) throw new IOException("Portal denied access. Ask your provider to authorize this player.");
-            if(status!=200) throw new IOException("Portal returned HTTP "+status+". Verify the approved endpoint.");
+            if(status==404) throw new IOException("HTTP 404 during "+action+". Ask provider for its supported subscriber API endpoint.");
+            if(status>=300&&status<400) throw new IOException("Portal redirected during "+action+". Enter the final provider-approved endpoint.");
+            if(status!=200) throw new IOException("Portal returned HTTP "+status+" during "+action+". Verify the approved endpoint.");
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try(InputStream in=c.getInputStream()) { byte[] b=new byte[8192]; int n; while((n=in.read(b))!=-1){out.write(b,0,n); if(out.size()>20_000_000) throw new IOException("Portal response exceeds limit.");} }
-            JSONObject root=new JSONObject(out.toString(StandardCharsets.UTF_8.name()));
+            JSONObject root;
+            try { root=new JSONObject(out.toString(StandardCharsets.UTF_8.name())); }
+            catch(JSONException e) { throw new IOException("Portal returned non-JSON content during "+action+". Ask provider for the supported subscriber API URL."); }
             if(!root.has("js")||root.isNull("js")) throw new IOException("Unexpected portal response; provider compatibility required.");
             return root.get("js");
         } finally { c.disconnect(); }

@@ -25,10 +25,10 @@ public class MainActivity extends Activity {
     private Button button(String title){Button b=new Button(this);b.setText(title);b.setAllCaps(false);return b;}
     @Override public void onCreate(Bundle state){super.onCreate(state);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(12),dp(16),dp(12));root.setBackgroundColor(Color.rgb(16,24,39));setContentView(root);
+        root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(12),dp(16),dp(12));root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(16)+insets.getSystemWindowInsetLeft(),dp(12)+insets.getSystemWindowInsetTop(),dp(16)+insets.getSystemWindowInsetRight(),dp(12)+insets.getSystemWindowInsetBottom());return insets;});root.setBackgroundColor(Color.rgb(16,24,39));setContentView(root);
         TextView title=text("JB STREAM PRO",24);title.setTextColor(Color.rgb(56,189,248));root.addView(title);
         status=text("Use only your authorized provider account. Generated virtual MAC is saved locally.",13);root.addView(status);
-        portal=input("Provider portal URL");portal.setInputType(17);portal.setText("http://new.gprod.co");root.addView(portal);
+        portal=input("Provider portal URL");portal.setInputType(17);portal.setText("http://new.gprod.co/");root.addView(portal);
         mac=input("Provider-assigned MAC address");mac.setInputType(129);mac.setSaveEnabled(false);root.addView(mac);
         String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty())mac.setText(saved);
         LinearLayout macActions=new LinearLayout(this);macActions.setOrientation(LinearLayout.HORIZONTAL);root.addView(macActions);
