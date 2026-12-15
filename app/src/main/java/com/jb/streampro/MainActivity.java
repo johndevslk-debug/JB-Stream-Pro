@@ -67,9 +67,9 @@ public class MainActivity extends Activity {
     private boolean httpPlaybackAccepted=false;
     private int movieRequest=0;
     private MovieBrowse movieBrowse;
-    private final ThreadPoolExecutor artworkWorker=new ThreadPoolExecutor(3,3,0L,TimeUnit.MILLISECONDS,new LinkedBlockingDeque<Runnable>(96));
+    private final ThreadPoolExecutor artworkWorker=new ThreadPoolExecutor(2,2,0L,TimeUnit.MILLISECONDS,new LinkedBlockingDeque<Runnable>(32));
     private final Map<String,List<java.lang.ref.WeakReference<ImageView>>> artworkPending=new HashMap<>();
-    private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>(24*1024*1024){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
+    private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>(Math.min(16*1024*1024,(int)(Runtime.getRuntime().maxMemory()/12))){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
     private Runnable movieBack;
     private Runnable showBack;
     private volatile int showRequest=0;private String requestedShowKind;private PortalClient.ShowItem requestedShowItem;
@@ -263,7 +263,7 @@ public class MainActivity extends Activity {
             refreshMacSelector();
             showPage(httpPlaybackAccepted&&validMac(getPreferences(MODE_PRIVATE).getString(SAVED_MAC,""))?"Home":"Activation");
         }else{refreshMacSelector();showPage("Home");}
-        introPending=state==null&&getPreferences(MODE_PRIVATE).getBoolean("tiger_intro",true);
+        introPending=false; // Recovery build bypasses the optional intro without changing saved preferences.
         if(!television&&!getPreferences(MODE_PRIVATE).contains(SAVED_MAC))status.setText("First setup: open Settings → Portal Configuration.");
     }
     private String newLocalMac(){
@@ -439,8 +439,11 @@ public class MainActivity extends Activity {
         if(television&&modernStyle)channelGrid.setNumColumns("@pkg:sports".equals(tvGroup)?8:6);
     }
     private android.graphics.Bitmap localCinematic(String id){
-        String k="local:"+id;android.graphics.Bitmap cached=artworkCache.get(k);if(cached!=null)return cached;if(missingLocalArtwork.contains(id))return null;
-        try(java.io.InputStream in=getAssets().open("design/"+id+".webp")){android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inSampleSize=id.startsWith("hero_")?(television?1:2):2;android.graphics.Bitmap bmp=android.graphics.BitmapFactory.decodeStream(in,null,opts);if(bmp!=null)artworkCache.put(k,bmp);return bmp;}catch(java.io.IOException e){missingLocalArtwork.add(id);return null;}
+        return boundedLocalArtwork(id,id.startsWith("hero_")?1280:600,id.startsWith("hero_")?480:900);
+    }
+    private android.graphics.Bitmap boundedLocalArtwork(String id,int maxW,int maxH){
+        String key="local:"+id+":"+maxW+":"+maxH;android.graphics.Bitmap cached=artworkCache.get(key);if(cached!=null)return cached;if(missingLocalArtwork.contains(id))return null;
+        try{android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;try(java.io.InputStream in=getAssets().open("design/"+id+".webp")){android.graphics.BitmapFactory.decodeStream(in,null,opts);}if(opts.outWidth<=0||opts.outHeight<=0)return null;opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>maxW||opts.outHeight/opts.inSampleSize>maxH)opts.inSampleSize*=2;opts.inJustDecodeBounds=false;opts.inPreferredConfig=android.graphics.Bitmap.Config.RGB_565;try(java.io.InputStream in=getAssets().open("design/"+id+".webp")){android.graphics.Bitmap bmp=android.graphics.BitmapFactory.decodeStream(in,null,opts);if(bmp!=null)artworkCache.put(key,bmp);return bmp;}}catch(java.io.IOException e){missingLocalArtwork.add(id);return null;}catch(OutOfMemoryError e){artworkCache.evictAll();return null;}
     }
     private String channelTheme(PortalClient.Channel c){
         if(tvGroup.startsWith("@pkg:")){String p=tvGroup.substring(5);switch(p){case "sports":return "ent_sports";case "music":return "ent_music";case "comedy":return "ent_comedy";case "news":return "ent_news";case "cinema":return "ent_cinema";case "devotional":return "ent_devotional";case "kids":return "ent_kids";case "documentary":return "ent_documentary";case "canada":return "ent_canada";case "realitylive":return "ent_realitylive";}}
@@ -471,7 +474,7 @@ public class MainActivity extends Activity {
         sub=text("",11);sub.setTextColor(0xffa9c8e8);sub.setGravity(Gravity.CENTER);sub.setSingleLine(true);tile.addView(sub,new LinearLayout.LayoutParams(-1,dp(19)));}
         label.setText((favourites.contains(key(c))?"★ ":"")+c.name);String lang=c.language==null?"":c.language;String quality=c.name.toUpperCase(Locale.ROOT).contains("4K")?"4K":c.name.toUpperCase(Locale.ROOT).contains("HD")?"HD":"LIVE";
         sub.setText((lang.isEmpty()?"LIVE TV":lang)+"  •  "+quality);
-        tile.setContentDescription(c.name+" "+sub.getText());String theme=channelTheme(c);android.graphics.Bitmap fallback=channelFallbacks.get(theme);if(fallback==null){fallback=approvedArtwork(theme);if(fallback!=null)channelFallbacks.put(theme,fallback);}String exact="channel_"+c.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");android.graphics.Bitmap individual=localCinematic(exact);
+        tile.setContentDescription(c.name+" "+sub.getText());String theme=channelTheme(c);String exact="channel_"+c.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");android.graphics.Bitmap individual=localCinematic(exact);
         int width=channelGrid.getColumnWidth();if(width>dp(30)){int h=Math.round((width-dp(14))*1.5f);if(art.getLayoutParams().height!=h){art.getLayoutParams().height=h;art.requestLayout();}}
         art.setTag(null);art.setImageBitmap(individual!=null?individual:namedChannelArtwork(c,theme));
         if(client!=null&&individual==null)loadArtworkUrl(client.channelArtworkUrl(c),art,true);return tile;
@@ -759,7 +762,7 @@ public class MainActivity extends Activity {
         StateListDrawable d=new StateListDrawable();d.addState(new int[]{android.R.attr.state_focused},tvGradient(color,color,BLUE,12,true));d.addState(new int[]{android.R.attr.state_pressed},tvGradient(color,color,BLUE,12,true));d.addState(new int[]{},tvGradient(color,color,border,12,false));return d;
     }
     private android.graphics.Bitmap approvedArtwork(String id){
-        if(id==null||id.isEmpty())return null;try(java.io.InputStream in=getAssets().open("design/"+id+".webp")){return android.graphics.BitmapFactory.decodeStream(in);}catch(java.io.IOException e){return null;}
+        if(id==null||id.isEmpty())return null;return boundedLocalArtwork(id,id.startsWith("home_")?1280:960,id.startsWith("home_")?720:600);
     }
     private String artworkId(String title,boolean hero){
         String n=title.toLowerCase(Locale.ROOT);
@@ -1368,10 +1371,10 @@ public class MainActivity extends Activity {
                     java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
                     try(java.io.InputStream in=conn.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>4*1024*1024)throw new java.io.IOException("Artwork too large");out.write(buf,0,n);}}
                     byte[] bytes=out.toByteArray();android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
-                    if(opts.outWidth>0&&opts.outHeight>0){opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>1200||opts.outHeight/opts.inSampleSize>1800)opts.inSampleSize*=2;
-                        opts.inJustDecodeBounds=false;result=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);}
+                    if(opts.outWidth>0&&opts.outHeight>0){opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>720||opts.outHeight/opts.inSampleSize>1080)opts.inSampleSize*=2;
+                        opts.inJustDecodeBounds=false;opts.inPreferredConfig=android.graphics.Bitmap.Config.RGB_565;result=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);}
                 }
-            }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
+            }catch(Exception ignored){}catch(OutOfMemoryError ignored){}finally{if(conn!=null)conn.disconnect();}
             final android.graphics.Bitmap bmp=result;
             runOnUiThread(()->{List<java.lang.ref.WeakReference<ImageView>> targets=artworkPending.remove(url);if(isDestroyed()||bmp==null||targets==null)return;artworkCache.put(url,bmp);for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(view!=null&&url.equals(view.getTag()))view.setImageBitmap(bmp);}});
         });}catch(RejectedExecutionException ignored){artworkPending.remove(url);}
@@ -1530,7 +1533,7 @@ public class MainActivity extends Activity {
             // Continue authorized catalogue requests while the category remains open, yielding between pages.
             // Stop once explicit last-page metadata is reached and the reported total is satisfied.
             if((b.total>0&&b.raw>=b.total)||(b.lastPage>0&&page>=b.lastPage&&(b.total<0||b.raw>=b.total))||page>=1500){b.ended=true;b.more.setEnabled(false);b.more.setText(page>=1500?"Safety page limit reached":"End of catalogue");return;}
-            if((b.grid!=null||page<3)&&foreground&&!requestBusy&&movieDialog==null){View scheduler=b.grid!=null?b.grid:b.more;scheduler.postDelayed(()->{if(activeBrowse(b)&&!b.failed)loadMoreMovies(b);},150);}
+            if((page<3||(b.grid!=null&&b.grid.getLastVisiblePosition()>=b.shown.size()-8))&&foreground&&!requestBusy&&movieDialog==null){View scheduler=b.grid!=null?b.grid:b.more;scheduler.postDelayed(()->{if(activeBrowse(b)&&!b.failed)loadMoreMovies(b);},500);}
         });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.loading=false;b.failed=true;b.more.setEnabled(true);b.more.setText("Retry loading more");b.message.setText("Loading failed • "+movieError(e)+" • Tap to retry");});}});
     }
     private String movieError(Exception e){
@@ -1597,7 +1600,7 @@ public class MainActivity extends Activity {
         int pos=categories.getSelectedItemPosition();String category=pos>=0&&pos<categoryIds.size()?categoryIds.get(pos):"";
         for(PortalClient.Channel c:channels)if((packageMatch(c,"tamil")||((" @pkg:sports".trim().equals(tvGroup)||favouritesOnly)&&packageMatch(c,"sports")))&&!hiddenGenres.contains(c.genre)&&(!favouritesOnly||favourites.contains(key(c)))&&(!tvGroup.startsWith("@pkg:")||packageMatch(c,tvGroup.substring(5)))&&matchesSearch(c,q)&&
             (category.isEmpty()||("@fav".equals(category)?favourites.contains(key(c)):category.equals(c.genre))))filtered.add(c);
-        if("@pkg:sports".equals(tvGroup))filtered.sort(Comparator.comparingInt((PortalClient.Channel c)->packageMatch(c,"tamil")?0:1).thenComparingInt(c->c.name.toLowerCase(Locale.ROOT).contains("cricket")?0:1));else if(tvGroup.startsWith("@pkg:"))filtered.sort((a,b)->Integer.compare(TamilPackages.priority(tvGroup.substring(5),a.name),TamilPackages.priority(tvGroup.substring(5),b.name)));
+        if("@pkg:sports".equals(tvGroup))filtered.sort(Comparator.comparingInt((PortalClient.Channel c)->{String n=c.name.toLowerCase(Locale.ROOT);return packageMatch(c,"tamil")?0:n.contains("cricket")||n.contains("willow")?1:n.contains("football")||n.contains("soccer")||n.contains("premier league")||n.contains("laliga")?2:3;}).thenComparingInt(c->{String n=c.name.toUpperCase(Locale.ROOT);return n.contains("4K")?0:n.contains("HD")?1:2;}));else if(tvGroup.startsWith("@pkg:"))filtered.sort((a,b)->Integer.compare(TamilPackages.priority(tvGroup.substring(5),a.name),TamilPackages.priority(tvGroup.substring(5),b.name)));
         adapter.notifyDataSetChanged();if(channelPosters!=null)channelPosters.notifyDataSetChanged();channelCount.setText(filtered.size()+(filtered.size()==1?" channel":" channels"));updateBulkButton();
     }
     private void updateBulkButton(){
@@ -1712,7 +1715,8 @@ public class MainActivity extends Activity {
         if(client==null&&!requestBusy&&httpPlaybackAccepted&&getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&
            (television?!tvLaunchAttempted:!phoneLaunchAttempted)){
             if(television)tvLaunchAttempted=true;else phoneLaunchAttempted=true;
-            startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);reloadSavedPortal();
+            startupPending=false; // Start on the dashboard; playback only after a user selection in this recovery build.
+            reloadSavedPortal();
         }
     }
     @Override protected void onStart(){
