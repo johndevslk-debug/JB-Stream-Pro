@@ -16,10 +16,13 @@ final class PortalClient {
     void invalidateVodCategories(){vodCategoriesCache=null;vodCategoriesAt=0;}
     final Map<String,String> genres=new LinkedHashMap<>();
     static final class Channel {
-        final String name, command, id, genre, language;
+        final String name, command, id, genre, language, artwork;
         Channel(String name, String command, String id, String genre) {this(name,command,id,genre,"");}
         Channel(String name, String command, String id, String genre,String language) {
-            this.name=name; this.command=command; this.id=id; this.genre=genre; this.language=language;
+            this(name,command,id,genre,language,"");
+        }
+        Channel(String name,String command,String id,String genre,String language,String artwork){
+            this.name=name; this.command=command; this.id=id; this.genre=genre; this.language=language; this.artwork=artwork;
         }
         public String toString() { return name; }
     }
@@ -132,7 +135,7 @@ final class PortalClient {
         JSONArray rows=payload instanceof JSONArray?(JSONArray)payload:payload instanceof JSONObject?((JSONObject)payload).optJSONArray("data"):null;
         if(rows==null) throw new IOException("Unsupported channel list format.");
         ArrayList<Channel> result=new ArrayList<>();
-        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=validEpisodeCommand(Movie.field(o,"cmd","command")); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd,o.optString("id",""),o.optString("tv_genre_id",o.optString("genre_id","")),language(o))); }
+        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=validEpisodeCommand(Movie.field(o,"cmd","command")); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd,o.optString("id",""),o.optString("tv_genre_id",o.optString("genre_id","")),language(o),Movie.field(o,"logo","logo_url","tv_logo","icon","poster","poster_url","screenshot_uri","image"))); }
         return result;
     }
     String epg(Channel channel) throws Exception {
@@ -188,9 +191,11 @@ final class PortalClient {
             if(!id.isEmpty()&&!name.isEmpty()&&!"*".equals(id))result.put(id,name);}
         vodCategoriesCache=new LinkedHashMap<>(result);vodCategoriesAt=android.os.SystemClock.elapsedRealtime();return result;
     }
-    String posterUrl(Movie movie){
-        if(movie.poster.isEmpty())return "";
-        try{URI u=new URI(endpoint).resolve(movie.poster);if(u.getHost()==null||u.getUserInfo()!=null||(!"https".equalsIgnoreCase(u.getScheme())&&!"http".equalsIgnoreCase(u.getScheme())))return "";return u.toString();}catch(Exception e){return "";}
+    String channelArtworkUrl(Channel channel){return resolveArtwork(channel.artwork);}
+    String posterUrl(Movie movie){return resolveArtwork(movie.poster);}
+    private String resolveArtwork(String artwork){
+        if(artwork.isEmpty())return "";
+        try{URI u=new URI(endpoint).resolve(artwork);if(u.getHost()==null||u.getUserInfo()!=null||(!"https".equalsIgnoreCase(u.getScheme())&&!"http".equalsIgnoreCase(u.getScheme())))return "";return u.toString();}catch(Exception e){return "";}
     }
     private static int positiveMetadata(JSONObject o,String... names){if(o!=null)for(String name:names){int n=o.optInt(name,-1);if(n>0)return n;}return -1;}
     MoviePage movies(String category,String search,int page,boolean newestFirst) throws Exception {
