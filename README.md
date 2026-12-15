@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.3.2 prototype
+# JB Stream Pro — 0.3.3 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -42,3 +42,6 @@ Settings contains a persistent, off-by-default Auto-play Tamil TV in fullscreen 
 
 ## 0.3.2 Tamil movie startup
 Settings includes a second persistent startup switch for opening தமிழ் Movies directly at launch, retrieving Tamil-labelled categories from the saved authenticated portal. The two startup switches are mutually exclusive; both off opens the normal dashboard. No movie is played automatically. Back uses existing movie category navigation. Runtime testing pending.
+
+## 0.3.3 Google TV
+Universal phone/TV APK with existing Leanback launcher entry and banner; TV mode detects Android television or Leanback, uses landscape, wider dashboard rows and movie category grids, TV safe padding, larger controls and visible D-pad focus, native remote text input, remote Favourite action and fullscreen live TV on channel selection. Back returns from manual fullscreen to the list, then to dashboard; startup fullscreen retains direct return to dashboard. Portal setup, MAC and startup options remain local. No touchscreen required. Debug sideload only; not a Play Store submission. No physical TV or codec testing yet.
