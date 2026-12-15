@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
     private void chooseEngine(){String[] labels={"ExoPlayer — default","MPV — external, ask before opening"};new android.app.AlertDialog.Builder(this).setTitle("Playback engine").setSingleChoiceItems(labels,"mpv".equals(engineMode())?1:0,(d,n)->{getPreferences(MODE_PRIVATE).edit().putString("playback_engine",n==1?"mpv":"exo").apply();d.dismiss();status.setText("Playback engine: "+labels[n]);}).setNegativeButton("Cancel",null).show();}
     private static int streamHttpStatus(Throwable e){for(int i=0;e!=null&&i<12;i++,e=e.getCause())if(e instanceof HttpDataSource.InvalidResponseCodeException)return ((HttpDataSource.InvalidResponseCodeException)e).responseCode;return -1;}
     private LinearLayout root; private EditText portal,mac,search,direct;
-    private TextView status; private ListView list; private GridView channelGrid; private ImageView channelHero; private final Set<String> missingLocalArtwork=new HashSet<>(); private BaseAdapter channelPosters; private LinearLayout classicChannelTools, modernChannelTools; private Button backToTv; private final Map<String,android.graphics.Bitmap> channelFallbacks=new HashMap<>(); private PlayerView video; private ExoPlayer player;
+    private TextView status; private ListView list; private GridView channelGrid; private ImageView channelHero; private final Set<String> missingLocalArtwork=new HashSet<>(); private BaseAdapter channelPosters; private LinearLayout classicChannelTools, modernChannelTools; private Button backToTv;  private PlayerView video; private ExoPlayer player;
     private Button connect,savePortalButton,play,generateMacButton,copyMacButton,endpointButton,guideButton,addAllButton;
     private PortalClient client;
     private Spinner categories;
@@ -67,9 +67,9 @@ public class MainActivity extends Activity {
     private boolean httpPlaybackAccepted=false;
     private int movieRequest=0;
     private MovieBrowse movieBrowse;
-    private final ThreadPoolExecutor artworkWorker=new ThreadPoolExecutor(2,2,0L,TimeUnit.MILLISECONDS,new LinkedBlockingDeque<Runnable>(32));
-    private final Map<String,List<java.lang.ref.WeakReference<ImageView>>> artworkPending=new HashMap<>();
-    private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>(Math.min(16*1024*1024,(int)(Runtime.getRuntime().maxMemory()/12))){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
+    private final ThreadPoolExecutor artworkWorker=new ThreadPoolExecutor(1,2,10L,TimeUnit.SECONDS,new LinkedBlockingDeque<Runnable>(20));
+    private final Map<String,List<java.lang.ref.WeakReference<ImageView>>> artworkPending=new HashMap<>();private final Map<String,Long> artworkFailures=new LinkedHashMap<String,Long>(128,.75f,true){@Override protected boolean removeEldestEntry(Map.Entry<String,Long> e){return size()>256;}};
+    private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>(Math.max(2*1024*1024,Math.min(12*1024*1024,(int)(Runtime.getRuntime().maxMemory()/16)))){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
     private Runnable movieBack;
     private Runnable showBack;
     private volatile int showRequest=0;private String requestedShowKind;private PortalClient.ShowItem requestedShowItem;
@@ -435,7 +435,7 @@ public class MainActivity extends Activity {
         if(row!=null)for(int i=labels.length%columns;i>0&&i<columns;i++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
     }
     private void hideTvPlayer(){
-        tvRequest++;selected=null;if(player!=null)player.stop();
+        tvRequest++;selected=null;releasePlayback();
         video.setVisibility(View.GONE);if(tvPreviewArtwork!=null)tvPreviewArtwork.setVisibility(View.VISIBLE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);guideButton.setEnabled(false);
     }
     private void returnToTvCategories(){if("Favorite".equals(screen)){showPage("Home");return;}int level=tvLandingLevel;showPage("TV");if(modernStyle&&level>0)renderApprovedTvLanding(level);}
@@ -458,7 +458,7 @@ public class MainActivity extends Activity {
     private View compactTvRow(PortalClient.Channel c,int pos,View recycled){
         LinearLayout row;TextView number,name,quality;ImageView icon;
         if(recycled instanceof LinearLayout&&((LinearLayout)recycled).getChildCount()==4){row=(LinearLayout)recycled;number=(TextView)row.getChildAt(0);icon=(ImageView)row.getChildAt(1);name=(TextView)row.getChildAt(2);quality=(TextView)row.getChildAt(3);}else{row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(5),dp(2),dp(5),dp(2));row.setLayoutParams(new AbsListView.LayoutParams(-1,dp(38)));row.setBackground(tvGradient(0xfffcfdff,0xffe9edf3,0xffcbd3de,7,false));number=text("",11);number.setTextColor(INK);row.addView(number,new LinearLayout.LayoutParams(dp(28),-2));icon=new ImageView(this);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);row.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(29)));name=heading("",13);name.setTextColor(INK);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setPadding(dp(5),0,dp(3),0);row.addView(name,new LinearLayout.LayoutParams(0,-2,1));quality=text("",10);quality.setTextColor(INK);quality.setGravity(Gravity.CENTER);quality.setBackground(shape(0xffe1e7ef,0xffa9b7c9,5));row.addView(quality,new LinearLayout.LayoutParams(dp(27),dp(20)));}
-        number.setText(String.format(Locale.ROOT,"%03d",pos+1));name.setText((favourites.contains(key(c))?"★ ":"")+c.name);String n=c.name.toUpperCase(Locale.ROOT);quality.setText(n.contains("4K")?"4K":n.contains("HD")?"HD":"TV");String exact="channel_"+c.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");android.graphics.Bitmap art=boundedLocalArtwork(exact,120,120);icon.setTag(null);icon.setImageBitmap(art);if(client!=null&&!c.artwork.isEmpty())loadArtworkUrl(client.channelArtworkUrl(c),icon,true);row.setContentDescription(c.name+" "+quality.getText());return row;
+        number.setText(String.format(Locale.ROOT,"%03d",pos+1));name.setText((favourites.contains(key(c))?"★ ":"")+c.name);String n=c.name.toUpperCase(Locale.ROOT);quality.setText(n.contains("4K")?"4K":n.contains("HD")?"HD":"TV");String exact="channel_"+c.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");android.graphics.Bitmap art=boundedLocalArtwork(exact,120,120);icon.setTag(null);icon.setImageBitmap(art);if(art==null&&client!=null&&!c.artwork.isEmpty())loadArtworkUrl(client.channelArtworkUrl(c),icon,true,144,144);row.setContentDescription(c.name+" "+quality.getText());return row;
     }
     private android.graphics.Bitmap localCinematic(String id){
         return boundedLocalArtwork(id,id.startsWith("hero_")?1280:600,id.startsWith("hero_")?480:900);
@@ -592,7 +592,7 @@ public class MainActivity extends Activity {
         if("Shows".equals(screen)){showRequest++;showBack=null;if(movieDialog!=null)movieDialog.dismiss();}
         boolean wasMovie="Movies".equals(screen);
         if(wasMovie&&!"Movies".equals(target)){movieBrowse=null;movieRequest++;movieBack=null;if(movieDialog!=null)movieDialog.dismiss();}
-        if("TV".equals(screen)||"Favorite".equals(screen)){hideTvPlayer();}else if(!"TV".equals(target)&&!"Favorite".equals(target)&&player!=null){player.stop();}
+        if("TV".equals(screen)||"Favorite".equals(screen)){hideTvPlayer();}else if(!"TV".equals(target)&&!"Favorite".equals(target)&&player!=null){releasePlayback();}
         screen=target;applyStyleChrome();tvCatalogueChrome(false);favouritesOnly="Favorite".equals(target);if(!"Activation".equals(target))activationRetry=null;nav.setVisibility("Activation".equals(target)||modernStyle?View.GONE:View.VISIBLE);
         pageTitle.setText("Home".equals(target)||"TV".equals(target)||"Activation".equals(target)?"JB STREAM PRO":"Favorite".equals(target)?"Favourite":target);
         pageHome.setVisibility("Home".equals(target)?View.VISIBLE:View.GONE);
@@ -1373,29 +1373,31 @@ public class MainActivity extends Activity {
         find.setOnClickListener(v->searchAction.run());searchAction.run();
     }
     private void loadArtwork(PortalClient active,PortalClient.Movie movie,ImageView image){loadArtworkUrl(active.posterUrl(movie),image,false);}
-    private void loadArtworkUrl(String url,ImageView image,boolean keepFallback){
-        if(url.equals(image.getTag())&&image.getDrawable()!=null)return;
-        image.setTag(url);if(!keepFallback)image.setImageDrawable(null);
-        if(url.isEmpty()||(!httpPlaybackAccepted&&url.startsWith("http:")))return;
-        android.graphics.Bitmap cached=artworkCache.get(url);if(cached!=null){image.setImageBitmap(cached);return;}
-        List<java.lang.ref.WeakReference<ImageView>> pending=artworkPending.get(url);
-        if(pending!=null){for(java.lang.ref.WeakReference<ImageView> ref:pending)if(ref.get()==image)return;pending.add(new java.lang.ref.WeakReference<>(image));return;}
-        pending=new ArrayList<>();pending.add(new java.lang.ref.WeakReference<>(image));artworkPending.put(url,pending);
+    private void loadArtworkUrl(String url,ImageView image,boolean keepFallback){loadArtworkUrl(url,image,keepFallback,480,720);}
+    private void loadArtworkUrl(String url,ImageView image,boolean keepFallback,int maxW,int maxH){
+        if(url==null||url.isEmpty()||(!httpPlaybackAccepted&&url.startsWith("http:"))){image.setTag(null);if(!keepFallback)image.setImageDrawable(null);return;}
+        final String key=maxW+"x"+maxH+":"+url;
+        image.setTag(key);if(!keepFallback)image.setImageDrawable(null);
+        android.graphics.Bitmap cached=artworkCache.get(key);if(cached!=null){image.setImageBitmap(cached);return;}
+        Long failedAt=artworkFailures.get(key);if(failedAt!=null&&android.os.SystemClock.elapsedRealtime()-failedAt<60000)return;
+        List<java.lang.ref.WeakReference<ImageView>> pending=artworkPending.get(key);
+        if(pending!=null){for(Iterator<java.lang.ref.WeakReference<ImageView>> it=pending.iterator();it.hasNext();){ImageView old=it.next().get();if(old==image)return;if(old==null||!key.equals(old.getTag()))it.remove();}pending.add(new java.lang.ref.WeakReference<>(image));return;}
+        if(artworkPending.size()>=24)return;
+        pending=new ArrayList<>();pending.add(new java.lang.ref.WeakReference<>(image));artworkPending.put(key,pending);
         try{artworkWorker.execute(()->{
             java.net.HttpURLConnection conn=null;android.graphics.Bitmap result=null;
             try{
-                conn=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();conn.setConnectTimeout(5000);conn.setReadTimeout(7000);conn.setInstanceFollowRedirects(false);
+                conn=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();conn.setConnectTimeout(3500);conn.setReadTimeout(5000);conn.setInstanceFollowRedirects(false);
                 if(conn.getResponseCode()==200){
                     java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
-                    try(java.io.InputStream in=conn.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>4*1024*1024)throw new java.io.IOException("Artwork too large");out.write(buf,0,n);}}
+                    try(java.io.InputStream in=conn.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted())return;if(out.size()+n>2*1024*1024)throw new java.io.IOException("Artwork too large");out.write(buf,0,n);}}
                     byte[] bytes=out.toByteArray();android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
-                    if(opts.outWidth>0&&opts.outHeight>0){opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>720||opts.outHeight/opts.inSampleSize>1080)opts.inSampleSize*=2;
-                        opts.inJustDecodeBounds=false;opts.inPreferredConfig=android.graphics.Bitmap.Config.RGB_565;result=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);}
+                    if(opts.outWidth>0&&opts.outHeight>0&&opts.outWidth<=16384&&opts.outHeight<=16384){opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>maxW||opts.outHeight/opts.inSampleSize>maxH)opts.inSampleSize*=2;opts.inJustDecodeBounds=false;opts.inPreferredConfig=android.graphics.Bitmap.Config.RGB_565;result=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);}
                 }
             }catch(Exception ignored){}catch(OutOfMemoryError ignored){}finally{if(conn!=null)conn.disconnect();}
             final android.graphics.Bitmap bmp=result;
-            runOnUiThread(()->{List<java.lang.ref.WeakReference<ImageView>> targets=artworkPending.remove(url);if(isDestroyed()||bmp==null||targets==null)return;artworkCache.put(url,bmp);for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(view!=null&&url.equals(view.getTag()))view.setImageBitmap(bmp);}});
-        });}catch(RejectedExecutionException ignored){artworkPending.remove(url);}
+            runOnUiThread(()->{List<java.lang.ref.WeakReference<ImageView>> targets=artworkPending.remove(key);if(isDestroyed()||targets==null)return;if(bmp==null){artworkFailures.put(key,android.os.SystemClock.elapsedRealtime());return;}artworkCache.put(key,bmp);for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(view!=null&&key.equals(view.getTag())&&view.isAttachedToWindow())view.setImageBitmap(bmp);}});
+        });}catch(RejectedExecutionException ignored){artworkPending.remove(key);}
     }
     private void tvCatalogueChrome(boolean catalogue){
         if(!television)return;if(catalogue){root.setBackgroundColor(BG);}else applyStyleChrome();toolbar.setVisibility(catalogue?View.GONE:View.VISIBLE);nav.setVisibility(modernStyle||catalogue||"Activation".equals(screen)?View.GONE:View.VISIBLE);
@@ -1403,7 +1405,7 @@ public class MainActivity extends Activity {
     private void renderModernMovieCatalogue(LinearLayout body,PortalClient active,String category,String label){renderModernMovieCatalogue(body,active,category,label,Collections.emptyList(),"");}
     private void renderModernMovieCatalogue(LinearLayout body,PortalClient active,String category,String label,List<String> searchCategories,String initialQuery){
         pageTitle.setText(label);status.setText("");root.setBackgroundColor(0xff071426);toolbar.setBackgroundColor(0xff071426);pageTitle.setTextColor(FG);status.setTextColor(MUTED);if(television)tvCatalogueChrome(true);
-        String artId=artworkId(label,false);android.graphics.Bitmap fallback=channelFallbacks.get(artId);if(fallback==null&&artId!=null){fallback=approvedArtwork(artId);if(fallback!=null)channelFallbacks.put(artId,fallback);}final android.graphics.Bitmap categoryArt=fallback;
+        String artId=artworkId(label,false);final android.graphics.Bitmap categoryArt=artId==null?null:approvedArtwork(artId);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);body.addView(header,new LinearLayout.LayoutParams(-1,dp(television?38:44)));
         Button back=button("‹");back.setContentDescription("Back to movie categories");header.addView(back,new LinearLayout.LayoutParams(dp(44),-1));back.setOnClickListener(v->{if(movieBack!=null)movieBack.run();});
         if(categoryArt!=null&&television){ImageView icon=artworkView(categoryArt);header.addView(icon,new LinearLayout.LayoutParams(dp(58),-1));}
@@ -1431,7 +1433,7 @@ public class MainActivity extends Activity {
             };
             grid.setAdapter(b.adapter);grid.setOnItemClickListener((parent,view,pos,id)->{if(activeBrowse(b)&&pos>=0&&pos<b.shown.size()){b.selectedIndex=pos;movieDetails(active,b.shown.get(pos));}});
             grid.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(activeBrowse(b)&&pos>=0&&pos<b.shown.size()){b.selectedIndex=pos;updateMovieCounter(b);}}public void onNothingSelected(AdapterView<?> p){}});
-            grid.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){}public void onScroll(AbsListView v,int first,int visible,int total){if(total>0&&first+visible>=total-5&&!b.failed)loadMoreMovies(b);}});
+            grid.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){}public void onScroll(AbsListView v,int first,int visible,int total){if(total>0&&visible>0&&first+visible>=total-5&&!b.failed)loadMoreMovies(b);}});
             more.setOnClickListener(v->loadMoreMovies(b));message.setOnClickListener(v->{if(b.failed)loadMoreMovies(b);});loadMoreMovies(b);
         };
         sort.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Sort movies").setSingleChoiceItems(new String[]{"Recently added first","Provider order"},newest[0]?0:1,(d,i)->{d.dismiss();newest[0]=i==0;sort.setText(newest[0]?"Newest ↓":"Provider order");reload.run();}).setNegativeButton("Cancel",null).show());
@@ -1554,7 +1556,7 @@ public class MainActivity extends Activity {
             // Continue authorized catalogue requests while the category remains open, yielding between pages.
             // Stop once explicit last-page metadata is reached and the reported total is satisfied.
             if((b.total>0&&b.raw>=b.total)||(b.lastPage>0&&page>=b.lastPage&&(b.total<0||b.raw>=b.total))||page>=1500){b.ended=true;b.more.setEnabled(false);b.more.setText(page>=1500?"Safety page limit reached":"End of catalogue");return;}
-            if((page<3||(b.grid!=null&&b.grid.getLastVisiblePosition()>=b.shown.size()-8))&&foreground&&!requestBusy&&movieDialog==null){View scheduler=b.grid!=null?b.grid:b.more;scheduler.postDelayed(()->{if(activeBrowse(b)&&!b.failed)loadMoreMovies(b);},500);}
+            if((page<2||(b.grid!=null&&b.grid.getLastVisiblePosition()>=b.shown.size()-8))&&foreground&&!requestBusy&&movieDialog==null){View scheduler=b.grid!=null?b.grid:b.more;scheduler.postDelayed(()->{if(activeBrowse(b)&&!b.failed)loadMoreMovies(b);},500);}
         });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.loading=false;b.failed=true;b.more.setEnabled(true);b.more.setText("Retry loading more");b.message.setText("Loading failed • "+movieError(e)+" • Tap to retry");});}});
     }
     private void loadGlobalMovieSearch(MovieBrowse b){
@@ -1631,7 +1633,7 @@ public class MainActivity extends Activity {
     private void rebuildCategories(){
         rebuildingCategories=true;categoryIds.clear();
         ArrayList<String> labels=new ArrayList<>();categoryIds.add("");labels.add("All channels");categoryIds.add("@fav");labels.add("★ Favourites");
-        if(client!=null){for(Map.Entry<String,String> entry:client.genres.entrySet()){if(hiddenGenres.contains(entry.getKey()))continue;boolean tamil=false;for(PortalClient.Channel c:channels){if(entry.getKey().equals(c.genre)&&packageMatch(c,"tamil")){tamil=true;break;}}if(!tamil)continue;categoryIds.add(entry.getKey());labels.add(entry.getValue());}
+        if(client!=null){Set<String> tamilGenres=new HashSet<>();for(PortalClient.Channel c:channels)if(packageMatch(c,"tamil"))tamilGenres.add(c.genre);for(Map.Entry<String,String> entry:client.genres.entrySet()){if(hiddenGenres.contains(entry.getKey())||!tamilGenres.contains(entry.getKey()))continue;categoryIds.add(entry.getKey());labels.add(entry.getValue());}
             Set<String> known=new HashSet<>(categoryIds);for(PortalClient.Channel c:channels)if(packageMatch(c,"tamil")&&!c.genre.isEmpty()&&!hiddenGenres.contains(c.genre)&&known.add(c.genre)){categoryIds.add(c.genre);labels.add("Category "+c.genre);}}
         ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);categories.setAdapter(a);categories.setSelection(0);rebuildingCategories=false;refreshPackageCounts();
@@ -1772,7 +1774,8 @@ public class MainActivity extends Activity {
         if(url.regionMatches(true,0,"http://",0,7)&&!httpPlaybackAccepted){acceptNetworkNotice(choose);return;}
         choose.run();
     }
-    private void playStream(String url,String name){playbackDetails="Engine: Media3 ExoPlayer\nPreparing…";labPlaybackStart=android.os.SystemClock.elapsedRealtime();labBufferStart=0;labReady=false;IntelligenceLab.event("playback","prepare","");IntelligenceLab.memory();if(("TV".equals(screen)||"Favorite".equals(screen))&&tvBrowsing){video.setVisibility(View.VISIBLE);if(tvPreviewName!=null){tvPreviewName.setText(name);tvPreviewInfo.setText("Live channel • OK for fullscreen • EPG for programme guide");tvPreviewArtwork.setVisibility(View.GONE);}video.setUseController(!previewLayout());fullscreenButton.setVisibility(View.VISIBLE);guideButton.setVisibility(selected!=null?View.VISIBLE:View.GONE);}if(player==null){player=new ExoPlayer.Builder(this).setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(15000,45000,1000,2500).build()).setMediaSourceFactory(new DefaultMediaSourceFactory(this).setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(3){@Override public long getRetryDelayMsFor(LoadErrorHandlingPolicy.LoadErrorInfo info){int code=streamHttpStatus(info.exception);if(code==401||code==403||code==429||info.errorCount>3)return C.TIME_UNSET;return super.getRetryDelayMsFor(info);}})).build();player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredAudioLanguages("ta","tam").build());video.setPlayer(player);player.addListener(new Player.Listener(){
+    private void playStream(String url,String name){try{preparePlayback(url,name);}catch(RuntimeException e){releasePlayback();status.setText("Playback could not start. Select another channel or retry.");}catch(OutOfMemoryError e){artworkCache.evictAll();releasePlayback();status.setText("Device memory low. Please retry playback.");}}
+    private void preparePlayback(String url,String name){playbackDetails="Engine: Media3 ExoPlayer\nPreparing…";labPlaybackStart=android.os.SystemClock.elapsedRealtime();labBufferStart=0;labReady=false;IntelligenceLab.event("playback","prepare","");IntelligenceLab.memory();if(("TV".equals(screen)||"Favorite".equals(screen))&&tvBrowsing){video.setVisibility(View.VISIBLE);if(tvPreviewName!=null){tvPreviewName.setText(name);tvPreviewInfo.setText("Live channel • OK for fullscreen • EPG for programme guide");tvPreviewArtwork.setVisibility(View.GONE);}video.setUseController(!previewLayout());fullscreenButton.setVisibility(View.VISIBLE);guideButton.setVisibility(selected!=null?View.VISIBLE:View.GONE);}if(player==null){player=new ExoPlayer.Builder(this).setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(8000,22000,1000,2000).setTargetBufferBytes(24*1024*1024).setPrioritizeTimeOverSizeThresholds(false).build()).setMediaSourceFactory(new DefaultMediaSourceFactory(this).setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(3){@Override public long getRetryDelayMsFor(LoadErrorHandlingPolicy.LoadErrorInfo info){int code=streamHttpStatus(info.exception);if(code==401||code==403||code==429||info.errorCount>3)return C.TIME_UNSET;return super.getRetryDelayMsFor(info);}})).build();player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredAudioLanguages("ta","tam").build());video.setPlayer(player);player.addListener(new Player.Listener(){
             @Override public void onPlayerError(PlaybackException e){IntelligenceLab.event("playback","player_error","code="+e.errorCode+";name="+IntelligenceLab.codec(e.getErrorCodeName()));int code=streamHttpStatus(e);String message=code==401||code==403?"Provider denied stream access (HTTP "+code+"). Choose another authorized channel or contact provider.":code==429?"Provider rate limit. Stop and retry later.":code>0?"Playback HTTP "+code:"Playback failed: "+e.getErrorCodeName();playbackDetails=message;status.setText(message);if(movieDialog!=null||liveDialogOpen())Toast.makeText(MainActivity.this,message,Toast.LENGTH_LONG).show();}
             @Override public void onPlaybackStateChanged(int state){
                 long now=android.os.SystemClock.elapsedRealtime();
@@ -1787,6 +1790,8 @@ public class MainActivity extends Activity {
                 for(androidx.media3.common.Tracks.Group group:tracks.getGroups())for(int i=0;i<group.length;i++)if(group.isTrackSelected(i)){androidx.media3.common.Format f=group.getTrackFormat(i);IntelligenceLab.event("playback","selected_track","mime="+IntelligenceLab.codec(f.sampleMimeType)+";codecs="+IntelligenceLab.codec(f.codecs)+";width="+f.width+";height="+f.height+";bitrate="+f.bitrate+";channels="+f.channelCount+";sample_rate="+f.sampleRate);}
             }
         });} player.setMediaItem(MediaItem.fromUri(url));player.prepare();player.play();status.setText("Playing: "+name);if(!liveDialogOpen()){if(previewLayout()&&tvBrowsing)list.requestFocus();else video.requestFocus();}}
+    private void releasePlayback(){if(player!=null){ExoPlayer old=player;player=null;try{video.setPlayer(null);old.release();}catch(RuntimeException ignored){}}}
+    @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){artworkCache.evictAll();}else{artworkCache.trimToSize(artworkCache.maxSize()/2);}}
     private void resumeSavedStartup(){
         if(!foreground||introPending||welcomeIntro!=null||isFinishing()||isDestroyed())return;
         if(movieBrowse!=null&&!movieBrowse.failed)loadMoreMovies(movieBrowse);
@@ -1805,6 +1810,6 @@ public class MainActivity extends Activity {
             try{welcomeIntro.show();}catch(RuntimeException e){welcomeIntro=null;resumeSavedStartup();}
         }else resumeSavedStartup();
     }
-    @Override protected void onStop(){foreground=false;startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
-    @Override protected void onDestroy(){if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
+    @Override protected void onStop(){foreground=false;startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();releasePlayback();artworkCache.trimToSize(artworkCache.maxSize()/2);video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
+    @Override protected void onDestroy(){if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();releasePlayback();worker.shutdownNow();artworkWorker.shutdownNow();artworkPending.clear();artworkFailures.clear();artworkCache.evictAll();super.onDestroy();}
 }
