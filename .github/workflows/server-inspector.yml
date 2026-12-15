@@ -24,9 +24,9 @@ jobs:
       - name: Build standalone collector
         run: gradle -p server-inspector assembleDebug --no-daemon
       - name: Name APK
-        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-Server-Inspector-1.0.apk
+        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-Deep-Server-Pull-2.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-Server-Inspector-1.0
-          path: JB-Server-Inspector-1.0.apk
+          name: JB-Deep-Server-Pull-2.0
+          path: JB-Deep-Server-Pull-2.0.apk
           if-no-files-found: error
