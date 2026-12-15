@@ -22,10 +22,10 @@ public class InspectorActivity extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);int p=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);scroll.addView(root);setContentView(scroll);
         TextView t=new TextView(this);t.setText("JB Deep Server Pull 2.0");t.setTextSize(26);root.addView(t);
-        TextView info=new TextView(this);info.setText("Read-only authorized audit • Runs with screen off • Checkpoints after each catalog list • Re-enter the same portal and assigned MAC to resume. No account secrets or stream URLs are exported. Review reports before sharing.");root.addView(info);
+        TextView info=new TextView(this);info.setText("Tamil-only authorized audit • Runs with screen off • Checkpoints after each catalog list • Re-enter the same portal and assigned MAC to resume. No account secrets or stream URLs are exported. Review reports before sharing.");root.addView(info);
         endpoint=edit(root,"Exact approved portal API URL (HTTPS preferred)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);mac=edit(root,"Assigned MAC (XX:XX:XX:XX:XX:XX)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         budget=edit(root,"Requests per session (10–20000)",InputType.TYPE_CLASS_NUMBER);budget.setText("1500");
-        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Tamil episodes first","Tamil catalog only","All catalog & series","Live TV / EPG only"}));root.addView(mode);
+        mode=new Spinner(this);mode.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Tamil episodes first","Tamil movies & catalog only","Tamil complete catalog & series","Tamil live TV / EPG only"}));root.addView(mode);
         deep=check(root,"Walk show → season → episode lists",true);details=check(root,"Exact episode detail requests",true);epg=check(root,"Short EPG sample (up to 50 channels)",false);wifi=check(root,"Wi-Fi only",true);http=check(root,"Allow unencrypted HTTP (network exposure risk)",false);
         start=new Button(this);start.setText("START NEW SCAN");root.addView(start);resume=new Button(this);resume.setText("RESUME CHECKPOINT");root.addView(resume);stop=new Button(this);stop.setText("STOP & SAVE PROGRESS");root.addView(stop);export=new Button(this);export.setText("EXPORT INTELLIGENCE ZIP");root.addView(export);status=new TextView(this);root.addView(status);
         start.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("New scan").setMessage("Replace the previous private scan? Export it first if needed.").setNegativeButton("Cancel",null).setPositiveButton("Start",(d,w)->launch(false)).show());
@@ -167,7 +167,7 @@ public class InspectorActivity extends Activity {
         static int depth(Node n){return !n.episode.equals("0")?3:!n.season.equals("0")?2:!n.movie.equals("0")?1:0;}
         String run(File dir,boolean descend,boolean detail,boolean withEpg,boolean again,int scanMode,boolean wifi,android.content.Context ctx)throws Exception{
             mode=scanMode;wifiOnly=wifi;context=ctx;stateFile=new File(dir,"audit.state");File log=new File(dir,"audit.jsonl");File summary=new File(dir,"audit-summary.json");
-            identity=hash(uri.toString()+"|"+mac+"|"+mode+"|"+descend+"|"+detail+"|"+withEpg);
+            identity=hash("tamil-only-v1|"+uri.toString()+"|"+mac+"|"+mode+"|"+descend+"|"+detail+"|"+withEpg);
             if(again){restore(log);}else{new android.util.AtomicFile(stateFile).delete();if(log.exists()&&!log.delete())throw new IOException();if(summary.exists())summary.delete();}
             String reason="Selected scan finished";boolean finished=false;
             try(FileOutputStream f=new FileOutputStream(log,true)){
@@ -180,19 +180,19 @@ public class InspectorActivity extends Activity {
                     request("stb","get_profile","",false);
                     if(!initialized){
                         Object genres=request("itv","get_genres","",true);JSONArray g=rows(genres);
-                        if(g!=null)for(int i=0;i<g.length();i++)line(obj("kind","tv_category","row",safe(g.opt(i),0)));
-                        Object channels=request("itv","get_all_channels","",true);JSONArray ch=rows(channels);
+                        HashSet<String> tamilGenres=new HashSet<>();if(g!=null)for(int i=0;i<g.length();i++){JSONObject cat=g.optJSONObject(i);if(cat==null||!tamil(cat))continue;String gid=id(cat,"id");if(!gid.isEmpty()){tamilGenres.add(gid);line(obj("kind","tv_category","row",safe(cat,0)));}}
+                        Object channels=request("itv","get_all_channels","",true);JSONArray allChannels=rows(channels),ch=new JSONArray();if(allChannels!=null)for(int i=0;i<allChannels.length();i++){JSONObject row=allChannels.optJSONObject(i);if(row==null)continue;String gid=id(row,"tv_genre_id","genre_id");if(tamilGenres.contains(gid)||tamil(row)||row.optString("language","").toLowerCase(Locale.ROOT).matches("ta|tam|tamil|தமிழ்"))ch.put(row);}
                         if(ch!=null)for(int i=0;i<ch.length();i++)line(obj("kind","channel","row",safe(ch.opt(i),0)));
                         if(mode!=3){
                             Object cats=request("vod","get_categories","",true);JSONArray ca=rows(cats);
                             if(ca==null)throw new End("VOD category list unsupported");
                             ArrayList<JSONObject> categories=new ArrayList<>();
-                            for(int i=0;i<ca.length();i++){JSONObject c=ca.optJSONObject(i);if(c!=null){line(obj("kind","vod_category","row",safe(c,0)));categories.add(c);}}
+                            for(int i=0;i<ca.length();i++){JSONObject c=ca.optJSONObject(i);if(c!=null&&tamil(c)){line(obj("kind","vod_category","row",safe(c,0)));categories.add(c);}}
                             categories.sort((a,b)->Boolean.compare(tamil(b),tamil(a)));
                             if(mode==0)categories.sort((a,b)->Integer.compare(rank(a),rank(b)));
-                            for(JSONObject c:categories){if((mode==0||mode==1)&&!tamil(c))continue;String cid=id(c,"id");if(!cid.isEmpty()&&!cid.equals("0"))enqueue(new Node(cid,"0","0","0"));}
+                            for(JSONObject c:categories){if(!tamil(c))continue;String cid=id(c,"id");if(!cid.isEmpty()&&!cid.equals("0"))enqueue(new Node(cid,"0","0","0"));}
                         }
-                        if(withEpg&&ch!=null)for(int i=0;i<Math.min(ch.length(),50);i++){JSONObject c=ch.optJSONObject(i);if(c==null)continue;String cid=id(c,"id");if(cid.isEmpty())continue;
+                        if((withEpg||mode==3)&&ch!=null)for(int i=0;i<Math.min(ch.length(),50);i++){JSONObject c=ch.optJSONObject(i);if(c==null)continue;String cid=id(c,"id");if(cid.isEmpty())continue;
                             try{Object guide=request("itv","get_short_epg","&ch_id="+enc(cid)+"&size=5",true);line(obj("kind","epg","channel",cid,"payload",safe(guide,0)));}
                             catch(End e){throw e;}catch(Exception e){incomplete=true;line(obj("kind","epg_unavailable","channel",cid,"error",e.getClass().getSimpleName()));}}
                         initialized=true;checkpoint();
@@ -211,7 +211,7 @@ public class InspectorActivity extends Activity {
                 }catch(End e){reason=e.getMessage();}catch(Exception e){reason="Request or response failed ("+e.getClass().getSimpleName()+")";}
                 finally{token=null;journal.flush();f.getFD().sync();}
             }
-            JSONObject report=obj("format_version",2,"requests_this_session",calls,"http_errors",errors,"records",records,"committed_bytes",committedBytes,"scheduled_lists",queue.size(),"completed_list_attempts",completed.size(),"finished_selected_scope",finished,"status",reason,"mode",mode,"show_hierarchy",descend,"exact_episode_details",detail,"epg_sample",withEpg,"note","Resume is at completed-list boundaries; partial last list may be scanned again. No admin access, stream URLs or playback testing. Numeric IDs only. Failed list attempts are reported, not retried automatically.");
+            JSONObject report=obj("format_version",2,"scope","Tamil-labeled content only","requests_this_session",calls,"http_errors",errors,"records",records,"committed_bytes",committedBytes,"scheduled_lists",queue.size(),"completed_list_attempts",completed.size(),"finished_selected_scope",finished,"status",reason,"mode",mode,"show_hierarchy",descend,"exact_episode_details",detail,"epg_sample",withEpg||mode==3,"note","Resume is at completed-list boundaries; partial last list may be scanned again. No admin access, stream URLs or playback testing. Numeric IDs only. Failed list attempts are reported, not retried automatically.");
             try(FileOutputStream s=new FileOutputStream(summary)){s.write(report.toString(2).getBytes(StandardCharsets.UTF_8));}
             return (finished?"Selected audit complete. ":"Partial audit saved. ")+reason+" — "+calls+" requests, "+records+" records.";
         }
