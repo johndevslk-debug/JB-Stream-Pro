@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.5.2 prototype
+# JB Stream Pro — 0.5.3 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -84,3 +84,6 @@ Tamil welcome and diaspora-friendly tagline, bilingual TV navigation and categor
 
 ## 0.5.2 Tamil tiger welcome
 Cold launch displays a 2.6-second skippable original animated tiger GIF and gold வாழ்க தமிழ் text, with a separately bundled synthetic roar sound at reduced volume using media audio focus. Both welcome animation and roar can be disabled in Settings. The app then starts its saved authorized connection and startup mode; playback never intentionally overlaps the intro. All assets are original stylized graphics and synthesized sound, not a real tiger recording. Device sound and animation still require testing.
+
+## 0.5.3 Branded opening screen
+Replaces tiger GIF and roar with a silent, skippable 2.6-second opening screen. Add the approved original PNG as app/src/main/res/drawable/welcome_screen.png; the app preserves its full aspect ratio on TV and phone. Until that file is uploaded, a simple dark text-and-progress fallback is shown. The exact PNG has a static loading graphic. Existing portal, startup preferences and browsing behavior are unchanged. Device testing is still required.
