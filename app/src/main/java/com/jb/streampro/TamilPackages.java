@@ -16,13 +16,21 @@ final class TamilPackages {
     private static boolean ibc(String n){return any(n,"ibc","ibc bakthi");}
     private static boolean nonstop(String n,String category){return any(category,"24x7","24 7","24hrs","24 hours")||any(n,"cinemania","tamil actors","tamil cinema","tamil new release cinema","tamil now in cinema");}
     private static boolean foreignKtv(String n){return any(n,"ktv")&&any(n,"kw","kuwait","kuwaiti","ethra","ethraa","ithra","ithraa");}
-    static boolean excludedFromTamil(String name,String category,String language){String n=normalized(name),g=normalized(category),l=normalized(language);return foreignKtv(n)||(any(n,"ktv")&&any(g,"kuwait","kuwaiti","arabic","arab"))||(!any(l,"tamil","tam","ta","தமிழ்")&&any(l,"arabic","ara","ar"));}
+    private static boolean foreignLanguage(String v){return any(v,"arabic","ara","ar","telugu","malayalam","kannada","hindi","bengali","punjabi","urdu","sinhala","portuguese","portugal","spanish","french","marathi","gujarati","odia","english");}
+    private static boolean tamilLabel(String v){return any(v,"tamil","tam","ta","தமிழ்","tamizh","thamizh");}
+    private static boolean excluded(String n,String g,String l){
+        if(foreignKtv(n)||(any(n,"ktv")&&any(g,"kuwait","kuwaiti","arabic","arab")))return true;
+        if(any(n,"tvi ficcao","tvi reality","tvi africa","tvi fic o")||any(n,"raj news mal","raj news kannada","raj news telugu"))return true;
+        if(!tamilLabel(l)&&foreignLanguage(l))return true;
+        if(!tamilLabel(l)&&!tamilLabel(n)&&!tamilLabel(g)&&foreignLanguage(g))return true;
+        return false;
+    }
+    static boolean excludedFromTamil(String name,String category,String language){return excluded(normalized(name),normalized(category),normalized(language));}
     private static boolean tamil(String n,String category,String language){
-        if(foreignKtv(n)||(any(n,"ktv")&&any(category,"kuwait","kuwaiti","arabic","arab")))return false;
-        if(!any(language,"tamil","tam","ta","தமிழ்")&&any(language,"arabic","ara","ar"))return false;
-        if(any(language,"tamil","tam","ta","தமிழ்"))return true;
+        if(excluded(n,category,language))return false;
+        if(tamilLabel(language))return true;
         if(any(language,"english","hindi","telugu","malayalam","kannada","bengali","sinhala"))return false;
-        if(any(category,"tamil","tam","தமிழ்")||any(n,"tamil","tam","தமிழ்"))return true;
+        if(tamilLabel(category)||tamilLabel(n))return true;
         return sun(n)||vijay(n)||zee(n)||colors(n)||jaya(n)||raj(n)||kalaignar(n)||ibc(n)||any(n,"tamil one","tvi","tet","eet tv","tune 6","puthiya thalaimurai","thanthi tv","makkal tv","captain tv","captain news","aathi tv","polimer news");
     }
     static final String[] IDS={"sun","vijay","zee","colors","jaya","raj","kalaignar","ibc","music","news","cinema","comedy","canada","devotional","sports","tamil"};
