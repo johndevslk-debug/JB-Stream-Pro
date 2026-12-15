@@ -1374,6 +1374,13 @@ public class MainActivity extends Activity {
         find.setOnClickListener(v->searchAction.run());searchAction.run();
     }
     private void loadArtwork(PortalClient active,PortalClient.Movie movie,ImageView image){loadArtworkUrl(active.posterUrl(movie),image,false);}
+    private java.io.File artworkDiskFile(String key){
+        try{byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder id=new StringBuilder();for(byte x:digest)id.append(String.format(Locale.ROOT,"%02x",x&255));java.io.File dir=new java.io.File(getCacheDir(),"poster-thumbs-v1");if(!dir.isDirectory()&&!dir.mkdirs())return null;return new java.io.File(dir,id+".webp");}catch(Exception e){return null;}
+    }
+    private synchronized void saveArtworkThumb(java.io.File path,android.graphics.Bitmap bitmap){
+        if(path==null||bitmap==null)return;android.util.AtomicFile file=new android.util.AtomicFile(path);java.io.FileOutputStream out=null;try{out=file.startWrite();if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.WEBP,74,out))throw new java.io.IOException("Could not save poster");file.finishWrite(out);}catch(Exception e){if(out!=null)file.failWrite(out);return;}
+        java.io.File[] all=path.getParentFile().listFiles((dir,name)->name.endsWith(".webp"));if(all==null)return;long size=0;for(java.io.File item:all)size+=item.length();if(size>24L*1024*1024||all.length>1000){java.util.Arrays.sort(all,java.util.Comparator.comparingLong(java.io.File::lastModified));int count=all.length;for(java.io.File item:all){if(size<=24L*1024*1024&&count<=1000)break;if(item.equals(path))continue;long bytes=item.length();if(item.delete()){size-=bytes;count--;}}}
+    }
     private void loadArtworkUrl(String url,ImageView image,boolean keepFallback){loadArtworkUrl(url,image,keepFallback,320,480);}
     private void loadArtworkUrl(String url,ImageView image,boolean keepFallback,int maxW,int maxH){
         if(url==null||url.isEmpty()||(!httpPlaybackAccepted&&url.startsWith("http:"))){image.setTag(null);if(!keepFallback)image.setImageDrawable(null);return;}
@@ -1386,15 +1393,17 @@ public class MainActivity extends Activity {
         if(artworkPending.size()>=24)return;
         pending=new ArrayList<>();pending.add(new java.lang.ref.WeakReference<>(image));artworkPending.put(key,pending);
         try{artworkWorker.execute(()->{
-            java.net.HttpURLConnection conn=null;android.graphics.Bitmap result=null;
+            java.net.HttpURLConnection conn=null;android.graphics.Bitmap result=null;java.io.File disk=artworkDiskFile(key);
             try{
-                conn=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();conn.setConnectTimeout(3500);conn.setReadTimeout(5000);conn.setInstanceFollowRedirects(false);
+                if(disk!=null&&disk.isFile()&&disk.length()<1024*1024){android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inPreferredConfig=android.graphics.Bitmap.Config.RGB_565;result=android.graphics.BitmapFactory.decodeFile(disk.getAbsolutePath(),options);if(result!=null)disk.setLastModified(System.currentTimeMillis());}
+                if(result==null){conn=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();conn.setConnectTimeout(3500);conn.setReadTimeout(5000);conn.setInstanceFollowRedirects(false);
                 if(conn.getResponseCode()==200){
                     java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
                     try(java.io.InputStream in=conn.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(Thread.currentThread().isInterrupted())return;if(out.size()+n>2*1024*1024)throw new java.io.IOException("Artwork too large");out.write(buf,0,n);}}
                     byte[] bytes=out.toByteArray();android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
                     if(opts.outWidth>0&&opts.outHeight>0&&opts.outWidth<=16384&&opts.outHeight<=16384){opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>maxW||opts.outHeight/opts.inSampleSize>maxH)opts.inSampleSize*=2;opts.inJustDecodeBounds=false;opts.inPreferredConfig=android.graphics.Bitmap.Config.RGB_565;result=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);}
                 }
+                if(result!=null)saveArtworkThumb(disk,result);}
             }catch(Exception ignored){}catch(OutOfMemoryError ignored){}finally{if(conn!=null)conn.disconnect();}
             final android.graphics.Bitmap bmp=result;
             runOnUiThread(()->{List<java.lang.ref.WeakReference<ImageView>> targets=artworkPending.remove(key);if(isDestroyed()||targets==null)return;if(bmp==null){artworkFailures.put(key,android.os.SystemClock.elapsedRealtime());return;}artworkCache.put(key,bmp);for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(view!=null&&key.equals(view.getTag())&&view.isAttachedToWindow())view.setImageBitmap(bmp);}});
@@ -1697,7 +1706,7 @@ public class MainActivity extends Activity {
             if(player!=null)player.stop();
             client=null;organizedClient=null;organizedVod=Collections.emptyMap();organizedAt=0;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";
             rebuildCategories();filter();busy(false);refreshHome();
-            if(connectAfter)connectPortal(url,m);else status.setText("Portal configuration saved.");
+            if(connectAfter){showPage("Home");openCachedStartup();}else status.setText("Portal configuration saved.");
         });
     }
     private static final long TV_CACHE_TTL=86400000L,VOD_CACHE_TTL=21600000L;
