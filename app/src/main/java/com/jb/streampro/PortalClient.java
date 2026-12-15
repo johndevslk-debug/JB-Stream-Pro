@@ -136,15 +136,12 @@ final class PortalClient {
         String scheme=stream.getScheme()==null?"missing":stream.getScheme().toUpperCase(Locale.ROOT);
         String host=stream.getHost()==null?"missing":stream.getHost();
         if(stream.getUserInfo()!=null)throw new IOException("Provider playback link contains embedded credentials; ask for a supported URL without user info.");
-        if ("http".equalsIgnoreCase(new URI(endpoint).getScheme()) && "http".equalsIgnoreCase(stream.getScheme()) && "new.gprod.co".equalsIgnoreCase(stream.getHost())) return stream.toString();
-        if("https".equalsIgnoreCase(stream.getScheme())&&stream.getHost()!=null)return validateStream(value);
-        if("http".equalsIgnoreCase(stream.getScheme())&&stream.getHost()!=null)
-            throw new IOException("Stream host: "+host+" (HTTP). Cleartext playback blocked. Ask provider for its HTTPS stream or confirmation of the authorized host.");
+        if(("http".equalsIgnoreCase(stream.getScheme())||"https".equalsIgnoreCase(stream.getScheme()))&&stream.getHost()!=null)return validateStream(value);
         throw new IOException("Unsupported playback URL. Scheme: "+scheme+". Host: "+host+". Ask provider for a compatible stream.");
     }
     static String validateStream(String value) throws Exception {
         URI u=new URI(value.trim());
-        if(!"https".equalsIgnoreCase(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null) throw new IOException("Playback requires HTTPS or an approved same-host HTTP portal stream.");
+        if((!"https".equalsIgnoreCase(u.getScheme())&&!"http".equalsIgnoreCase(u.getScheme()))||u.getHost()==null||u.getUserInfo()!=null) throw new IOException("Enter a valid HTTP or HTTPS stream URL without embedded user info.");
         return u.toString();
     }
 }

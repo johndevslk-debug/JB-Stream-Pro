@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
     private final Map<String,Button> tabs=new LinkedHashMap<>();
     private String screen="Home";
     private boolean favouritesOnly=false, compact=false, hideRadio=false;
+    private boolean httpPlaybackAccepted=false;
     private final Set<String> hiddenGenres=new HashSet<>();
     private static final int BG=0xff000000,SURFACE=0xff111111,ALT=0xff1b1b1b,BORDER=0xff2a2a2a,ACCENT=0xff55a7ff,FG=0xfff3f6fb,MUTED=0xff91a1bd;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -115,8 +116,8 @@ public class MainActivity extends Activity {
         generateMacButton=button("Generate MAC");macActions.addView(generateMacButton,new LinearLayout.LayoutParams(0,-2,1));generateMacButton.setOnClickListener(v->generateVirtualMac());
         copyMacButton=button("Copy MAC");macActions.addView(copyMacButton,new LinearLayout.LayoutParams(0,-2,1));copyMacButton.setOnClickListener(v->copyVirtualMac());
         connect=button("Connect");primary(connect);add(settings,connect);connect.setOnClickListener(v->connect());
-        direct=input("Authorized HTTPS stream URL");direct.setInputType(17);direct.setSaveEnabled(false);add(settings,direct);
-        play=button("Play direct stream");add(settings,play);play.setOnClickListener(v->{try{String url=PortalClient.validateStream(direct.getText().toString());showPage("TV");startPlayback(url,"Direct stream");}catch(Exception e){status.setText("Enter a valid HTTPS stream URL.");}});
+        direct=input("Authorized HTTP / HTTPS stream URL");direct.setInputType(17);direct.setSaveEnabled(false);add(settings,direct);
+        play=button("Play direct stream");add(settings,play);play.setOnClickListener(v->{try{String url=PortalClient.validateStream(direct.getText().toString());showPage("TV");startPlayback(url,"Direct stream");}catch(Exception e){status.setText("Enter a valid HTTP or HTTPS stream URL.");}});
         nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(0,dp(4),0,0);root.addView(nav,new LinearLayout.LayoutParams(-1,dp(64)));
         String[] labels={"Home","TV","Movies","Radio","Series","Favorite","Offline"};
         String[] symbols={"⌂","▣","▶","♫","▤","☆","↓"};
@@ -145,13 +146,13 @@ public class MainActivity extends Activity {
         if(live){categories.setSelection(0);filter();return;}
         pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
         if("Portals".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("Add Portal, M3U, or Xtream",20));TextView hint=text("Stalker / MAG and direct HTTPS streams are supported. M3U playlists and Xtream are not implemented yet.",13);hint.setTextColor(MUTED);c.addView(hint);
+            LinearLayout c=card(body);c.addView(heading("Add Portal, M3U, or Xtream",20));TextView hint=text("Stalker / MAG and direct HTTP / HTTPS streams are supported. M3U playlists and Xtream are not implemented yet.",13);hint.setTextColor(MUTED);c.addView(hint);
             if(settings.getParent()!=null)((android.view.ViewGroup)settings.getParent()).removeView(settings);c.addView(settings);settings.setVisibility(View.VISIBLE);
         }else if("Settings".equals(target)){
             LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal / M3U / Xtream",()->showPage("Portals"));action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.2.0",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.2.1",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -212,7 +213,17 @@ public class MainActivity extends Activity {
     }
     private void resolve(PortalClient.Channel channel){PortalClient active=client;if(active==null)return;busy(true);status.setText("Opening channel…");worker.execute(()->{try{String url=active.resolve(channel);runOnUiThread(()->{if(isDestroyed())return;selected=channel;busy(false);startPlayback(url,channel.name);});}catch(Exception e){fail(e);}});}
     private void fail(Exception e){String message=e instanceof java.io.IOException?e.getMessage():"Unsupported portal response or invalid configuration.";if(message==null||message.contains("http://")||message.contains("https://"))message="Connection failed. Check the approved endpoint and account.";final String safe=message;runOnUiThread(()->{if(isDestroyed())return;status.setText(safe);busy(false);});}
-    private void startPlayback(String url,String name){if(player==null){player=new ExoPlayer.Builder(this).build();video.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlayerError(PlaybackException e){status.setText("Playback failed: "+e.getErrorCodeName());}});} player.setMediaItem(MediaItem.fromUri(url));player.prepare();player.play();status.setText("Playing: "+name);video.requestFocus();}
+    private void startPlayback(String url,String name){
+        if(url.regionMatches(true,0,"http://",0,7)&&!httpPlaybackAccepted){
+            new android.app.AlertDialog.Builder(this).setTitle("Unencrypted streaming")
+                .setMessage("Your stream uses HTTP. Video URLs and any credentials in them can be visible to network observers. Use HTTPS when available. Continue with your authorized streams on a trusted network for this app session?")
+                .setNegativeButton("Cancel",(d,w)->status.setText("Playback cancelled."))
+                .setPositiveButton("Play",(d,w)->{httpPlaybackAccepted=true;playStream(url,name);}).show();
+            return;
+        }
+        playStream(url,name);
+    }
+    private void playStream(String url,String name){if(player==null){player=new ExoPlayer.Builder(this).build();video.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlayerError(PlaybackException e){status.setText("Playback failed: "+e.getErrorCodeName());}});} player.setMediaItem(MediaItem.fromUri(url));player.prepare();player.play();status.setText("Playing: "+name);video.requestFocus();}
     @Override protected void onStop(){if(player!=null){video.setPlayer(null);player.release();player=null;}super.onStop();}
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 }
