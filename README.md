@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.4.2 prototype
+# JB Stream Pro — 0.4.3 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -72,3 +72,6 @@ Every existing movie catalogue opens with Recently added first selected by defau
 
 ## 0.4.2 cinematic TV movie catalogue
 Google TV category lists use a recycled five-column poster grid, selection counter, focused movie details at right, sort/search controls and direct playback. Poster URLs and metadata are taken from authorized provider catalogue responses; no external movie database or invented artwork. Bounded image cache, separate image executor, no auth headers forwarded to artwork URLs. Missing artwork/metadata use placeholders. Continuous pagination and default date-added ordering retained; phone catalogue unchanged. Physical TV testing required.
+
+## 0.4.3 larger VOD requests and complete TV catalogue loading
+Request up to 200 items per page with explicit standard VOD list parameters and recognize page_size/items_per_page/limit and last_page/max_page metadata. TV continues fetching while the category is open, yielding between requests and stopping on repeated/empty pages or confirmed final metadata. Diagnostics show last response count, server total and page number. Server may cap page size or reject parameters; no live provider verification. No authentication changes. Existing sorting and category layout retained.

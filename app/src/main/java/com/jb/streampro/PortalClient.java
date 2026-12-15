@@ -140,8 +140,8 @@ final class PortalClient {
     }
     static final class MoviePage {
         final List<Movie> rows; final boolean more,hasAddedDates;
-        final int total,rawCount;final String pageKey;
-        MoviePage(List<Movie> rows,boolean more,boolean hasAddedDates,int total,int rawCount,String pageKey){this.rows=rows;this.more=more;this.hasAddedDates=hasAddedDates;this.total=total;this.rawCount=rawCount;this.pageKey=pageKey;}
+        final int total,rawCount,pageSize,lastPage;final String pageKey;
+        MoviePage(List<Movie> rows,boolean more,boolean hasAddedDates,int total,int rawCount,int pageSize,int lastPage,String pageKey){this.rows=rows;this.more=more;this.hasAddedDates=hasAddedDates;this.total=total;this.rawCount=rawCount;this.pageSize=pageSize;this.lastPage=lastPage;this.pageKey=pageKey;}
     }
     private void requireSession() throws IOException {
         if(token==null||token.isEmpty())throw new IOException("Connect your authorized portal first.");
@@ -160,8 +160,10 @@ final class PortalClient {
         if(movie.poster.isEmpty())return "";
         try{URI u=new URI(endpoint).resolve(movie.poster);if(u.getHost()==null||u.getUserInfo()!=null||(!"https".equalsIgnoreCase(u.getScheme())&&!"http".equalsIgnoreCase(u.getScheme())))return "";return u.toString();}catch(Exception e){return "";}
     }
+    private static int positiveMetadata(JSONObject o,String... names){if(o!=null)for(String name:names){int n=o.optInt(name,-1);if(n>0)return n;}return -1;}
     MoviePage movies(String category,String search,int page,boolean newestFirst) throws Exception {
-        requireSession();Object obj=call("vod","get_ordered_list","&category="+enc(category)+"&search="+enc(search)+"&p="+page+(newestFirst?"&sortby=added":""));
+        requireSession();String parameters="&movie_id=0&season_id=0&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+(search.isEmpty()?"":"&search="+enc(search))+(newestFirst?"&sortby=added":"");
+        Object obj=call("vod","get_ordered_list",parameters);
         JSONObject envelope=obj instanceof JSONObject?(JSONObject)obj:null;
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:envelope==null?null:envelope.optJSONArray("data");
         if(rows==null)throw new IOException("Provider did not return a supported movie list.");
@@ -172,6 +174,8 @@ final class PortalClient {
             if(o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series","")))continue;
             result.add(new Movie(o));}
         int total=envelope==null?-1:envelope.optInt("total_items",-1);
+        int pageSize=positiveMetadata(envelope,"max_page_items","page_size","items_per_page","limit");
+        int lastPage=positiveMetadata(envelope,"last_page","max_page");
         // Some portals return bare arrays or unreliable total/page-size metadata.
         // Probe successive pages until empty or repeated; do not infer an end from a short page.
         boolean more=rows.length()>0;
@@ -179,7 +183,7 @@ final class PortalClient {
         String pageKey=rawKeys.toString();
         boolean dates=!result.isEmpty();for(Movie m:result)if(m.added<=0){dates=false;break;}
         if(newestFirst&&dates)result.sort((a,b)->Long.compare(b.added,a.added));
-        return new MoviePage(result,more,dates,total,rows.length(),pageKey);
+        return new MoviePage(result,more,dates,total,rows.length(),pageSize,lastPage,pageKey);
     }
     String resolveMovie(Movie movie) throws Exception {
         requireSession();

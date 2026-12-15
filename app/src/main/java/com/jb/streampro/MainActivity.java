@@ -377,7 +377,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.4.2",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.4.3",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -570,14 +570,14 @@ public class MainActivity extends Activity {
         final boolean newestFirst;
         GridView grid;BaseAdapter adapter;TextView counter;int selectedIndex;
         boolean allDates=true;
-        int next=1,loaded=0,total=-1,raw=0;boolean loading=false,ended=false,failed=false;
+        int next=1,loaded=0,total=-1,raw=0,lastRaw=0,pageSize=-1,lastPage=-1;boolean loading=false,ended=false,failed=false;
         MovieBrowse(PortalClient active,String category,String query,LinearLayout results,TextView message,Button more,boolean newestFirst){
             this.active=active;this.category=category;this.query=query;this.results=results;this.message=message;this.more=more;this.newestFirst=newestFirst;
         }
     }
     private boolean activeBrowse(MovieBrowse b){return !isDestroyed()&&movieBrowse==b&&client==b.active&&"Movies".equals(screen);}
     private String movieCount(MovieBrowse b){
-        return b.loaded+" movies loaded"+(b.total>=0?" • Server reports "+b.total+" entries":"");
+        return b.loaded+" movies loaded"+(b.total>=0?" / "+b.total+" server entries":"")+" • Page "+(b.next-1)+(b.lastPage>0?"/"+b.lastPage:"")+" • Last response: "+b.lastRaw+(b.pageSize>0?" • Page size: "+b.pageSize:"");
     }
     private void loadMoreMovies(MovieBrowse b){
         if(!activeBrowse(b)||b.loading||b.ended||requestBusy||movieDialog!=null)return;
@@ -585,11 +585,11 @@ public class MainActivity extends Activity {
         final int page=b.next;
         worker.execute(()->{try{PortalClient.MoviePage data=b.active.movies(b.category,b.query,page,b.newestFirst);runOnUiThread(()->{
             if(!activeBrowse(b))return;
-            b.loading=false;if(data.total>=0)b.total=data.total;
+            b.loading=false;if(data.total>=0)b.total=data.total;b.lastRaw=data.rawCount;if(data.pageSize>0)b.pageSize=data.pageSize;if(data.lastPage>0)b.lastPage=data.lastPage;
             boolean repeated=data.rawCount>0&&!b.pages.add(data.pageKey);
             if(data.rawCount==0||repeated){
                 b.ended=true;b.more.setEnabled(false);b.more.setText(repeated?"Provider repeated a page":"End of catalogue");
-                b.message.setText(movieCount(b)+(repeated?" • Provider repeated a page":" • End of catalogue"));
+                b.message.setText(movieCount(b)+(repeated?" • Server repeated page "+page:" • Empty response at page "+page));
                 if(b.loaded==0&&b.results!=null)add(b.results,text("No movies returned.",14));updateMovieCounter(b);return;
             }
             b.raw+=data.rawCount;b.next=page+1;
@@ -604,8 +604,10 @@ public class MainActivity extends Activity {
             }
             if(b.adapter!=null){boolean first=b.grid.getSelectedItemPosition()<0;b.adapter.notifyDataSetChanged();if(first&&b.loaded>0){b.grid.requestFocus();b.grid.setSelection(0);}}updateMovieCounter(b);
             b.message.setText(movieCount(b)+(b.newestFirst&&!b.allDates?" • Added dates unavailable; using server order for new pages":""));b.more.setText("Load more movies");b.more.setEnabled(true);
-            // Preload the first three pages; subsequent requests follow scrolling or the button.
-            if(page<3&&!requestBusy&&movieDialog==null)loadMoreMovies(b);
+            // Continue authorized catalogue requests while the category remains open, yielding between pages.
+            // Stop once explicit last-page metadata is reached and the reported total is satisfied.
+            if(b.lastPage>0&&page>=b.lastPage&&(b.total<0||b.raw>=b.total)){b.ended=true;b.more.setEnabled(false);b.more.setText("End of catalogue");return;}
+            if((b.grid!=null||page<3)&&!requestBusy&&movieDialog==null)b.more.postDelayed(()->{if(activeBrowse(b)&&!b.failed)loadMoreMovies(b);},350);
         });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.loading=false;b.failed=true;b.more.setEnabled(true);b.more.setText("Retry loading more");b.message.setText(movieCount(b)+" • "+movieError(e));});}});
     }
     private String movieError(Exception e){
@@ -630,7 +632,7 @@ public class MainActivity extends Activity {
         final android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);movieDialog=d;
         LinearLayout layout=column();layout.setBackgroundColor(BG);TextView title=heading(name,20);add(layout,title);
         Button close=button("Back to Movies");add(layout,close);PlayerView full=new PlayerView(this);layout.addView(full,new LinearLayout.LayoutParams(-1,0,1));video.setPlayer(null);full.setPlayer(player);
-        d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Movie closed.");});d.show();
+        d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Movie closed.");if(movieBrowse!=null&&movieBrowse.grid!=null&&!movieBrowse.failed)loadMoreMovies(movieBrowse);});d.show();
     }
     private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("TV");}).show();}
     @Override public void onBackPressed(){if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage("TV");return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"TV".equals(screen)){showPage("TV");}else super.onBackPressed();}
