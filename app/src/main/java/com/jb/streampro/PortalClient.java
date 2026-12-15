@@ -123,8 +123,51 @@ final class PortalClient {
         }
         return result.length()==0?"No programme titles returned by provider.":result.toString();
     }
+    static final class Movie {
+        final String id,name,command,year,description;
+        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=o.optString("description","");}
+    }
+    static final class MoviePage {
+        final List<Movie> rows; final boolean more;
+        MoviePage(List<Movie> rows,boolean more){this.rows=rows;this.more=more;}
+    }
+    private void requireSession() throws IOException {
+        if(token==null||token.isEmpty())throw new IOException("Connect your authorized portal first.");
+    }
+    Map<String,String> movieCategories() throws Exception {
+        requireSession();Object obj=call("vod","get_categories","");
+        JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:obj instanceof JSONObject?((JSONObject)obj).optJSONArray("data"):null;
+        if(rows==null)throw new IOException("Provider did not return supported movie categories.");
+        Map<String,String> result=new LinkedHashMap<>();result.put("*","All movies");
+        for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;
+            String id=o.optString("id",""),name=o.optString("title",o.optString("name",""));
+            if(!id.isEmpty()&&!name.isEmpty()&&!"*".equals(id))result.put(id,name);}
+        return result;
+    }
+    MoviePage movies(String category,String search,int page) throws Exception {
+        requireSession();Object obj=call("vod","get_ordered_list","&category="+enc(category)+"&search="+enc(search)+"&p="+page);
+        JSONObject envelope=obj instanceof JSONObject?(JSONObject)obj:null;
+        JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:envelope==null?null:envelope.optJSONArray("data");
+        if(rows==null)throw new IOException("Provider did not return a supported movie list.");
+        List<Movie> result=new ArrayList<>();
+        for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;
+            if(o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series","")))continue;
+            result.add(new Movie(o));}
+        int total=envelope==null?-1:envelope.optInt("total_items",-1);
+        int per=envelope==null?rows.length():envelope.optInt("max_page_items",rows.length());
+        boolean more=rows.length()>0&&per>0&&(total>=0?(long)page*per<total:envelope!=null);
+        return new MoviePage(result,more);
+    }
+    String resolveMovie(Movie movie) throws Exception {
+        requireSession();
+        if(movie.command.isEmpty()||"null".equals(movie.command))throw new IOException("Provider did not supply a playable movie command.");
+        return resolveLink("vod",movie.command);
+    }
     String resolve(Channel channel) throws Exception {
-        Object obj=call("itv","create_link","&cmd="+enc(channel.command));
+        requireSession();return resolveLink("itv",channel.command);
+    }
+    private String resolveLink(String type,String command) throws Exception {
+        Object obj=call(type,"create_link","&cmd="+enc(command));
         if(!(obj instanceof JSONObject)) throw new IOException("No authorized playback link returned.");
         String value=((JSONObject)obj).optString("cmd", "").trim();
         if(value.startsWith("ffmpeg ")) value=value.substring(7).trim();

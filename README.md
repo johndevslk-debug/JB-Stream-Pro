@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.2.3 prototype
+# JB Stream Pro — 0.2.4 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -18,3 +18,6 @@ Removed the same-host cleartext media restriction in both URL validation and And
 
 ## 0.2.3 setup and persistence
 Settings → Portal Configuration contains the editable URL, endpoint selector, MAC, Save configuration and Save & connect actions. Valid configuration is saved before attempting a connection, including if the network request fails. After first-time notice acceptance and a saved profile, the app reconnects at launch; Home has a reload-saved-portal action rather than an editor. The notice acceptance, URL and MAC survive ordinary restarts and compatible in-place updates. App data clearing or uninstall removes local settings; Android backup is disabled and permanent signing is not configured. Manual MAC is stored in app-private preferences, not encrypted separately. No session tokens are persisted. Runtime behaviour still requires testing.
+
+## 0.2.4 movies
+Experimental authorized Stalker VOD category and paged catalogue support, provider-side search, movie description and fullscreen player. Uses the current authenticated subscriber session and standard VOD link resolution; no alternative authentication or bypass. Portal must authorize and support VOD; provider response compatibility and actual movie playback are untested. Series/radio/offline remain unavailable. Live playback stops when leaving TV/Favorite. No posters or persistent movie history yet.

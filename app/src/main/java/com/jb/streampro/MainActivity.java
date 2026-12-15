@@ -33,6 +33,8 @@ public class MainActivity extends Activity {
     private String screen="Home";
     private boolean favouritesOnly=false, compact=false, hideRadio=false;
     private boolean httpPlaybackAccepted=false;
+    private int movieRequest=0;
+    private android.app.Dialog movieDialog;
     private static final String HTTP_ACCEPTED="network_notice_accepted";
     private static final String SAVED_MAC="portal_mac";
     private final Set<String> hiddenGenres=new HashSet<>();
@@ -148,6 +150,9 @@ public class MainActivity extends Activity {
         homeInfo.setText(client==null?(saved?"Saved portal • not connected":"Not configured • open Settings"):"Connected • "+channels.size()+" channels"+(configured.isEmpty()?"":"\nPortal: "+configured));
     }
     private void showPage(String target){
+        boolean wasMovie="Movies".equals(screen);
+        if(wasMovie&&!"Movies".equals(target)){movieRequest++;if(movieDialog!=null)movieDialog.dismiss();}
+        if(!"TV".equals(target)&&!"Favorite".equals(target)&&player!=null){player.stop();status.setText("Playback stopped.");}
         screen=target;favouritesOnly="Favorite".equals(target);
         pageTitle.setText("Home".equals(target)?"JB Stream Pro":"TV".equals(target)?"Live TV":target);
         pageHome.setVisibility("Home".equals(target)?View.VISIBLE:View.GONE);
@@ -158,7 +163,9 @@ public class MainActivity extends Activity {
         if("Home".equals(target)){refreshHome();return;}
         if(live){categories.setSelection(0);filter();return;}
         pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
-        if("Portals".equals(target)){
+        if("Movies".equals(target)){
+            renderMovies(body);
+        }else if("Portals".equals(target)){
             LinearLayout c=card(body);c.addView(heading("Portal Configuration",20));TextView hint=text("Save your authorized Stalker portal URL and MAC on this device. Use Save & connect to load channels.",13);hint.setTextColor(MUTED);c.addView(hint);
             if(settings.getParent()!=null)((android.view.ViewGroup)settings.getParent()).removeView(settings);c.addView(settings);settings.setVisibility(View.VISIBLE);
             action(c,"Back to Settings",()->showPage("Settings"));
@@ -166,7 +173,7 @@ public class MainActivity extends Activity {
             LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.2.3",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.2.4",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -177,6 +184,63 @@ public class MainActivity extends Activity {
         }else{
             LinearLayout c=card(body);c.addView(heading("Offline".equals(target)?"Downloads":target,22));otherText=text("This section is not implemented in the current build. Live TV and Favorite are available.",14);otherText.setTextColor(MUTED);add(c,otherText);action(c,"Browse Live TV",()->showPage("TV"));
         }
+    }
+    private void renderMovies(LinearLayout body){
+        final PortalClient active=client;
+        if(active==null){LinearLayout c=card(body);c.addView(heading("Movies",20));c.addView(text("Connect your saved portal to browse its movie library.",14));action(c,"Reload saved portal",()->reloadSavedPortal());return;}
+        if(!connect.isEnabled()){LinearLayout c=card(body);c.addView(text("Another portal request is running.",14));action(c,"Retry",()->showPage("Movies"));return;}
+        LinearLayout controls=card(body);Spinner genre=new Spinner(this);add(controls,genre);
+        EditText query=input("Search movies");add(controls,query);
+        Button find=button("Search / load movies");primary(find);add(controls,find);find.setEnabled(false);
+        TextView message=text("Loading movie categories…",13);message.setTextColor(MUTED);add(controls,message);
+        LinearLayout results=column();body.addView(results);
+        final List<String> ids=new ArrayList<>();
+        final int request=++movieRequest;
+        find.setOnClickListener(v->{int pos=genre.getSelectedItemPosition();if(pos>=0&&pos<ids.size())loadMovies(active,ids.get(pos),query.getText().toString().trim(),1,results,message,find);});
+        worker.execute(()->{try{Map<String,String> cats=active.movieCategories();runOnUiThread(()->{
+            if(isDestroyed()||client!=active||!"Movies".equals(screen)||movieRequest!=request)return;
+            ids.addAll(cats.keySet());ArrayAdapter<String> choices=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new ArrayList<>(cats.values()));
+            choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);genre.setAdapter(choices);find.setEnabled(true);find.performClick();
+        });}catch(Exception e){runOnUiThread(()->{if(isDestroyed()||client!=active||!"Movies".equals(screen)||movieRequest!=request)return;
+            message.setText("Movie categories unavailable. Try again or check your provider's VOD access.");action(results,"Retry",()->showPage("Movies"));});}});
+    }
+    private void loadMovies(PortalClient active,String category,String query,int page,LinearLayout results,TextView message,Button find){
+        if(client!=active||!"Movies".equals(screen))return;
+        final int request=++movieRequest;find.setEnabled(false);results.removeAllViews();message.setText("Loading movies…");
+        worker.execute(()->{try{PortalClient.MoviePage data=active.movies(category,query,page);runOnUiThread(()->{
+            if(isDestroyed()||client!=active||!"Movies".equals(screen)||movieRequest!=request)return;
+            find.setEnabled(true);message.setText("Page "+page+" • "+data.rows.size()+" movies");
+            if(data.rows.isEmpty())results.addView(text("No movies on this page.",14));
+            for(PortalClient.Movie m:data.rows){LinearLayout c=card(results);c.addView(heading(m.name,17));if(!m.year.isEmpty())c.addView(text(m.year,12));
+                action(c,"Details / Play",()->movieDetails(active,m));}
+            LinearLayout pagination=new LinearLayout(this);results.addView(pagination);
+            if(page>1){Button prev=button("Previous");pagination.addView(prev,new LinearLayout.LayoutParams(0,-2,1));prev.setOnClickListener(v->loadMovies(active,category,query,page-1,results,message,find));}
+            if(data.more){Button next=button("Next page");pagination.addView(next,new LinearLayout.LayoutParams(0,-2,1));next.setOnClickListener(v->loadMovies(active,category,query,page+1,results,message,find));}
+        });}catch(Exception e){runOnUiThread(()->{if(isDestroyed()||client!=active||!"Movies".equals(screen)||movieRequest!=request)return;find.setEnabled(true);message.setText(movieError(e));});}});
+    }
+    private String movieError(Exception e){
+        String m=e instanceof java.io.IOException?e.getMessage():null;
+        if(m==null||m.contains("http://")||m.contains("https://"))return "Movie request failed. Check provider VOD compatibility.";
+        return m;
+    }
+    private void movieDetails(PortalClient active,PortalClient.Movie m){
+        String description=m.description.trim();if(description.length()>3500)description=description.substring(0,3500)+"…";
+        new android.app.AlertDialog.Builder(this).setTitle(m.name).setMessage(description.isEmpty()?"No description supplied by provider.":description)
+            .setNegativeButton("Close",null).setPositiveButton("Play",(d,w)->openMovie(active,m)).show();
+    }
+    private void openMovie(PortalClient active,PortalClient.Movie movie){
+        if(client!=active||!"Movies".equals(screen)||!connect.isEnabled())return;
+        final int request=++movieRequest;status.setText("Opening movie…");busy(true);
+        worker.execute(()->{try{String url=active.resolveMovie(movie);runOnUiThread(()->{
+            if(isDestroyed())return;busy(false);if(client!=active||!"Movies".equals(screen)||request!=movieRequest)return;
+            startPlayback(url,movie.name);if(player!=null){player.seekTo(0);openMoviePlayer(movie.name);}
+        });}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;busy(false);if(client==active&&"Movies".equals(screen)&&request==movieRequest)status.setText(movieError(e));});}});
+    }
+    private void openMoviePlayer(String name){
+        final android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);movieDialog=d;
+        LinearLayout layout=column();layout.setBackgroundColor(BG);TextView title=heading(name,20);add(layout,title);
+        Button close=button("Back to Movies");add(layout,close);PlayerView full=new PlayerView(this);layout.addView(full,new LinearLayout.LayoutParams(-1,0,1));video.setPlayer(null);full.setPlayer(player);
+        d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Movie closed.");});d.show();
     }
     private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("Home");}).show();}
     @Override public void onBackPressed(){if("Portals".equals(screen)){showPage("Settings");}else if(!"Home".equals(screen)){showPage("Home");}else super.onBackPressed();}
@@ -260,7 +324,7 @@ public class MainActivity extends Activity {
             getPreferences(MODE_PRIVATE).edit().putString("portal_url",url).apply();rebuildCategories();filter();
             status.setText(result.size()+" channels • long-press to favourite");busy(false);showPage("TV");});}catch(Exception e){fail(e);}});
     }
-    private void resolve(PortalClient.Channel channel){PortalClient active=client;if(active==null)return;busy(true);status.setText("Opening channel…");worker.execute(()->{try{String url=active.resolve(channel);runOnUiThread(()->{if(isDestroyed())return;selected=channel;busy(false);startPlayback(url,channel.name);});}catch(Exception e){fail(e);}});}
+    private void resolve(PortalClient.Channel channel){PortalClient active=client;if(active==null)return;busy(true);status.setText("Opening channel…");worker.execute(()->{try{String url=active.resolve(channel);runOnUiThread(()->{if(isDestroyed())return;selected=channel;busy(false);if("TV".equals(screen)||"Favorite".equals(screen))startPlayback(url,channel.name);});}catch(Exception e){fail(e);}});}
     private void fail(Exception e){String message=e instanceof java.io.IOException?e.getMessage():"Unsupported portal response or invalid configuration.";if(message==null||message.contains("http://")||message.contains("https://"))message="Connection failed. Check the approved endpoint and account.";final String safe=message;runOnUiThread(()->{if(isDestroyed())return;status.setText(safe);busy(false);});}
     private void startPlayback(String url,String name){
         if(url.regionMatches(true,0,"http://",0,7)&&!httpPlaybackAccepted){acceptNetworkNotice(()->playStream(url,name));return;}
