@@ -1,5 +1,5 @@
 plugins { id 'com.android.application' version '8.7.3' }
-android { namespace 'com.jb.inspector'; compileSdk 35; defaultConfig { applicationId 'com.jb.inspector.universal41'; minSdk 24; targetSdk 35; versionCode 41; versionName '4.1' }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 } }
+android { namespace 'com.jb.inspector'; compileSdk 35; defaultConfig { applicationId 'com.jb.inspector.universal42'; minSdk 24; targetSdk 35; versionCode 42; versionName '4.2' }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 } }
 
 dependencies {
  implementation 'androidx.media3:media3-exoplayer:1.5.1'
