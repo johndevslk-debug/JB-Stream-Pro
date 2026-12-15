@@ -8,7 +8,8 @@ import java.util.*;
 
 /** Experimental legacy subscriber adapter. Use only a provider-approved endpoint and assigned MAC. */
 final class PortalClient {
-    final String endpoint, mac;
+    private String endpoint;
+    final String mac;
     private String token;
     static final class Channel {
         final String name, command;
@@ -29,8 +30,10 @@ final class PortalClient {
     private static boolean allowedPortal(URI u) { return "https".equalsIgnoreCase(u.getScheme()) || ("http".equalsIgnoreCase(u.getScheme()) && "new.gprod.co".equalsIgnoreCase(u.getHost())); }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s,"UTF-8"); }
     private Object call(String type,String action,String extra) throws Exception {
-        URL url=new URL(endpoint+"?type="+enc(type)+"&action="+enc(action)+"&JsHttpRequest=1-xml"+extra);
-        HttpURLConnection c=(HttpURLConnection)url.openConnection();
+        URI original=new URI(endpoint+"?type="+enc(type)+"&action="+enc(action)+"&JsHttpRequest=1-xml"+extra);
+        URI current=original;
+        for(int hop=0;hop<=4;hop++) {
+        HttpURLConnection c=(HttpURLConnection)current.toURL().openConnection();
         c.setConnectTimeout(12000); c.setReadTimeout(18000); c.setInstanceFollowRedirects(false);
         c.setRequestProperty("Accept","application/json");
         c.setRequestProperty("User-Agent","JB-Stream-Pro/0.1");
@@ -40,7 +43,18 @@ final class PortalClient {
             int status=c.getResponseCode();
             if(status==401||status==403) throw new IOException("Portal denied access. Ask your provider to authorize this player.");
             if(status==404) throw new IOException("HTTP 404 during "+action+". Ask provider for its supported subscriber API endpoint.");
-            if(status>=300&&status<400) throw new IOException("Portal redirected during "+action+". Enter the final provider-approved endpoint.");
+            if(status==301||status==302||status==303||status==307||status==308) {
+                String location=c.getHeaderField("Location");
+                if(location==null||location.isEmpty()) throw new IOException("Portal returned a redirect without a destination.");
+                if(hop==4) throw new IOException("Too many portal redirects. Ask your provider for its API endpoint.");
+                URI next;
+                try { next=current.resolve(location); }
+                catch(IllegalArgumentException e) { throw new IOException("Invalid portal redirect."); }
+                if(!safeRedirect(current,next)) throw new IOException("Portal redirect changes host, port or reduces transport security. Ask your provider to confirm the final endpoint.");
+                current=next;
+                continue;
+            }
+            if(status>=300&&status<400) throw new IOException("Unsupported portal redirect during "+action+".");
             if(status!=200) throw new IOException("Portal returned HTTP "+status+" during "+action+". Verify the approved endpoint.");
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try(InputStream in=c.getInputStream()) { byte[] b=new byte[8192]; int n; while((n=in.read(b))!=-1){out.write(b,0,n); if(out.size()>20_000_000) throw new IOException("Portal response exceeds limit.");} }
@@ -48,8 +62,20 @@ final class PortalClient {
             try { root=new JSONObject(out.toString(StandardCharsets.UTF_8.name())); }
             catch(JSONException e) { throw new IOException("Portal returned non-JSON content during "+action+". Ask provider for the supported subscriber API URL."); }
             if(!root.has("js")||root.isNull("js")) throw new IOException("Unexpected portal response; provider compatibility required.");
+            // Pin a successful handshake route only if the redirect preserved the exact request query.
+            if("handshake".equals(action)&&Objects.equals(original.getRawQuery(),current.getRawQuery())) {
+                endpoint=new URI(current.getScheme(),null,current.getHost(),current.getPort(),current.getPath(),null,null).toString();
+            }
             return root.get("js");
         } finally { c.disconnect(); }
+        }
+        throw new IOException("Portal redirect limit reached.");
+    }
+    private static int effectivePort(URI u) { return u.getPort()!=-1?u.getPort():("https".equalsIgnoreCase(u.getScheme())?443:80); }
+    private static boolean safeRedirect(URI from,URI to) {
+        if(!allowedPortal(to)||to.getHost()==null||!from.getHost().equalsIgnoreCase(to.getHost())||to.getUserInfo()!=null||to.getFragment()!=null) return false;
+        if(from.getScheme().equalsIgnoreCase(to.getScheme())) return effectivePort(from)==effectivePort(to);
+        return "http".equalsIgnoreCase(from.getScheme())&&"https".equalsIgnoreCase(to.getScheme())&&effectivePort(from)==80&&effectivePort(to)==443;
     }
     List<Channel> connect() throws Exception {
         token=null;
