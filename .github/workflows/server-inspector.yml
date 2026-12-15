@@ -24,9 +24,9 @@ jobs:
       - name: Build standalone collector
         run: gradle -p server-inspector assembleDebug --no-daemon
       - name: Name APK
-        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-Universal-Stream-Inspector-4.1.apk
+        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-Universal-Stream-Inspector-4.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-Universal-Stream-Inspector-4.1
-          path: JB-Universal-Stream-Inspector-4.1.apk
+          name: JB-Universal-Stream-Inspector-4.2
+          path: JB-Universal-Stream-Inspector-4.2.apk
           if-no-files-found: error
