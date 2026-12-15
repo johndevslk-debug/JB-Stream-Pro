@@ -595,7 +595,7 @@ public class MainActivity extends Activity {
         Button more=button("Load more");add(body,more);
         final int[] page={1},raw={0};Set<String> seen=new HashSet<>(),pageKeys=new HashSet<>();
         Runnable load=()->{
-            if(!activeShow(active,request)||!more.isEnabled())return;more.setEnabled(false);int current=page[0];
+            if(!activeShow(active,request)||!more.isEnabled()||requestBusy)return;more.setEnabled(false);int current=page[0];
             worker.execute(()->{try{PortalClient.ShowPage data=active.shows(category,movieId,seasonId,query,current);runOnUiThread(()->{
                 if(!activeShow(active,request))return;boolean repeated=data.rawCount>0&&!pageKeys.add(data.key);
                 if(!repeated){raw[0]+=data.rawCount;List<PortalClient.ShowItem> items=new ArrayList<>(data.rows);
@@ -627,7 +627,7 @@ public class MainActivity extends Activity {
     }
     private void playShow(PortalClient active,String category,String movieId,String seasonId,PortalClient.ShowItem item,String number){
         if(client!=active||!"Shows".equals(screen)||requestBusy)return;
-        final int request=++showRequest;busy(true);status.setText("Opening episode…");
+        final int request=showRequest;busy(true);status.setText("Opening episode…");
         final String resume="show_progress_"+favouriteScope+"_"+category+"_"+movieId+"_"+seasonId+"_"+item.id+"_"+number+"_"+item.name.hashCode();
         worker.execute(()->{try{String url=active.resolveShow(item,number);runOnUiThread(()->{
             if(isDestroyed())return;busy(false);if(!activeShow(active,request)||!foreground)return;
