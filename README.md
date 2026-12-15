@@ -120,3 +120,6 @@ TV shows, serials and series categories are excluded from movie language groups.
 
 ## 0.6.4 Smart Organize
 Dashboard and Settings action refreshes current authorized TV genres, live channels and VOD category metadata, builds existing virtual Tamil package membership on a worker and shows category counts. Does not download every movie or episode or modify provider data. Preserves favourites, assigned MAC and playback history. Retains previous lists on network failure; previous genre labels used if genre refresh fails. Latest successful VOD category snapshot is a session-local fallback. Explicit movie-labelled collections retained, series categories separated; no Shows shortcut within movie categories. Physical-device and provider verification pending.
+
+## 0.6.5 Front MAC selector
+Front toolbar MAC ID dropdown opens a remote-friendly saved-profile chooser, with active identity and Add authorized MAC. Saved identities scoped to the locally configured provider URL, selected only by explicit user action, and stored on device. Switching reconnects through the existing authorized session flow with per-profile favourites. New TV installs prompt for a provider-assigned MAC instead of automatically generating one. No personal MACs or tokens committed to public source. Smart Organize retained; physical TV testing pending.
