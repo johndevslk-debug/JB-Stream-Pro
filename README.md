@@ -102,3 +102,6 @@ Export now writes jb_tamil_catalogue.csv. Live API returns accessible channels a
 
 ## 0.5.8 Tamil-first TV dashboard
 Virtual network packages and thematic shortcuts are matched against the current authorized channel names, genres and available language metadata. Provider order is retained within priority groups. Counts recalculate after connection/filters. TV settings uses a gear only. Movie categories and pagination remain provider-driven, mobile UI retained. Device MAC is entered and saved locally; no personal MAC embedded in public source. Physical TV verification required.
+
+## 0.5.9 Tamil Shows
+Separate Shows tab and dashboard shortcut. Discovers current Tamil show/serial/series VOD categories; popular show buttons search current provider results and never assume availability. Adds paged show/season/episode navigation with provider-returned commands and episode numbers, plus local account-scoped episode resume on reopening. Date-added sorting within returned pages; provider sorting requested across pages. Legacy VOD hierarchy and episode playback require real provider testing, no alternate access or authentication bypass. Existing live packages and movie lists retained.

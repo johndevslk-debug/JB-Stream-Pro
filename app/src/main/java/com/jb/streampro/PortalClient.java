@@ -195,6 +195,40 @@ final class PortalClient {
         if(newestFirst&&dates)result.sort((a,b)->Long.compare(b.added,a.added));
         return new MoviePage(result,more,dates,total,rows.length(),pageSize,lastPage,pageKey);
     }
+    static final class ShowItem {
+        final String id,name,command,number;final long added;final boolean series;final List<String> episodeNumbers;
+        ShowItem(JSONObject o){
+            id=Movie.field(o,"id","movie_id","season_id","episode_id");
+            number=Movie.field(o,"episode_number","season_number","number");
+            String title=Movie.field(o,"name","title");name=title.isEmpty()?(number.isEmpty()?"Untitled":number):title;
+            command=Movie.field(o,"cmd");added=Movie.addedTime(o);
+            series=o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series",""));
+            episodeNumbers=new ArrayList<>();JSONArray a=o.optJSONArray("series");
+            if(a!=null)for(int i=0;i<a.length();i++){String n=a.optString(i,"");if(n.matches("[0-9]{1,8}"))episodeNumbers.add(n);}
+        }
+        ShowItem(ShowItem season,String n){id=season.id;name="Episode "+n;command=season.command;number=n;added=0;series=false;episodeNumbers=Collections.emptyList();}
+    }
+    static final class ShowPage {
+        final List<ShowItem> rows;final int total,rawCount,lastPage;final String key;
+        ShowPage(List<ShowItem> rows,int total,int rawCount,int lastPage,String key){this.rows=rows;this.total=total;this.rawCount=rawCount;this.lastPage=lastPage;this.key=key;}
+    }
+    ShowPage shows(String category,String movieId,String seasonId,String search,int page) throws Exception {
+        requireSession();
+        String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+"&sortby=added"+(search.isEmpty()?"":"&search="+enc(search));
+        Object obj=call("vod","get_ordered_list",extra);
+        JSONObject env=obj instanceof JSONObject?(JSONObject)obj:null;
+        JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:env==null?null:env.optJSONArray("data");
+        if(rows==null)throw new IOException("Provider did not return a supported show list.");
+        List<ShowItem> items=new ArrayList<>();List<String> keys=new ArrayList<>();
+        for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;ShowItem item=new ShowItem(o);items.add(item);keys.add(item.id+"|"+item.name+"|"+item.number);}
+        Collections.sort(keys);
+        return new ShowPage(items,env==null?-1:env.optInt("total_items",-1),rows.length(),positiveMetadata(env,"last_page","max_page"),keys.toString());
+    }
+    String resolveShow(ShowItem item,String episodeNumber)throws Exception{
+        requireSession();if(item.command.isEmpty())throw new IOException("Provider did not supply a playable episode.");
+        if(!episodeNumber.isEmpty()&&!episodeNumber.matches("[0-9]{1,8}"))throw new IOException("Unsupported episode number.");
+        return resolveLink("vod",item.command,episodeNumber);
+    }
     String resolveMovie(Movie movie) throws Exception {
         requireSession();
         if(movie.command.isEmpty()||"null".equals(movie.command))throw new IOException("Provider did not supply a playable movie command.");
@@ -203,8 +237,9 @@ final class PortalClient {
     String resolve(Channel channel) throws Exception {
         requireSession();return resolveLink("itv",channel.command);
     }
-    private String resolveLink(String type,String command) throws Exception {
-        Object obj=call(type,"create_link","&cmd="+enc(command));
+    private String resolveLink(String type,String command) throws Exception {return resolveLink(type,command,"");}
+    private String resolveLink(String type,String command,String episodeNumber) throws Exception {
+        Object obj=call(type,"create_link","&cmd="+enc(command)+(episodeNumber.isEmpty()?"":"&series="+enc(episodeNumber)));
         if(!(obj instanceof JSONObject)) throw new IOException("No authorized playback link returned.");
         String value=((JSONObject)obj).optString("cmd", "").trim();
         if(value.startsWith("ffmpeg ")) value=value.substring(7).trim();
