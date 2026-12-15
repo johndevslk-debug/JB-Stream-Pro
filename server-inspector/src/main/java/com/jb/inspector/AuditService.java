@@ -18,7 +18,7 @@ public class AuditService extends Service {
     Notification notification(String message,boolean active){
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,InspectorActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,"audit"):new Notification.Builder(this);
-        b.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("JB MAG Config Intelligence 3.1").setContentText(message).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(active).setStyle(new Notification.BigTextStyle().bigText(message));
+        b.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("JB Universal Stream Inspector 4.0").setContentText(message).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(active).setStyle(new Notification.BigTextStyle().bigText(message));
         if(active){PendingIntent halt=PendingIntent.getService(this,1,new Intent(this,AuditService.class).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);b.addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop & save",halt);}
         return b.build();
     }
@@ -50,7 +50,7 @@ public class AuditService extends Service {
     @Override public void onDestroy(){stop.set(true);release();super.onDestroy();}
     static void export(File dir,OutputStream out)throws IOException{
         try(ZipOutputStream z=new ZipOutputStream(out)){
-            for(String[] pair:new String[][]{{"audit.jsonl","catalog.jsonl"},{"audit-summary.json","summary.json"}}){
+            for(String[] pair:new String[][]{{"audit.jsonl","catalog.jsonl"},{"audit-summary.json","summary.json"},{"stream-report.json","latest-stream-report.json"}}){
                 File f=new File(dir,pair[0]);if(!f.isFile())continue;z.putNextEntry(new ZipEntry(pair[1]));try(InputStream in=new FileInputStream(f)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)z.write(b,0,n);}z.closeEntry();
             }
         }
