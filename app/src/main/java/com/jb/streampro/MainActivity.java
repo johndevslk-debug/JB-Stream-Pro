@@ -109,11 +109,11 @@ public class MainActivity extends Activity {
         compact=getPreferences(MODE_PRIVATE).getBoolean("compact",false);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-        root=column();final int horizontal=television?32:14, vertical=television?16:8;root.setPadding(dp(horizontal),dp(vertical),dp(horizontal),dp(vertical));root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(horizontal)+insets.getSystemWindowInsetLeft(),dp(vertical)+insets.getSystemWindowInsetTop(),dp(horizontal)+insets.getSystemWindowInsetRight(),dp(vertical)+insets.getSystemWindowInsetBottom());return insets;});if(television)root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff281014,0xff101014,0xff050507}));else root.setBackgroundColor(BG);setContentView(root);
+        root=column();final int horizontal=television?32:14, vertical=television?16:8;root.setPadding(dp(horizontal),dp(vertical),dp(horizontal),dp(vertical));root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(dp(horizontal)+insets.getSystemWindowInsetLeft(),dp(vertical)+insets.getSystemWindowInsetTop(),dp(horizontal)+insets.getSystemWindowInsetRight(),dp(vertical)+insets.getSystemWindowInsetBottom());return insets;});if(television)root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff281014,0xff101014,0xff050507}));else root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff161322,0xff0b0d14,0xff06070b}));setContentView(root);
         toolbar=new LinearLayout(this);toolbar.setGravity(Gravity.CENTER_VERTICAL);root.addView(toolbar);
-        pageTitle=heading("JB Stream Pro",television?28:30);pageTitle.setTextColor(television?0xfff5f5f5:ACCENT);toolbar.addView(pageTitle,new LinearLayout.LayoutParams(0,-2,1));
+        pageTitle=heading("JB Stream Pro",television?28:24);pageTitle.setTextColor(0xfff5f5f5);if(!television){pageTitle.setMaxLines(1);pageTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);}toolbar.addView(pageTitle,new LinearLayout.LayoutParams(0,-2,1));
         if(television){TextView edition=text("தமிழ்  •  நம் பொழுதுபோக்கு",13);edition.setTextColor(0xffffd28c);edition.setPadding(dp(10),0,dp(18),0);toolbar.addView(edition);}
-        Button gear=button(television?"அமைப்புகள்":"⚙");gear.setContentDescription("Settings");if(television){gear.setTextSize(14);gear.setSingleLine(true);if(android.os.Build.VERSION.SDK_INT>=26)gear.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);gear.setBackground(cinemaDashboardShape(0xff29191d,0xff171217));}toolbar.addView(gear,new LinearLayout.LayoutParams(dp(television?148:50),dp(46)));gear.setOnClickListener(v->showPage("Settings"));
+        Button gear=button(television?"அமைப்புகள்":"⚙");if(!television){gear.setTextSize(22);gear.setBackground(cinematicShape(0xff312538,0xff181522,TV_GOLD));}gear.setContentDescription("Settings");if(television){gear.setTextSize(14);gear.setSingleLine(true);if(android.os.Build.VERSION.SDK_INT>=26)gear.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);gear.setBackground(cinemaDashboardShape(0xff29191d,0xff171217));}toolbar.addView(gear,new LinearLayout.LayoutParams(dp(television?148:50),dp(46)));gear.setOnClickListener(v->showPage("Settings"));
         status=text("Connect your authorized portal to start watching.",12);status.setTextColor(MUTED);add(root,status);
         status.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){status.setVisibility(s.length()==0?View.GONE:View.VISIBLE);}public void afterTextChanged(Editable e){}});
         FrameLayout pages=new FrameLayout(this);root.addView(pages,new LinearLayout.LayoutParams(-1,0,1));
@@ -131,10 +131,13 @@ public class MainActivity extends Activity {
         if(television){
             TextView welcome=heading("வணக்கம்!  நம் தமிழ் உலகம்",21);welcome.setTextColor(0xffffd28c);add(landingBody,welcome);
             TextView eyebrow=text("எங்கிருந்தாலும், தமிழ் நம்முடன்  •  Tamil, wherever you are",12);eyebrow.setTextColor(0xffc6d3e6);add(landingBody,eyebrow);
+        }else{
+            TextView welcome=heading("வணக்கம்! நம் தமிழ் உலகம்",20);welcome.setTextColor(TV_GOLD);add(landingBody,welcome);
+            TextView eyebrow=text("எங்கிருந்தாலும், தமிழ் நம்முடன்",13);eyebrow.setTextColor(0xffd8cbd8);add(landingBody,eyebrow);
         }
-        add(landingBody,heading(television?"நேரலை  /  Live TV":"Live TV",television?19:22));
+        add(landingBody,heading("நேரலை / Live TV",television?19:18));
         addTvTiles(landingBody,new String[]{"தமிழ்\nTamil TV","EN\nEnglish TV","⚽\nSports","▣\nAll TV"},new String[]{"Tamil","English","Sports",""},false);
-        add(landingBody,heading(television?"திரைப்படங்கள்  /  Movies":"Movies",television?19:22));
+        add(landingBody,heading("திரைப்படங்கள் / Movies",television?19:18));
         addTvTiles(landingBody,new String[]{"தமிழ் Movies","EN\nEnglish Movies","▤\nAll Movies"},new String[]{"tamil","english","all"},true);
         tvBrowse=column();pageTv.addView(tvBrowse,new LinearLayout.LayoutParams(-1,0,1));
         Button backToTv=button("‹ Back to TV categories");add(tvBrowse,backToTv);backToTv.setOnClickListener(v->showPage("TV"));
@@ -185,7 +188,7 @@ public class MainActivity extends Activity {
         nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(0,dp(4),0,0);root.addView(nav,new LinearLayout.LayoutParams(-1,dp(64)));
         String[] labels={"TV","Movies","Favorite"};
         String[] symbols={"▣","▶","☆"};
-        for(int i=0;i<labels.length;i++){final String label=labels[i];Button b=button(symbols[i]+"\n"+("Favorite".equals(label)?"Favourite":label));b.setTextSize(television?16:14);b.setPadding(0,0,0,0);if(television){b.setText(symbols[i]+"  "+("TV".equals(label)?"நேரலை / TV":"Movies".equals(label)?"திரைப்படங்கள் / Movies":"விருப்பங்கள் / Favourite"));b.setBackground(cinemaDashboardShape(0xff26191d,0xff151217));b.setSingleLine(true);if(android.os.Build.VERSION.SDK_INT>=26)b.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);}b.setContentDescription(label);nav.addView(b,new LinearLayout.LayoutParams(0,-1,1));tabs.put(label,b);b.setOnClickListener(v->showPage(label));}
+        for(int i=0;i<labels.length;i++){final String label=labels[i];Button b=button(symbols[i]+"\n"+("Favorite".equals(label)?"Favourite":label));b.setTextSize(television?16:14);b.setPadding(0,0,0,0);if(television){b.setText(symbols[i]+"  "+("TV".equals(label)?"நேரலை / TV":"Movies".equals(label)?"திரைப்படங்கள் / Movies":"விருப்பங்கள் / Favourite"));b.setBackground(cinemaDashboardShape(0xff26191d,0xff151217));b.setSingleLine(true);if(android.os.Build.VERSION.SDK_INT>=26)b.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);}else{b.setTextSize(13);b.setMaxLines(2);b.setBackground(cinematicShape(0xff242337,0xff13131e,TV_GOLD));}b.setContentDescription(label);nav.addView(b,new LinearLayout.LayoutParams(0,-1,1));tabs.put(label,b);b.setOnClickListener(v->showPage(label));}
         rebuildCategories();
         if(television){
             prepareTvIdentity();
@@ -259,9 +262,19 @@ public class MainActivity extends Activity {
                 TextView subtitle=text(details[i],12);subtitle.setTextColor(0xffdfd1d4);subtitle.setSingleLine(true);subtitle.setGravity(Gravity.CENTER_VERTICAL);if(android.os.Build.VERSION.SDK_INT>=26)subtitle.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);panel.addView(subtitle,new LinearLayout.LayoutParams(-1,dp(22)));
                 panel.setContentDescription(names[i]+" / "+details[i]);tvFocus(panel);tile=panel;
             }else{
-                Button b=button(labels[i]);b.setTextSize(18);b.setTypeface(null,Typeface.BOLD);b.setMaxLines(3);b.setBackground(focusShape(0xff202e40,16));tile=b;
+                String[] symbols=movies?new String[]{"தமிழ்","EN","▤"}:new String[]{"தமிழ்","EN","⚽","▣"};
+                String[] names=movies?new String[]{"தமிழ் திரைப்படங்கள்","English Movies","அனைத்துப் படங்கள்"}:new String[]{"தமிழ் TV","English TV","விளையாட்டு","அனைத்து சேனல்கள்"};
+                String[] sub=movies?new String[]{"Tamil Movies","ஆங்கிலம்","All Movies"}:new String[]{"Tamil TV","ஆங்கிலம்","Sports","All TV"};
+                int[] starts=movies?new int[]{0xff805018,0xff354d83,0xff126576}:new int[]{0xff94243e,0xff234f91,0xff126b59,0xff54418f};
+                int[] ends=movies?new int[]{0xff35210e,0xff1a2547,0xff10323c}:new int[]{0xff3f1421,0xff142a50,0xff10382e,0xff272042};
+                LinearLayout panel=column();panel.setGravity(Gravity.CENTER_VERTICAL);panel.setPadding(dp(12),dp(12),dp(12),dp(12));panel.setMinimumHeight(dp(116));
+                panel.setBackground(cinematicShape(starts[i],ends[i],TV_GOLD));panel.setClickable(true);panel.setFocusable(true);
+                TextView symbol=heading(symbols[i],19);symbol.setTextColor(TV_GOLD);panel.addView(symbol);
+                TextView name=heading(names[i],15);panel.addView(name,new LinearLayout.LayoutParams(-1,-2));
+                TextView subtitle=text(sub[i],12);subtitle.setTextColor(0xfff1e9ef);panel.addView(subtitle,new LinearLayout.LayoutParams(-1,-2));
+                panel.setContentDescription(names[i]+" / "+sub[i]);tile=panel;
             }
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(television?108:108),1);lp.setMargins(dp(television?7:4),dp(5),dp(television?7:4),dp(5));row.addView(tile,lp);if(!movies&&i==0)firstTvTile=tile;
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,television?dp(108):-2,1);lp.setMargins(dp(television?7:4),dp(5),dp(television?7:4),dp(5));row.addView(tile,lp);if(!movies&&i==0)firstTvTile=tile;
             tile.setOnClickListener(v->{if(movies){requestedMovieGroup=value;showPage("Movies");}else openTvBrowse(value);});
         }
         if(row!=null)for(int i=labels.length%columns;i>0&&i<columns;i++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
@@ -364,7 +377,7 @@ public class MainActivity extends Activity {
         pageHome.setVisibility("Home".equals(target)?View.VISIBLE:View.GONE);
         boolean live="TV".equals(target)||favouritesOnly;pageTv.setVisibility(live?View.VISIBLE:View.GONE);
         pageOther.setVisibility(!live&&!"Home".equals(target)?View.VISIBLE:View.GONE);
-        for(Map.Entry<String,Button> e:tabs.entrySet()){e.getValue().setTextColor(target.equals(e.getKey())?(television?TV_GOLD:ACCENT):(television?0xffd1c6ca:MUTED));e.getValue().setSelected(target.equals(e.getKey()));}
+        for(Map.Entry<String,Button> e:tabs.entrySet()){e.getValue().setTextColor(target.equals(e.getKey())?TV_GOLD:(television?0xffd1c6ca:MUTED));e.getValue().setSelected(target.equals(e.getKey()));}
         if("Home".equals(target)){refreshHome();return;}
         if(live){tvBrowsing=favouritesOnly;tvGroup="";tvLanding.setVisibility(favouritesOnly?View.GONE:View.VISIBLE);tvBrowse.setVisibility(favouritesOnly?View.VISIBLE:View.GONE);search.setText("");categories.setSelection(0);filter();if(client!=null&&!requestBusy)status.setText("");if(television){View focus=favouritesOnly?list:firstTvTile;if(focus!=null)focus.post(()->{if(focus.isShown())focus.requestFocus();});}return;}
         pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
@@ -388,7 +401,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.5.4",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.5.5",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -425,7 +438,7 @@ public class MainActivity extends Activity {
         return "tamil".equals(group)?"தமிழ் Movies":"english".equals(group)?"English Movies":"All Movies";
     }
     private Button movieTile(String label,String subtitle){
-        Button tile=button(label+"\n"+subtitle);tile.setTextSize(television?18:16);tile.setAllCaps(false);tile.setMaxLines(4);tile.setPadding(dp(12),dp(12),dp(12),dp(12));tile.setMinHeight(dp(90));if(television){tile.setBackground(cinematicShape(0xff263d58,0xff142133,ACCENT));tvFocus(tile);}else tile.setBackground(focusShape(0xff202e40,16));return tile;
+        Button tile=button(label+"\n"+subtitle);tile.setTextSize(television?18:16);tile.setAllCaps(false);tile.setMaxLines(4);tile.setPadding(dp(12),dp(12),dp(12),dp(12));tile.setMinHeight(dp(90));if(television){tile.setBackground(cinematicShape(0xff263d58,0xff142133,ACCENT));tvFocus(tile);}else{tile.setBackground(cinematicShape(0xff35466b,0xff1c243b,TV_GOLD));tile.setMinHeight(dp(96));}return tile;
     }
     private void renderMovieGroups(LinearLayout body,PortalClient active,Map<String,String> cats){
         if(client!=active||!"Movies".equals(screen))return;

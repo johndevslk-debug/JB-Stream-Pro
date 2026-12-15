@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.5.4 prototype
+# JB Stream Pro — 0.5.5 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -90,3 +90,6 @@ Replaces tiger GIF and roar with a silent, skippable 2.6-second opening screen. 
 
 ## 0.5.4 Google TV dashboard polish
 Black, red and gold dashboard palette matching the bundled opening artwork, wider one-line settings control, concise bilingual labels, fixed-height label rows with autosizing on API 26+, and gold-focused category tiles. Phone layout and all catalogue, sorting, remote key, authentication and playback logic retained. Physical display checks still required.
+
+## 0.5.5 Mobile dashboard
+Portrait-friendly multicolour two-column category cards with wrap-content bilingual labels and minimum touch area, Tamil welcome, dark gradient and gold active navigation. Uses Android's system font and Tamil fallback; no bundled custom font. Existing Google TV dashboard styling, portal configuration, movie catalogue and playback logic retained. Same universal APK, physical phone/TV tests pending.
