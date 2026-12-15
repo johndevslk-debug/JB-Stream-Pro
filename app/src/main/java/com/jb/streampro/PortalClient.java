@@ -17,6 +17,7 @@ final class PortalClient {
     private java.io.File pageCacheDir;private long refreshPagesAfter;
     void enableCatalogueCache(android.content.Context context){try{java.io.File root=new java.io.File(context.getNoBackupFilesDir(),"vod-pages-v1");pageCacheDir=new java.io.File(root,cacheHash(cacheIdentity()));if(!pageCacheDir.isDirectory()&&!pageCacheDir.mkdirs())pageCacheDir=null;}catch(Exception ignored){}}
     void refreshCataloguePages(){refreshPagesAfter=System.currentTimeMillis();invalidateVodCategories();}
+    boolean catalogueRefreshRequested(long savedAt){return savedAt<refreshPagesAfter;}
     private static String cacheHash(String value)throws Exception{byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte x:digest)out.append(String.format(Locale.ROOT,"%02x",x&255));return out.toString();}
     private javax.crypto.SecretKey catalogueKey()throws Exception{
         java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
