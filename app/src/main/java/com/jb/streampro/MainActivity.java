@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     private boolean favouritesOnly=false, compact=false, requestBusy=false;
     private boolean httpPlaybackAccepted=false;
     private int movieRequest=0;
+    private MovieBrowse movieBrowse;
     private Runnable movieBack;
     private android.app.Dialog movieDialog;
     private static final String HTTP_ACCEPTED="network_notice_accepted";
@@ -344,7 +345,7 @@ public class MainActivity extends Activity {
     private void showPage(String target){
         startupPending=false;
         boolean wasMovie="Movies".equals(screen);
-        if(wasMovie&&!"Movies".equals(target)){movieRequest++;movieBack=null;if(movieDialog!=null)movieDialog.dismiss();}
+        if(wasMovie&&!"Movies".equals(target)){movieBrowse=null;movieRequest++;movieBack=null;if(movieDialog!=null)movieDialog.dismiss();}
         if("TV".equals(screen)||"Favorite".equals(screen)){hideTvPlayer();}else if(!"TV".equals(target)&&!"Favorite".equals(target)&&player!=null){player.stop();}
         screen=target;favouritesOnly="Favorite".equals(target);if(!"Activation".equals(target))activationRetry=null;nav.setVisibility("Activation".equals(target)?View.GONE:View.VISIBLE);
         pageTitle.setText("TV".equals(target)||"Activation".equals(target)?"JB Stream Pro":"Favorite".equals(target)?"Favourite":target);
@@ -374,7 +375,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.3.8",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.3.9",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -387,7 +388,7 @@ public class MainActivity extends Activity {
         }
     }
     private void renderMovies(LinearLayout body){
-        movieBack=null;
+        movieBrowse=null;movieBack=null;
         final String initialGroup=requestedMovieGroup;requestedMovieGroup=null;
         final int request=++movieRequest;
         final PortalClient active=client;
@@ -424,7 +425,7 @@ public class MainActivity extends Activity {
     }
     private void renderMovieGroups(LinearLayout body,PortalClient active,Map<String,String> cats){
         if(client!=active||!"Movies".equals(screen))return;
-        movieRequest++;movieBack=null;body.removeAllViews();pageTitle.setText("Movies");
+        movieBrowse=null;movieRequest++;movieBack=null;body.removeAllViews();pageTitle.setText("Movies");
         Button recent=movieTile("Recently Added Movies","Latest additions from your provider");
         if(television)recent.setBackground(cinematicShape(0xff44304a,0xff202033,0xffffc784));
         add(body,recent);recent.setOnClickListener(v->renderMovieCatalogue(body,active,cats,"recent","*","Recently Added Movies"));
@@ -440,7 +441,7 @@ public class MainActivity extends Activity {
     }
     private void renderMovieCategories(LinearLayout body,PortalClient active,Map<String,String> cats,String group){
         if(client!=active||!"Movies".equals(screen))return;
-        movieRequest++;movieBack=()->renderMovieGroups(body,active,cats);body.removeAllViews();pageTitle.setText(movieGroupTitle(group));
+        movieBrowse=null;movieRequest++;movieBack=()->renderMovieGroups(body,active,cats);body.removeAllViews();pageTitle.setText(movieGroupTitle(group));
         action(body,"‹ All movie sections",movieBack);
         add(body,heading("Select a category",20));
         EditText categorySearch=input("Search categories");add(body,categorySearch);
@@ -467,30 +468,65 @@ public class MainActivity extends Activity {
     }
     private void renderMovieCatalogue(LinearLayout body,PortalClient active,Map<String,String> cats,String group,String category,String label){
         if(client!=active||!"Movies".equals(screen))return;
-        movieRequest++;boolean recent="recent".equals(group);movieBack=recent?()->renderMovieGroups(body,active,cats):()->renderMovieCategories(body,active,cats,group);body.removeAllViews();pageTitle.setText(recent?"Recently Added Movies":movieGroupTitle(group));
+        movieBrowse=null;movieRequest++;boolean recent="recent".equals(group);movieBack=recent?()->renderMovieGroups(body,active,cats):()->renderMovieCategories(body,active,cats,group);body.removeAllViews();pageTitle.setText(recent?"Recently Added Movies":movieGroupTitle(group));
         action(body,recent?"‹ All movie sections":"‹ Back to categories",movieBack);
         LinearLayout controls=card(body);add(controls,heading(label,20));
-        TextView sortHint=text("Newest additions requested from provider",12);sortHint.setTextColor(MUTED);add(controls,sortHint);
+        TextView sortHint=text("Newest additions requested • scroll to load more",12);sortHint.setTextColor(MUTED);add(controls,sortHint);
         EditText query=input("Search movies in this category");add(controls,query);
         Button find=button("Search");primary(find);add(controls,find);
         TextView message=text("",13);message.setTextColor(MUTED);add(controls,message);
         LinearLayout results=column();body.addView(results);
-        find.setOnClickListener(v->loadMovies(active,category,query.getText().toString().trim(),1,results,message,find));
-        find.performClick();
+        Button more=button("Load more movies");add(body,more);
+        ScrollView scroll=body.getParent() instanceof ScrollView?(ScrollView)body.getParent():null;
+        Runnable searchAction=()->{
+            movieBrowse=new MovieBrowse(active,category,query.getText().toString().trim(),results,message,more);
+            results.removeAllViews();MovieBrowse current=movieBrowse;
+            more.setOnClickListener(v->loadMoreMovies(current));
+            if(scroll!=null){
+                scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
+                    if(y>oldY&&body.getHeight()-scroll.getHeight()-y<dp(320)&&!current.failed)loadMoreMovies(current);
+                });scroll.scrollTo(0,0);
+            }
+            loadMoreMovies(current);
+        };
+        find.setOnClickListener(v->searchAction.run());searchAction.run();
     }
-    private void loadMovies(PortalClient active,String category,String query,int page,LinearLayout results,TextView message,Button find){
-        if(client!=active||!"Movies".equals(screen))return;
-        final int request=++movieRequest;find.setEnabled(false);results.removeAllViews();message.setText("Loading movies…");
-        worker.execute(()->{try{PortalClient.MoviePage data=active.movies(category,query,page);runOnUiThread(()->{
-            if(isDestroyed()||client!=active||!"Movies".equals(screen)||movieRequest!=request)return;
-            find.setEnabled(true);message.setText("Page "+page+" • "+data.rows.size()+" movies"+(data.hasAddedDates?" • Added date":" • Provider order"));
-            if(data.rows.isEmpty())results.addView(text("No movies on this page.",14));
-            for(PortalClient.Movie m:data.rows){LinearLayout c=card(results);c.addView(heading(m.name,17));if(!m.year.isEmpty())c.addView(text(m.year,12));
-                action(c,"Details / Play",()->movieDetails(active,m));}
-            LinearLayout pagination=new LinearLayout(this);results.addView(pagination);
-            if(page>1){Button prev=button("Previous");pagination.addView(prev,new LinearLayout.LayoutParams(0,-2,1));prev.setOnClickListener(v->loadMovies(active,category,query,page-1,results,message,find));}
-            if(data.more){Button next=button("Next page");pagination.addView(next,new LinearLayout.LayoutParams(0,-2,1));next.setOnClickListener(v->loadMovies(active,category,query,page+1,results,message,find));}
-        });}catch(Exception e){runOnUiThread(()->{if(isDestroyed()||client!=active||!"Movies".equals(screen)||movieRequest!=request)return;find.setEnabled(true);message.setText(movieError(e));});}});
+    private final class MovieBrowse{
+        final PortalClient active;final String category,query;final LinearLayout results;final TextView message;final Button more;
+        final Set<String> seen=new HashSet<>(),pages=new HashSet<>();
+        int next=1,loaded=0,total=-1,raw=0;boolean loading=false,ended=false,failed=false;
+        MovieBrowse(PortalClient active,String category,String query,LinearLayout results,TextView message,Button more){
+            this.active=active;this.category=category;this.query=query;this.results=results;this.message=message;this.more=more;
+        }
+    }
+    private boolean activeBrowse(MovieBrowse b){return !isDestroyed()&&movieBrowse==b&&client==b.active&&"Movies".equals(screen);}
+    private String movieCount(MovieBrowse b){
+        return b.loaded+" movies loaded"+(b.total>=0?" • Server reports "+b.total+" entries":"");
+    }
+    private void loadMoreMovies(MovieBrowse b){
+        if(!activeBrowse(b)||b.loading||b.ended||requestBusy||movieDialog!=null)return;
+        b.loading=true;b.failed=false;b.more.setEnabled(false);b.more.setText("Loading more…");b.message.setText(movieCount(b)+" • Loading…");
+        final int page=b.next;
+        worker.execute(()->{try{PortalClient.MoviePage data=b.active.movies(b.category,b.query,page);runOnUiThread(()->{
+            if(!activeBrowse(b))return;
+            b.loading=false;if(data.total>=0)b.total=data.total;
+            boolean repeated=data.rawCount>0&&!b.pages.add(data.pageKey);
+            if(data.rawCount==0||repeated){
+                b.ended=true;b.more.setEnabled(false);b.more.setText(repeated?"Provider repeated a page":"End of catalogue");
+                b.message.setText(movieCount(b)+(repeated?" • Provider repeated a page":" • End of catalogue"));
+                if(b.loaded==0)add(b.results,text("No movies returned.",14));return;
+            }
+            b.raw+=data.rawCount;b.next=page+1;
+            for(PortalClient.Movie m:data.rows){
+                String key=m.id.isEmpty()?m.name+"|"+m.command:m.id;
+                if(!b.seen.add(key))continue;
+                LinearLayout tile=card(b.results);tile.addView(heading(m.name,17));if(!m.year.isEmpty())tile.addView(text(m.year,12));
+                action(tile,"Details / Play",()->movieDetails(b.active,m));b.loaded++;
+            }
+            b.message.setText(movieCount(b));b.more.setText("Load more movies");b.more.setEnabled(true);
+            // Preload the first three pages; subsequent requests follow scrolling or the button.
+            if(page<3&&!requestBusy&&movieDialog==null)loadMoreMovies(b);
+        });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.loading=false;b.failed=true;b.more.setEnabled(true);b.more.setText("Retry loading more");b.message.setText(movieCount(b)+" • "+movieError(e));});}});
     }
     private String movieError(Exception e){
         String m=e instanceof java.io.IOException?e.getMessage():null;

@@ -139,7 +139,8 @@ final class PortalClient {
     }
     static final class MoviePage {
         final List<Movie> rows; final boolean more,hasAddedDates;
-        MoviePage(List<Movie> rows,boolean more,boolean hasAddedDates){this.rows=rows;this.more=more;this.hasAddedDates=hasAddedDates;}
+        final int total,rawCount;final String pageKey;
+        MoviePage(List<Movie> rows,boolean more,boolean hasAddedDates,int total,int rawCount,String pageKey){this.rows=rows;this.more=more;this.hasAddedDates=hasAddedDates;this.total=total;this.rawCount=rawCount;this.pageKey=pageKey;}
     }
     private void requireSession() throws IOException {
         if(token==null||token.isEmpty())throw new IOException("Connect your authorized portal first.");
@@ -160,15 +161,20 @@ final class PortalClient {
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:envelope==null?null:envelope.optJSONArray("data");
         if(rows==null)throw new IOException("Provider did not return a supported movie list.");
         List<Movie> result=new ArrayList<>();
+        List<String> rawKeys=new ArrayList<>();
         for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;
+            String id=o.optString("id","");rawKeys.add(id.isEmpty()?o.optString("name",o.optString("title",""))+"|"+o.optString("cmd",""):id);
             if(o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series","")))continue;
             result.add(new Movie(o));}
         int total=envelope==null?-1:envelope.optInt("total_items",-1);
-        int per=envelope==null?rows.length():envelope.optInt("max_page_items",rows.length());
-        boolean more=rows.length()>0&&per>0&&(total>=0?(long)page*per<total:envelope!=null);
+        // Some portals return bare arrays or unreliable total/page-size metadata.
+        // Probe successive pages until empty or repeated; do not infer an end from a short page.
+        boolean more=rows.length()>0;
+        Collections.sort(rawKeys);
+        String pageKey=rawKeys.toString();
         boolean dates=!result.isEmpty();for(Movie m:result)if(m.added<=0){dates=false;break;}
         if(dates)result.sort((a,b)->Long.compare(b.added,a.added));
-        return new MoviePage(result,more,dates);
+        return new MoviePage(result,more,dates,total,rows.length(),pageKey);
     }
     String resolveMovie(Movie movie) throws Exception {
         requireSession();

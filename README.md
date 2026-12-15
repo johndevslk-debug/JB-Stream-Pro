@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.3.8 prototype
+# JB Stream Pro — 0.3.9 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -60,3 +60,6 @@ Live fullscreen dialogs intercept Android CHANNEL_UP/DOWN and MEDIA_NEXT/PREVIOU
 
 ## 0.3.8 recently added movies
 Movies opens with a Recently Added Movies shortcut above the language groups; provider-labelled recently added categories are prioritized inside each group. VOD catalogue requests include sortby=added, with a descending added-timestamp sort within each returned page when all movies have valid metadata. If dates are missing, provider order is retained. Global newest-first order depends on the portal honoring the sort parameter; no claim about live catalogue ordering or hourly sync. Existing movie category navigation and remote playback retained.
+
+## 0.3.9 continuous movie pagination
+Preloads up to three pages, appends distinct movies, fetches additional pages near the bottom, and provides a remote-friendly Load more / Retry control. Handles bare-array responses and unreliable total/page-size metadata by probing until an empty or repeated page; reported total is advisory and may include series. Search/category changes invalidate old loads. Existing newest-first request retained. Provider pagination and full catalogue availability still require device testing.
