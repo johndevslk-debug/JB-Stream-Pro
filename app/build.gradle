@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.jb.streampro'
     compileSdk 35
-    defaultConfig { applicationId 'com.jb.streampro'; minSdk 24; targetSdk 35; versionCode 63; versionName '0.9.0' }
+    defaultConfig { applicationId 'com.jb.streampro'; minSdk 24; targetSdk 35; versionCode 64; versionName '0.9.0' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
@@ -20,6 +20,7 @@ def artworkParts = (1..3).collect { rootProject.file("JB_Stream_Pro_Artwork_Part
 def generatedArtwork = layout.buildDirectory.dir('generated/approvedArtwork')
 android.sourceSets.main.assets.srcDir(generatedArtwork)
 tasks.register('syncApprovedArtwork', Sync) {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from {
         if (artworkParts.every { it.exists() }) {
             return artworkParts.collect { zipTree(it) }
@@ -30,6 +31,7 @@ tasks.register('syncApprovedArtwork', Sync) {
         return approvedArtwork.exists() ? zipTree(approvedArtwork) : []
     }
     from { def cinematic = rootProject.file('JB_Stream_Pro_Cinematic_Artwork.zip'); cinematic.exists() ? zipTree(cinematic) : [] }
+    from { def channels = rootProject.file('JB_Stream_Pro_126_Tamil_Channel_Artwork.zip'); channels.exists() ? zipTree(channels) : [] }
     include 'design/**'
     into generatedArtwork
 }
