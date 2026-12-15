@@ -1,0 +1,55 @@
+package com.jb.streampro;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.graphics.Color;
+import android.view.*;
+import android.widget.*;
+import android.text.*;
+import androidx.media3.common.*;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.ui.PlayerView;
+import java.util.*;
+import java.util.concurrent.*;
+
+public class MainActivity extends Activity {
+    private LinearLayout root; private EditText portal,mac,search,direct;
+    private TextView status; private ListView list; private PlayerView video; private ExoPlayer player;
+    private Button connect,play; private PortalClient client;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final List<PortalClient.Channel> channels=new ArrayList<>(), filtered=new ArrayList<>();
+    private ArrayAdapter<PortalClient.Channel> adapter;
+    private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
+    private TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(Color.WHITE);return t;}
+    private EditText input(String hint){EditText e=new EditText(this);e.setHint(hint);e.setSingleLine(true);e.setTextSize(16);return e;}
+    private Button button(String title){Button b=new Button(this);b.setText(title);b.setAllCaps(false);return b;}
+    @Override public void onCreate(Bundle state){super.onCreate(state);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(12),dp(16),dp(12));root.setBackgroundColor(Color.rgb(16,24,39));setContentView(root);
+        TextView title=text("JB STREAM PRO",24);title.setTextColor(Color.rgb(56,189,248));root.addView(title);
+        status=text("Use only your authorized provider account. Credentials stay in this session.",13);root.addView(status);
+        portal=input("Provider HTTPS portal URL");portal.setInputType(17);root.addView(portal);
+        mac=input("Provider-assigned MAC address");mac.setInputType(129);root.addView(mac);
+        connect=button("Connect portal");root.addView(connect);connect.setOnClickListener(v->connect());
+        direct=input("Authorized HTTPS stream URL (optional)");direct.setInputType(17);root.addView(direct);
+        play=button("Play direct stream");root.addView(play);play.setOnClickListener(v->{try{startPlayback(PortalClient.validateStream(direct.getText().toString()),"Direct stream");}catch(Exception e){status.setText("Enter a valid HTTPS stream URL.");}});
+        search=input("Search channels");root.addView(search);
+        LinearLayout content=new LinearLayout(this);boolean wide=getResources().getConfiguration().screenWidthDp>=600;content.setOrientation(wide?0:1);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
+        list=new ListView(this);adapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,filtered);list.setAdapter(adapter);
+        video=new PlayerView(this);video.setUseController(true);
+        if(wide){content.addView(list,new LinearLayout.LayoutParams(0,-1,1));content.addView(video,new LinearLayout.LayoutParams(0,-1,2));}
+        else{content.addView(video,new LinearLayout.LayoutParams(-1,0,1));content.addView(list,new LinearLayout.LayoutParams(-1,0,1));}
+        list.setOnItemClickListener((p,v,pos,id)->resolve(filtered.get(pos)));
+        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){} public void onTextChanged(CharSequence s,int a,int b,int c){filter();} public void afterTextChanged(Editable e){}});
+    }
+    private void filter(){filtered.clear();String q=search.getText().toString().toLowerCase(Locale.ROOT);for(PortalClient.Channel c:channels)if(c.name.toLowerCase(Locale.ROOT).contains(q))filtered.add(c);adapter.notifyDataSetChanged();}
+    private void busy(boolean b){connect.setEnabled(!b);list.setEnabled(!b);play.setEnabled(!b);}
+    private void connect(){String url=portal.getText().toString(),m=mac.getText().toString();busy(true);status.setText("Connecting to authorized portal…");client=null;channels.clear();filter();
+        worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m);List<PortalClient.Channel> result=candidate.connect();runOnUiThread(()->{if(isDestroyed())return;client=candidate;channels.addAll(result);filter();status.setText(result.size()+" channels received");busy(false);});}catch(Exception e){fail(e);}});
+    }
+    private void resolve(PortalClient.Channel channel){PortalClient active=client;if(active==null)return;busy(true);status.setText("Opening channel…");worker.execute(()->{try{String url=active.resolve(channel);runOnUiThread(()->{if(isDestroyed())return;busy(false);startPlayback(url,channel.name);});}catch(Exception e){fail(e);}});}
+    private void fail(Exception e){String message=e instanceof java.io.IOException?e.getMessage():"Unsupported portal response or invalid configuration.";if(message==null||message.contains("http://")||message.contains("https://"))message="Connection failed. Check the approved endpoint and account.";final String safe=message;runOnUiThread(()->{if(isDestroyed())return;status.setText(safe);busy(false);});}
+    private void startPlayback(String url,String name){if(player==null){player=new ExoPlayer.Builder(this).build();video.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlayerError(PlaybackException e){status.setText("Playback failed: "+e.getErrorCodeName());}});} player.setMediaItem(MediaItem.fromUri(url));player.prepare();player.play();status.setText("Playing: "+name);video.requestFocus();}
+    @Override protected void onStop(){if(player!=null){video.setPlayer(null);player.release();player=null;}super.onStop();}
+    @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+}
