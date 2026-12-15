@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
     private boolean httpPlaybackAccepted=false;
     private int movieRequest=0;
     private MovieBrowse movieBrowse;
+    private final ExecutorService artworkWorker=Executors.newFixedThreadPool(3);
+    private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>(12*1024*1024){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
     private Runnable movieBack;
     private android.app.Dialog movieDialog;
     private static final String HTTP_ACCEPTED="network_notice_accepted";
@@ -375,7 +377,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.4.1",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.4.2",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -456,6 +458,7 @@ public class MainActivity extends Activity {
     private void renderMovieCatalogue(LinearLayout body,PortalClient active,Map<String,String> cats,String group,String category,String label){
         if(client!=active||!"Movies".equals(screen))return;
         movieBrowse=null;movieRequest++;movieBack=()->renderMovieCategories(body,active,cats,group);body.removeAllViews();pageTitle.setText(movieGroupTitle(group));
+        if(television){renderTvMovieCatalogue(body,active,category,label);return;}
         action(body,"‹ Back to categories",movieBack);
         LinearLayout controls=card(body);add(controls,heading(label,20));
         final boolean[] newestFirst={true};
@@ -481,11 +484,91 @@ public class MainActivity extends Activity {
         sort.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Sort movies").setSingleChoiceItems(new String[]{"Recently added first","Provider order"},newestFirst[0]?0:1,(dialog,which)->{dialog.dismiss();boolean chosen=which==0;if(newestFirst[0]==chosen)return;newestFirst[0]=chosen;sort.setText(chosen?"Sort: Recently added first  ▾":"Sort: Provider order  ▾");searchAction.run();}).setNegativeButton("Cancel",null).show());
         find.setOnClickListener(v->searchAction.run());searchAction.run();
     }
+    private void loadArtwork(PortalClient active,PortalClient.Movie movie,ImageView image){
+        String url=active.posterUrl(movie);image.setTag(url);image.setImageDrawable(null);
+        if(url.isEmpty()||(!httpPlaybackAccepted&&url.startsWith("http:")))return;
+        android.graphics.Bitmap cached=artworkCache.get(url);if(cached!=null){image.setImageBitmap(cached);return;}
+        artworkWorker.execute(()->{
+            java.net.HttpURLConnection conn=null;
+            try{
+                if(!url.equals(image.getTag()))return;
+                conn=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();conn.setConnectTimeout(5000);conn.setReadTimeout(7000);conn.setInstanceFollowRedirects(false);
+                if(conn.getResponseCode()!=200)return;
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+                try(java.io.InputStream in=conn.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>4*1024*1024)return;out.write(buf,0,n);}}
+                byte[] bytes=out.toByteArray();android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
+                if(opts.outWidth<=0||opts.outHeight<=0)return;opts.inSampleSize=1;while(opts.outWidth/opts.inSampleSize>600||opts.outHeight/opts.inSampleSize>900)opts.inSampleSize*=2;
+                opts.inJustDecodeBounds=false;android.graphics.Bitmap bmp=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);if(bmp==null)return;artworkCache.put(url,bmp);
+                runOnUiThread(()->{if(!isDestroyed()&&url.equals(image.getTag()))image.setImageBitmap(bmp);});
+            }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
+        });
+    }
+    private void renderTvMovieCatalogue(LinearLayout body,PortalClient active,String category,String label){
+        pageTitle.setText(label);
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);body.addView(header,new LinearLayout.LayoutParams(-1,dp(48)));
+        Button back=button("‹ Categories");header.addView(back);back.setOnClickListener(v->movieBack.run());
+        TextView title=heading(label,20);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        Button sort=button("Sort: Date added ↓");header.addView(sort);
+        Button searchButton=button("Search");header.addView(searchButton);
+        TextView counter=heading("0 movies",14);header.addView(counter);
+        TextView message=text("",12);message.setTextColor(MUTED);add(body,message);
+        LinearLayout split=new LinearLayout(this);split.setPadding(0,dp(4),0,dp(4));body.addView(split,new LinearLayout.LayoutParams(-1,dp(360)));
+        LinearLayout left=column();left.setPadding(dp(5),dp(5),dp(5),dp(5));left.setBackground(shape(0xff101925,ACCENT,12));split.addView(left,new LinearLayout.LayoutParams(0,-1,7));
+        GridView grid=new GridView(this);grid.setNumColumns(5);grid.setHorizontalSpacing(dp(6));grid.setVerticalSpacing(dp(6));grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setSelector(shape(0xff2261a9,ACCENT,8));grid.setDrawSelectorOnTop(false);grid.setClipToPadding(false);grid.setPadding(dp(4),dp(4),dp(4),dp(4));left.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
+        Button more=button("Load more movies");left.addView(more,new LinearLayout.LayoutParams(-1,dp(42)));
+        LinearLayout detail=column();detail.setPadding(dp(12),dp(12),dp(12),dp(12));detail.setBackground(shape(0xff101925,ACCENT,12));LinearLayout.LayoutParams detailLp=new LinearLayout.LayoutParams(0,-1,3);detailLp.setMargins(dp(10),0,0,0);split.addView(detail,detailLp);
+        ImageView hero=new ImageView(this);hero.setScaleType(ImageView.ScaleType.FIT_CENTER);hero.setBackground(shape(0xff202c3d,0,8));detail.addView(hero,new LinearLayout.LayoutParams(-1,0,5));
+        TextView name=heading("Select a movie",18);name.setMaxLines(2);add(detail,name);
+        TextView meta=text("",12);meta.setTextColor(MUTED);add(detail,meta);
+        TextView description=text("",13);description.setMaxLines(5);description.setEllipsize(android.text.TextUtils.TruncateAt.END);add(detail,description);
+        Button playMovie=button("▶ Play movie");primary(playMovie);add(detail,playMovie);playMovie.setEnabled(false);
+        final boolean[] newest={true};final String[] query={""};final int[] selectedIndex={0};final PortalClient.Movie[] selectedMovie={null};
+        Runnable searchAction=()->{
+            MovieBrowse b=new MovieBrowse(active,category,query[0],null,message,more,newest[0]);movieBrowse=b;b.grid=grid;b.counter=counter;b.selectedIndex=0;
+            selectedMovie[0]=null;playMovie.setEnabled(false);name.setText("Select a movie");meta.setText("");description.setText("");hero.setTag("");hero.setImageDrawable(null);
+            b.adapter=new BaseAdapter(){
+                public int getCount(){return b.shown.size();}
+                public Object getItem(int position){return b.shown.get(position);}
+                public long getItemId(int position){return position;}
+                public View getView(int position,View old,android.view.ViewGroup parent){
+                    LinearLayout tile;ImageView art;TextView caption;
+                    if(old instanceof LinearLayout){tile=(LinearLayout)old;art=(ImageView)tile.getChildAt(0);caption=(TextView)tile.getChildAt(1);}else{
+                        tile=column();tile.setPadding(dp(3),dp(3),dp(3),dp(4));
+                        art=new ImageView(MainActivity.this);art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setBackground(shape(0xff26364b,0,8));tile.addView(art,new LinearLayout.LayoutParams(-1,dp(112)));
+                        caption=text("",12);caption.setSingleLine(true);caption.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(caption,new LinearLayout.LayoutParams(-1,dp(24)));
+                    }
+                    PortalClient.Movie m=b.shown.get(position);caption.setText(m.name);tile.setContentDescription(m.name);loadArtwork(active,m,art);return tile;
+                }
+            };
+            grid.setAdapter(b.adapter);grid.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(AdapterView<?> parent,View view,int pos,long id){
+                    if(!activeBrowse(b)||pos<0||pos>=b.shown.size())return;b.selectedIndex=pos;selectedIndex[0]=pos;
+                    PortalClient.Movie m=b.shown.get(pos);selectedMovie[0]=m;name.setText(m.name);List<String> fields=new ArrayList<>();
+                    if(!m.year.isEmpty())fields.add(m.year);if(!m.rating.isEmpty())fields.add("IMDb "+m.rating);if(!m.duration.isEmpty())fields.add(m.duration);if(!m.genre.isEmpty())fields.add(m.genre);
+                    meta.setText(android.text.TextUtils.join(" | ",fields));description.setText(m.description.isEmpty()?"No description available for this title.":m.description);loadArtwork(active,m,hero);playMovie.setEnabled(true);updateMovieCounter(b);
+                    if(pos>=b.shown.size()-10&&!b.failed)loadMoreMovies(b);
+                }
+                public void onNothingSelected(AdapterView<?> parent){}
+            });
+            grid.setOnItemClickListener((parent,view,pos,id)->{if(activeBrowse(b)&&pos>=0&&pos<b.shown.size())openMovie(active,b.shown.get(pos));});
+            grid.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){}public void onScroll(AbsListView v,int first,int visible,int total){if(total>0&&first+visible>=total-5&&!b.failed)loadMoreMovies(b);}});
+            more.setOnClickListener(v->loadMoreMovies(b));loadMoreMovies(b);
+        };
+        sort.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Sort movies").setSingleChoiceItems(new String[]{"Date added — newest first","Provider order"},newest[0]?0:1,(dialog,which)->{dialog.dismiss();boolean choice=which==0;if(choice!=newest[0]){newest[0]=choice;sort.setText(choice?"Sort: Date added ↓":"Sort: Provider order");searchAction.run();}}).setNegativeButton("Cancel",null).show());
+        searchButton.setOnClickListener(v->{EditText q=input("Search movies");q.setText(query[0]);new android.app.AlertDialog.Builder(this).setTitle("Search movies").setView(q).setPositiveButton("Search",(d,w)->{query[0]=q.getText().toString().trim();searchAction.run();}).setNegativeButton("Cancel",null).show();});
+        playMovie.setOnClickListener(v->{if(selectedMovie[0]!=null)openMovie(active,selectedMovie[0]);});
+        body.post(()->{if(!"Movies".equals(screen)||split.getParent()!=body)return;int available=pageOther.getHeight()-header.getHeight()-message.getHeight()-dp(16);if(available>dp(180)){split.getLayoutParams().height=available;split.requestLayout();}});
+        searchAction.run();
+    }
+    private void updateMovieCounter(MovieBrowse b){
+        if(b.counter!=null)b.counter.setText((b.loaded==0?0:b.selectedIndex+1)+"/"+(b.total>=0?b.total:b.loaded)+" movies");
+    }
     private final class MovieBrowse{
         final PortalClient active;final String category,query;final LinearLayout results;final TextView message;final Button more;
         final Set<String> seen=new HashSet<>(),pages=new HashSet<>();
         final List<PortalClient.Movie> shown=new ArrayList<>();
         final boolean newestFirst;
+        GridView grid;BaseAdapter adapter;TextView counter;int selectedIndex;
         boolean allDates=true;
         int next=1,loaded=0,total=-1,raw=0;boolean loading=false,ended=false,failed=false;
         MovieBrowse(PortalClient active,String category,String query,LinearLayout results,TextView message,Button more,boolean newestFirst){
@@ -507,19 +590,19 @@ public class MainActivity extends Activity {
             if(data.rawCount==0||repeated){
                 b.ended=true;b.more.setEnabled(false);b.more.setText(repeated?"Provider repeated a page":"End of catalogue");
                 b.message.setText(movieCount(b)+(repeated?" • Provider repeated a page":" • End of catalogue"));
-                if(b.loaded==0)add(b.results,text("No movies returned.",14));return;
+                if(b.loaded==0&&b.results!=null)add(b.results,text("No movies returned.",14));updateMovieCounter(b);return;
             }
             b.raw+=data.rawCount;b.next=page+1;
             for(PortalClient.Movie m:data.rows)if(m.added<=0)b.allDates=false;
             for(PortalClient.Movie m:data.rows){
                 String key=m.id.isEmpty()?m.name+"|"+m.command:m.id;
                 if(!b.seen.add(key))continue;
-                LinearLayout tile=card(b.results);tile.addView(heading(m.name,17));if(!m.year.isEmpty())tile.addView(text(m.year,12));
-                action(tile,"Details / Play",()->movieDetails(b.active,m));
                 int index=b.shown.size();if(b.newestFirst&&b.allDates){while(index>0&&b.shown.get(index-1).added<m.added)index--;}
-                if(index<b.shown.size()){b.results.removeView(tile);b.results.addView(tile,index);}
+                if(b.results!=null){LinearLayout tile=card(b.results);tile.addView(heading(m.name,17));if(!m.year.isEmpty())tile.addView(text(m.year,12));
+                    action(tile,"Details / Play",()->movieDetails(b.active,m));if(index<b.shown.size()){b.results.removeView(tile);b.results.addView(tile,index);}}
                 b.shown.add(index,m);b.loaded++;
             }
+            if(b.adapter!=null){boolean first=b.grid.getSelectedItemPosition()<0;b.adapter.notifyDataSetChanged();if(first&&b.loaded>0){b.grid.requestFocus();b.grid.setSelection(0);}}updateMovieCounter(b);
             b.message.setText(movieCount(b)+(b.newestFirst&&!b.allDates?" • Added dates unavailable; using server order for new pages":""));b.more.setText("Load more movies");b.more.setEnabled(true);
             // Preload the first three pages; subsequent requests follow scrolling or the button.
             if(page<3&&!requestBusy&&movieDialog==null)loadMoreMovies(b);
@@ -668,5 +751,5 @@ public class MainActivity extends Activity {
     private void playStream(String url,String name){if(("TV".equals(screen)||"Favorite".equals(screen))&&tvBrowsing){video.setVisibility(View.VISIBLE);fullscreenButton.setVisibility(View.VISIBLE);guideButton.setVisibility(selected!=null?View.VISIBLE:View.GONE);}if(player==null){player=new ExoPlayer.Builder(this).build();video.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlayerError(PlaybackException e){status.setText("Playback failed: "+e.getErrorCodeName());}});} player.setMediaItem(MediaItem.fromUri(url));player.prepare();player.play();status.setText("Playing: "+name);if(!liveDialogOpen())video.requestFocus();}
     @Override protected void onStart(){super.onStart();foreground=true;if(television&&client==null&&!requestBusy&&httpPlaybackAccepted&&getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&(!tvLaunchAttempted||"Activation".equals(screen)||"TV".equals(screen))){tvLaunchAttempted=true;startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);reloadSavedPortal();}}
     @Override protected void onStop(){foreground=false;startupPending=false;if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
-    @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){worker.shutdownNow();artworkWorker.shutdownNow();artworkCache.evictAll();super.onDestroy();}
 }

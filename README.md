@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.4.1 prototype
+# JB Stream Pro — 0.4.2 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -69,3 +69,6 @@ Remove the app-created Recently Added Movies shortcut and restore provider categ
 
 ## 0.4.1 catalogue sorting control
 Every existing movie catalogue opens with Recently added first selected by default. The Sort button offers Recently added first or Provider order, resetting pagination and retaining the search term on change. No app-generated category or shortcut is added. Newest-first requests sortby=added and uses returned timestamps where available; provider behavior determines global ordering. Continuous loading remains.
+
+## 0.4.2 cinematic TV movie catalogue
+Google TV category lists use a recycled five-column poster grid, selection counter, focused movie details at right, sort/search controls and direct playback. Poster URLs and metadata are taken from authorized provider catalogue responses; no external movie database or invented artwork. Bounded image cache, separate image executor, no auth headers forwarded to artwork URLs. Missing artwork/metadata use placeholders. Continuous pagination and default date-added ordering retained; phone catalogue unchanged. Physical TV testing required.

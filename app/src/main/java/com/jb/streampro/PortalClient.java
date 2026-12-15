@@ -124,9 +124,10 @@ final class PortalClient {
         return result.length()==0?"No programme titles returned by provider.":result.toString();
     }
     static final class Movie {
-        final String id,name,command,year,description;
+        final String id,name,command,year,description,poster,rating,duration,genre;
         final long added;
-        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=o.optString("description","");added=addedTime(o);}
+        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");poster=field(o,"screenshot_uri","poster","poster_url","cover","cover_url","image","logo");rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");added=addedTime(o);}
+        private static String field(JSONObject o,String... keys){for(String k:keys){String v=o.optString(k,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;}return "";}
         private static long addedTime(JSONObject o){
             for(String key:new String[]{"added","added_at","date_added","created_at"}){
                 String value=o.optString(key,"").trim();if(value.isEmpty())continue;
@@ -154,6 +155,10 @@ final class PortalClient {
             String id=o.optString("id",""),name=o.optString("title",o.optString("name",""));
             if(!id.isEmpty()&&!name.isEmpty()&&!"*".equals(id))result.put(id,name);}
         return result;
+    }
+    String posterUrl(Movie movie){
+        if(movie.poster.isEmpty())return "";
+        try{URI u=new URI(endpoint).resolve(movie.poster);if(u.getHost()==null||u.getUserInfo()!=null||(!"https".equalsIgnoreCase(u.getScheme())&&!"http".equalsIgnoreCase(u.getScheme())))return "";return u.toString();}catch(Exception e){return "";}
     }
     MoviePage movies(String category,String search,int page,boolean newestFirst) throws Exception {
         requireSession();Object obj=call("vod","get_ordered_list","&category="+enc(category)+"&search="+enc(search)+"&p="+page+(newestFirst?"&sortby=added":""));
