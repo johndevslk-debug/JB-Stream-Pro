@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
         addTvTiles(landingBody,new String[]{"தமிழ்\nTamil TV","EN\nEnglish TV","⚽\nSports","▣\nAll TV"},new String[]{"Tamil","English","Sports",""},false);
         add(landingBody,heading("திரைப்படங்கள் / Movies",television?19:18));
         addTvTiles(landingBody,new String[]{"தமிழ் Movies","EN\nEnglish Movies","▤\nAll Movies"},new String[]{"tamil","english","all"},true);
-        Button pullCatalogue=button("Pull channels & movies  /  பட்டியல்");add(landingBody,pullCatalogue);pullCatalogue.setOnClickListener(v->startCatalogueExport());
+        Button pullCatalogue=button("Pull Tamil channels & movies  /  பட்டியல்");add(landingBody,pullCatalogue);pullCatalogue.setOnClickListener(v->startCatalogueExport());
         tvBrowse=column();pageTv.addView(tvBrowse,new LinearLayout.LayoutParams(-1,0,1));
         Button backToTv=button("‹ Back to TV categories");add(tvBrowse,backToTv);backToTv.setOnClickListener(v->showPage("TV"));
         LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER_VERTICAL);tvBrowse.addView(tools);
@@ -395,7 +395,7 @@ public class MainActivity extends Activity {
             if(settings.getParent()!=null)((android.view.ViewGroup)settings.getParent()).removeView(settings);c.addView(settings);settings.setVisibility(View.VISIBLE);
             action(c,"Back to Settings",()->showPage("Settings"));
         }else if("Settings".equals(target)){
-            LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Pull channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));
+            LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));
             Switch auto=new Switch(this);auto.setText("Auto-play Tamil TV in fullscreen");auto.setTextColor(FG);auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false));add(c,auto);
             TextView explain=text("On launch, play the last opened Tamil channel, or the first matching Tamil channel. Back returns to the main menu.",13);explain.setTextColor(MUTED);add(c,explain);
             Switch autoMovies=new Switch(this);autoMovies.setText("Open தமிழ் Movies on startup");autoMovies.setTextColor(FG);autoMovies.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false));add(c,autoMovies);
@@ -406,7 +406,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.5.6",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.5.7",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -421,8 +421,8 @@ public class MainActivity extends Activity {
     private void startCatalogueExport(){
         if(client==null){new android.app.AlertDialog.Builder(this).setTitle("Connect portal first").setMessage("Connect your authorized service before exporting its catalogue.").setPositiveButton("OK",null).show();return;}
         if(requestBusy||catalogueCancel!=null){status.setText("Finish the current portal request first.");return;}
-        new android.app.AlertDialog.Builder(this).setTitle("Pull channels & movies")
-            .setMessage("Retrieve channel and movie names from your authorized portal, across its categories. Large catalogues take multiple requests. Export includes names, categories and available dates, not MAC addresses, tokens or stream URLs.")
+        new android.app.AlertDialog.Builder(this).setTitle("Pull Tamil channels & movies")
+            .setMessage("Retrieve Tamil-related channel names and movies from Tamil-labelled categories only. Other languages are excluded where identifiable. The live channel API returns the full list before local filtering. Titles in unlabelled movie categories may be missed. No MAC addresses, tokens or stream URLs are exported.")
             .setNegativeButton("Cancel",null).setPositiveButton("Pull list",(d,w)->runCatalogueExport()).show();
     }
     private void runCatalogueExport(){
@@ -430,8 +430,8 @@ public class MainActivity extends Activity {
         final PortalClient active=client;
         final java.util.concurrent.atomic.AtomicBoolean stop=new java.util.concurrent.atomic.AtomicBoolean(false);
         catalogueCancel=stop;busy(true);
-        final TextView progress=text("Retrieving live channels…",16);progress.setPadding(dp(24),dp(18),dp(24),dp(18));
-        catalogueProgress=new android.app.AlertDialog.Builder(this).setTitle("Pull catalogue").setView(progress).setCancelable(false).setNegativeButton("Stop",null).create();
+        final TextView progress=text("Filtering Tamil live channels…",16);progress.setPadding(dp(24),dp(18),dp(24),dp(18));
+        catalogueProgress=new android.app.AlertDialog.Builder(this).setTitle("Pull Tamil catalogue").setView(progress).setCancelable(false).setNegativeButton("Stop",null).create();
         catalogueProgress.show();catalogueProgress.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{stop.set(true);progress.setText("Stopping after the current request…");v.setEnabled(false);});
         worker.execute(()->{
             CatalogueExport.Result result=null;
@@ -448,14 +448,14 @@ public class MainActivity extends Activity {
         });
     }
     private void showCatalogueShare(java.io.File file){
-        if(file==null||!file.isFile()){java.io.File cached=new java.io.File(getCacheDir(),"catalogue_share/jb_catalogue.csv");if(cached.isFile())file=cached;else{status.setText("Pull the catalogue first.");return;}}
+        if(file==null||!file.isFile()){java.io.File cached=new java.io.File(getCacheDir(),"catalogue_share/jb_tamil_catalogue.csv");if(cached.isFile())file=cached;else{status.setText("Pull the catalogue first.");return;}}
         final java.io.File selectedFile=file;
         new android.app.AlertDialog.Builder(this).setTitle("Catalogue ready")
-            .setMessage("The CSV includes channel and movie names, category labels, available dates and export status. Share it to ChatGPT to design a Tamil-first menu. Review the file before sharing. Partial exports are clearly marked in the CSV.")
+            .setMessage("The Tamil-only CSV includes matching channel and movie names, category labels, available dates and export status. Share it to ChatGPT to design a Tamil-first menu. Review the file before sharing. Partial exports are clearly marked in the CSV.")
             .setNegativeButton("Close",null).setNeutralButton("Save CSV",(d,w)->{
                 lastCatalogue=selectedFile;
                 android.content.Intent save=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
-                save.addCategory(android.content.Intent.CATEGORY_OPENABLE);save.setType("text/csv");save.putExtra(android.content.Intent.EXTRA_TITLE,"jb_catalogue.csv");
+                save.addCategory(android.content.Intent.CATEGORY_OPENABLE);save.setType("text/csv");save.putExtra(android.content.Intent.EXTRA_TITLE,"jb_tamil_catalogue.csv");
                 try{startActivityForResult(save,SAVE_CATALOGUE);}catch(android.content.ActivityNotFoundException e){status.setText("No file saver available. Use Share instead.");}
             }).setPositiveButton("Share",(d,w)->{
                 try{

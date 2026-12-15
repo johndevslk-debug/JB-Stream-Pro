@@ -13,9 +13,10 @@ final class PortalClient {
     private String token;
     final Map<String,String> genres=new LinkedHashMap<>();
     static final class Channel {
-        final String name, command, id, genre;
-        Channel(String name, String command, String id, String genre) {
-            this.name=name; this.command=command; this.id=id; this.genre=genre;
+        final String name, command, id, genre, language;
+        Channel(String name, String command, String id, String genre) {this(name,command,id,genre,"");}
+        Channel(String name, String command, String id, String genre,String language) {
+            this.name=name; this.command=command; this.id=id; this.genre=genre; this.language=language;
         }
         public String toString() { return name; }
     }
@@ -109,7 +110,7 @@ final class PortalClient {
         JSONArray rows=payload instanceof JSONArray?(JSONArray)payload:payload instanceof JSONObject?((JSONObject)payload).optJSONArray("data"):null;
         if(rows==null) throw new IOException("Unsupported channel list format.");
         ArrayList<Channel> result=new ArrayList<>();
-        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=o.optString("cmd", ""); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd,o.optString("id",""),o.optString("tv_genre_id",o.optString("genre_id","")))); }
+        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=o.optString("cmd", ""); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd,o.optString("id",""),o.optString("tv_genre_id",o.optString("genre_id","")),language(o))); }
         return result;
     }
     String epg(Channel channel) throws Exception {
@@ -127,10 +128,15 @@ final class PortalClient {
         }
         return result.length()==0?"No programme titles returned by provider.":result.toString();
     }
+    private static String language(JSONObject o){
+        for(String key:new String[]{"language","languages","audio_language","audio_languages","lang","language_name"}){
+            String v=o.optString(key,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;
+        }return "";
+    }
     static final class Movie {
-        final String id,name,command,year,description,poster,rating,duration,genre;
+        final String id,name,command,year,description,poster,rating,duration,genre,language;
         final long added;
-        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");poster=field(o,"screenshot_uri","poster","poster_url","cover","cover_url","image","logo");rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");added=addedTime(o);}
+        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");poster=field(o,"screenshot_uri","poster","poster_url","cover","cover_url","image","logo");rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
         private static String field(JSONObject o,String... keys){for(String k:keys){String v=o.optString(k,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;}return "";}
         private static long addedTime(JSONObject o){
             for(String key:new String[]{"added","added_at","date_added","created_at"}){

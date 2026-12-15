@@ -13,6 +13,34 @@ final class CatalogueExport {
         final File file; final int channels,movies;
         Result(File f,int c,int m){file=f;channels=c;movies=m;}
     }
+    private static boolean tamil(String value){
+        if(value==null)return false;
+        String v=value.toLowerCase(Locale.ROOT);
+        return v.contains("tamil")||v.contains("தமிழ்")||v.contains("tamizh")||v.contains("thamizh")||v.matches("(?s).*(?<![a-z0-9])(?:tam|ta)(?![a-z0-9]).*");
+    }
+    private static boolean tamilScript(String value){
+        return value!=null&&value.matches("(?s).*[\\u0B80-\\u0BFF].*");
+    }
+    private static boolean otherLanguage(String value){
+        return value!=null&&value.toLowerCase(Locale.ROOT).matches("(?s).*(?<![a-z])(?:english|hindi|telugu|malayalam|kannada|bengali|punjabi|marathi|urdu|sinhala|odia|gujarati|arabic|french|spanish)(?![a-z]).*");
+    }
+    private static boolean explicitTamilLanguage(String language){
+        return tamil(language)||tamilScript(language);
+    }
+    private static boolean tamilCategory(String category){
+        return tamil(category)||tamilScript(category);
+    }
+    private static boolean knownTamilChannel(String title){
+        String n=title.toLowerCase(Locale.ROOT);
+        return n.matches("(?s).*(?<![a-z])(?:sun tv|ktv|sun music|sun news|vijay tv|star vijay|vijay super|zee tamil|jaya tv|jaya max|jaya plus|kalaignar tv|polimer tv|polimer news|puthiya thalaimurai|thanthi tv|captain tv|makkal tv|vasanth tv|chithiram|chutti tv|adithya tv)(?![a-z]).*");
+    }
+    private static boolean tamilItem(String category,String title,String language,boolean channel){
+        if(explicitTamilLanguage(language))return true;
+        if(otherLanguage(language))return false;
+        if(tamil(title)||tamilScript(title))return true;
+        if(channel&&knownTamilChannel(title)&&!otherLanguage(title))return true;
+        return tamilCategory(category)&&!otherLanguage(category)&&!otherLanguage(title);
+    }
     private static String clean(String value){
         if(value==null)return "";
         String s=value.replaceAll("(?i)\\b(?:https?://|rtsp://|rtmp://|www\\.)\\S+","[link removed]")
@@ -29,32 +57,35 @@ final class CatalogueExport {
     }
     static Result pull(PortalClient active,File cache,AtomicBoolean stop,Progress progress)throws Exception{
         File folder=new File(cache,"catalogue_share");if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Cannot create export folder.");
-        File temp=File.createTempFile("catalogue_",".tmp",folder), target=new File(folder,"jb_catalogue.csv");
+        File temp=File.createTempFile("catalogue_",".tmp",folder), target=new File(folder,"jb_tamil_catalogue.csv");
         int channelCount=0,movieCount=0,pages=0;
         boolean partial=false,blocked=false;
         try{
             try(Writer w=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(temp),StandardCharsets.UTF_8))){
                 row(w,"record_type","category","title","release_year","date_added_utc","genre","notes");
-                row(w,"export_info","","","","","","Metadata only. Date added is supplied by provider; blank means unknown. Movies may occur in multiple categories. No series export.");
+                row(w,"export_info","","","","","","Tamil-only metadata. Live list filtered locally using category, name and language; movie requests limited to Tamil-labelled categories. Unlabelled or mislabelled Tamil titles may be missed. Mixed-language categories require item-level Tamil evidence. Date added blank means unknown. No series export.");
                 Map<String,String> genres=new LinkedHashMap<>(active.genres);
                 if(!stop.get()){
                     try{
                         List<PortalClient.Channel> channels=active.catalogueChannels();
-                        for(Map.Entry<String,String> g:genres.entrySet())row(w,"tv_category",g.getValue(),"","","","","");
+                        for(Map.Entry<String,String> g:genres.entrySet())if(tamilCategory(g.getValue())&&!otherLanguage(g.getValue()))row(w,"tv_category",g.getValue(),"","","","","");
                         Set<String> seen=new HashSet<>();
                         for(PortalClient.Channel c:channels){
+                            String category=genres.getOrDefault(c.genre,"Unknown category");
+                            if(!tamilItem(category,c.name,c.language,true))continue;
                             String key=c.genre+"|"+(c.id.isEmpty()?c.name:c.id);
-                            if(seen.add(key)){row(w,"channel",genres.getOrDefault(c.genre,"Unknown category"),c.name,"","","","");channelCount++;}
+                            if(seen.add(key)){row(w,"channel",tamilCategory(category)?category:"Tamil match (other category)",c.name,"","","","");channelCount++;}
                         }
-                        row(w,"tv_status","","","","","",channelCount+" channel entries returned by provider");
+                        row(w,"tv_status","","","","","",channelCount+" Tamil channel entries matched; "+channels.size()+" accessible live entries inspected");
                     }catch(Exception e){partial=true;blocked=true;row(w,"tv_status","","","","","","Channel request failed; reconnect or retry.");}
                 }
                 if(!stop.get()&&!blocked){
                     Map<String,String> cats=null;
                     try{cats=active.movieCategories();}catch(Exception e){partial=true;row(w,"movie_status","","","","","","Movie category request failed.");}
                     if(cats!=null){
-                        Map<String,String> actual=new LinkedHashMap<>(cats);actual.remove("*");
-                        if(actual.isEmpty())actual.put("*","All movies");
+                        Map<String,String> actual=new LinkedHashMap<>();
+                        for(Map.Entry<String,String> candidate:cats.entrySet())if(!"*".equals(candidate.getKey())&&tamilCategory(candidate.getValue()))actual.put(candidate.getKey(),candidate.getValue());
+                        if(actual.isEmpty()){partial=true;row(w,"movie_status","","","","","","No Tamil-labelled movie category returned. Other categories were not requested.");}
                         for(String name:actual.values())row(w,"movie_category",name,"","","","","");
                         int index=0;
                         for(Map.Entry<String,String> cat:actual.entrySet()){
@@ -74,6 +105,7 @@ final class CatalogueExport {
                                 if(!pageKeys.add(page.pageKey)){complete=reported>=0&&raw>=reported;reason="Provider repeated a page";break;}
                                 raw+=page.rawCount;
                                 for(PortalClient.Movie m:page.rows){
+                                    if(!tamilItem(cat.getValue(),m.name,m.language,false))continue;
                                     String key=m.id.isEmpty()?m.name+"|"+m.year:m.id;
                                     if(seen.add(key)){row(w,"movie",cat.getValue(),m.name,m.year,date(m.added),m.genre,"");count++;movieCount++;}
                                 }
@@ -88,7 +120,7 @@ final class CatalogueExport {
                     }
                 }
                 if(stop.get()||blocked)partial=true;
-                row(w,"export_status","","","","","",(partial?"PARTIAL":"COMPLETE AS REPORTED BY PROVIDER")+"; "+channelCount+" channel entries; "+movieCount+" movie entries; "+pages+" movie pages requested. Review category status rows before assuming completeness.");
+                row(w,"export_status","","","","","",(partial?"PARTIAL":"TAMIL CATEGORY SCAN COMPLETE AS REPORTED BY PROVIDER")+"; "+channelCount+" channel entries; "+movieCount+" movie entries; "+pages+" movie pages requested. Review category status rows before assuming completeness.");
             }
             if(!temp.renameTo(target))throw new IOException("Cannot finalize export.");
             return new Result(target,channelCount,movieCount);

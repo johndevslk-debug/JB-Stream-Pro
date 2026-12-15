@@ -96,3 +96,6 @@ Portrait-friendly multicolour two-column category cards with wrap-content biling
 
 ## 0.5.6 Catalogue export
 Dashboard and Settings include Pull channels & movies. Uses the authorized connected session, refreshes live names, pages through real movie categories sequentially, excludes series, exports UTF-8 CSV metadata and category status, and offers cancellation, Android share and Save CSV. No explicit credentials, commands, links or poster fields are exported. Names are sanitized for common URLs/MACs and spreadsheet formulas. Exports are bounded to 500 pages/category and 5000 overall and marked partial when interrupted or incomplete. Share last catalogue uses local cache, which Android can clear. No automatic ChatGPT connection or menu import. Phone/TV runtime testing required.
+
+## 0.5.7 Tamil-only pull
+Export now writes jb_tamil_catalogue.csv. Live API returns accessible channels and filters locally using Tamil-labelled genres, title/script, language metadata and a small Tamil channel-name list. Movie requests are limited to Tamil-labelled provider categories, with item filtering in mixed-language categories. No fallback to all movies. Unlabelled Tamil movies may be missed; metadata is not independently verified. Existing full browsing stays available. Old all-content exports are not offered by Share last catalogue.
