@@ -29,6 +29,7 @@ tasks.register('syncApprovedArtwork', Sync) {
         }
         return approvedArtwork.exists() ? zipTree(approvedArtwork) : []
     }
+    from { def cinematic = rootProject.file('JB_Stream_Pro_Cinematic_Artwork.zip'); cinematic.exists() ? zipTree(cinematic) : [] }
     include 'design/**'
     into generatedArtwork
 }
