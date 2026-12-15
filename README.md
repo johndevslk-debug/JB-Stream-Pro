@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.5.1 prototype
+# JB Stream Pro — 0.5.2 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -81,3 +81,6 @@ TV movie catalogue uses more screen area by hiding global chrome until returning
 
 ## 0.5.1 Tamil-first TV identity
 Tamil welcome and diaspora-friendly tagline, bilingual TV navigation and category guidance, gold-accented deep teal/maroon Tamil tiles, Tamil search/sort/play labels with English accessibility descriptions, and localized activation welcome. Original provider category names, English content, MAC, startup settings, paging and phone layout retained. This is targeted TV localization, not a complete Tamil translation. Physical TV font and layout checks are required.
+
+## 0.5.2 Tamil tiger welcome
+Cold launch displays a 2.6-second skippable original animated tiger GIF and gold வாழ்க தமிழ் text, with a separately bundled synthetic roar sound at reduced volume using media audio focus. Both welcome animation and roar can be disabled in Settings. The app then starts its saved authorized connection and startup mode; playback never intentionally overlaps the intro. All assets are original stylized graphics and synthesized sound, not a real tiger recording. Device sound and animation still require testing.

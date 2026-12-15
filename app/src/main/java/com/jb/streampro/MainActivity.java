@@ -36,6 +36,8 @@ public class MainActivity extends Activity {
     private Button remoteFavourite;
     private android.app.Dialog liveFullscreenDialog;
     private boolean startupPending=false, foreground=false;
+    private boolean introPending=false,phoneLaunchAttempted=false;
+    private TigerIntro tigerIntro;
     private android.app.Dialog startupDialog;
     private static final String AUTO_TAMIL="auto_tamil_fullscreen";
     private static final String AUTO_MOVIES="auto_tamil_movies";
@@ -188,12 +190,8 @@ public class MainActivity extends Activity {
             prepareTvIdentity();
             showPage(httpPlaybackAccepted?"TV":"Activation");
         }else showPage("TV");
-        if(!television&&getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&httpPlaybackAccepted){
-            startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);
-            reloadSavedPortal();
-        }else if(!television&&!getPreferences(MODE_PRIVATE).contains(SAVED_MAC)){
-            status.setText("First setup: open Settings → Portal Configuration.");
-        }
+        introPending=state==null&&getPreferences(MODE_PRIVATE).getBoolean("tiger_intro",true);
+        if(!television&&!getPreferences(MODE_PRIVATE).contains(SAVED_MAC))status.setText("First setup: open Settings → Portal Configuration.");
     }
     private String newLocalMac(){
         byte[] bytes=new byte[5];new java.security.SecureRandom().nextBytes(bytes);
@@ -377,10 +375,12 @@ public class MainActivity extends Activity {
             TextView movieExplain=text("Open Tamil movie categories automatically. Back returns to the movie menu, then the main dashboard.",13);movieExplain.setTextColor(MUTED);add(c,movieExplain);
             auto.setOnCheckedChangeListener((v,on)->{if(on)autoMovies.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_TAMIL,on).apply();startupPending=false;});
             autoMovies.setOnCheckedChangeListener((v,on)->{if(on)auto.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_MOVIES,on).apply();startupPending=false;});
+            Switch intro=new Switch(this);intro.setText("Tiger welcome animation / தொடக்க வரவேற்பு");intro.setTextColor(FG);intro.setChecked(getPreferences(MODE_PRIVATE).getBoolean("tiger_intro",true));add(c,intro);intro.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("tiger_intro",on).apply());
+            Switch roar=new Switch(this);roar.setText("Tiger intro sound");roar.setTextColor(FG);roar.setChecked(getPreferences(MODE_PRIVATE).getBoolean("tiger_roar",true));add(c,roar);roar.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("tiger_roar",on).apply());
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.5.1",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.5.2",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -777,7 +777,24 @@ public class MainActivity extends Activity {
         playStream(url,name);
     }
     private void playStream(String url,String name){if(("TV".equals(screen)||"Favorite".equals(screen))&&tvBrowsing){video.setVisibility(View.VISIBLE);fullscreenButton.setVisibility(View.VISIBLE);guideButton.setVisibility(selected!=null?View.VISIBLE:View.GONE);}if(player==null){player=new ExoPlayer.Builder(this).build();video.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlayerError(PlaybackException e){status.setText("Playback failed: "+e.getErrorCodeName());}});} player.setMediaItem(MediaItem.fromUri(url));player.prepare();player.play();status.setText("Playing: "+name);if(!liveDialogOpen())video.requestFocus();}
-    @Override protected void onStart(){super.onStart();foreground=true;if(movieBrowse!=null&&!movieBrowse.failed)loadMoreMovies(movieBrowse);if(television&&client==null&&!requestBusy&&httpPlaybackAccepted&&getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&(!tvLaunchAttempted||"Activation".equals(screen)||"TV".equals(screen))){tvLaunchAttempted=true;startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);reloadSavedPortal();}}
-    @Override protected void onStop(){foreground=false;startupPending=false;if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
+    private void resumeSavedStartup(){
+        if(!foreground||introPending||tigerIntro!=null||isFinishing()||isDestroyed())return;
+        if(movieBrowse!=null&&!movieBrowse.failed)loadMoreMovies(movieBrowse);
+        if(client==null&&!requestBusy&&httpPlaybackAccepted&&getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&
+           (television?(!tvLaunchAttempted||"Activation".equals(screen)||"TV".equals(screen)):!phoneLaunchAttempted)){
+            if(television)tvLaunchAttempted=true;else phoneLaunchAttempted=true;
+            startupPending=getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false)||getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false);reloadSavedPortal();
+        }
+    }
+    @Override protected void onStart(){
+        super.onStart();foreground=true;
+        if(introPending){
+            introPending=false;
+            tigerIntro=new TigerIntro(this,getPreferences(MODE_PRIVATE).getBoolean("tiger_roar",true));
+            tigerIntro.setOnDismissListener(d->{tigerIntro=null;resumeSavedStartup();});
+            try{tigerIntro.show();}catch(RuntimeException e){tigerIntro=null;resumeSavedStartup();}
+        }else resumeSavedStartup();
+    }
+    @Override protected void onStop(){foreground=false;startupPending=false;if(tigerIntro!=null)tigerIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
     @Override protected void onDestroy(){worker.shutdownNow();artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
 }
