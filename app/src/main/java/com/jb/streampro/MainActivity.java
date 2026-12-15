@@ -831,11 +831,12 @@ public class MainActivity extends Activity {
                 List<PortalClient.ShowItem> group=new ArrayList<>();for(PortalClient.ShowItem item:items)if(kind.equals(classifyShow(item)))group.add(item);
                 if(group.isEmpty())continue;group.sort(Comparator.comparingInt((PortalClient.ShowItem item)->showPriority(item.name)).thenComparing((x,y)->Long.compare(y.added,x.added)));
                 if(kind.equals(wanted)){openClassifiedShows(body,active,cats,category,kind,group);return;}
-                LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);add(curated,line);TextView name=heading(showKindLabel(kind)+"  ·  "+group.size(),17);line.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-                Button all=button("See all ›");line.addView(all,new LinearLayout.LayoutParams(-2,dp(38)));all.setOnClickListener(v->openClassifiedShows(body,active,cats,category,kind,group));
-                // Bounded preview strip: use only artwork actually supplied by provider.
-                HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);curated.addView(scroll);LinearLayout strip=new LinearLayout(this);strip.setClipChildren(false);scroll.addView(strip);
-                int limit=Math.min(group.size(),television?6:5);for(int i=0;i<limit;i++){PortalClient.ShowItem item=group.get(i);LinearLayout tile=column();tile.setPadding(dp(4),dp(4),dp(4),dp(4));tile.setBackground(cinemaDashboardShape(0xff242424,0xff141414));tvFocus(tile);ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.CENTER_CROP);tile.addView(poster,new LinearLayout.LayoutParams(-1,dp(television?84:100)));loadArtwork(active,item.metadata,poster);TextView caption=text(item.name,12);caption.setMaxLines(2);caption.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(caption,new LinearLayout.LayoutParams(-1,dp(34)));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(television?132:116),-2);lp.setMargins(dp(4),dp(3),dp(4),dp(3));strip.addView(tile,lp);tile.setContentDescription(item.name);tile.setOnClickListener(v->selectShow(body,active,cats,category,"0","0",item,()->showHome(body,active,cats),0));}
+                LinearLayout shelf=homeShelf(curated,showKindLabel(kind)+"  ·  "+group.size(),()->openClassifiedShows(body,active,cats,category,kind,group));
+                for(int i=0;i<Math.min(5,group.size());i++){
+                    PortalClient.ShowItem item=group.get(i);
+                    homePoster(shelf,active,item.metadata,item.name,()->selectShow(body,active,cats,category,"0","0",item,()->showHome(body,active,cats),0));
+                }
+                finishHomeShelf(shelf);
             }
             if(items.isEmpty())add(curated,text("No matching programmes found in the available pages.",13));
             if(wanted!=null)add(curated,text("No confirmed "+showKindLabel(wanted)+" in this scan. Browse the provider categories below.",13));
