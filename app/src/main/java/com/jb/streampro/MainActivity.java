@@ -542,7 +542,7 @@ public class MainActivity extends Activity {
             action(c,"Playback engine — "+("mpv".equals(engineMode())?"MPV external":"ExoPlayer"),()->chooseEngine());action(c,"Playback details",()->new android.app.AlertDialog.Builder(this).setTitle("Actual stream details").setMessage(playbackDetails).setPositiveButton("OK",null).show());action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.8.2",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));c.addView(text("MAG model reported by portal: "+(client==null?"Not connected":client.reportedMagModel),14));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.8.3",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));c.addView(text("MAG model reported by portal: "+(client==null?"Not connected":client.reportedMagModel),14));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -690,7 +690,7 @@ public class MainActivity extends Activity {
     private boolean showCategory(String label){return isTamil(label)&&seriesCategory(label);}
     private String requestedShowCategory=null;
     private void renderShows(LinearLayout body){
-        showBack=null;body.removeAllViews();pageTitle.setText("தமிழ் நிகழ்ச்சிகள்");
+        status.setText("");tvCatalogueChrome(false);showBack=null;body.removeAllViews();pageTitle.setText("தமிழ் நிகழ்ச்சிகள்");
         final String initialCategory=requestedShowCategory;requestedShowCategory=null;
         final PortalClient active=client;final int request=++showRequest;
         if(active==null){add(body,text("Connect your authorized portal first.",15));action(body,"Reload saved portal",()->reloadSavedPortal());return;}
@@ -705,7 +705,26 @@ public class MainActivity extends Activity {
     }
     private void showHome(LinearLayout body,PortalClient active,Map<String,String> cats){
         if(client!=active||!"Shows".equals(screen))return;
-        tvCatalogueChrome(false);parkMenuFocus();showRequest++;showBack=null;body.removeAllViews();pageTitle.setText("தமிழ் நிகழ்ச்சிகள்");
+        tvCatalogueChrome(false);parkMenuFocus();showRequest++;showBack=null;body.removeAllViews();pageTitle.setText("தமிழ் நிகழ்ச்சிகள்");status.setText("");
+        if(television){
+            LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);add(body,header);
+            TextView title=heading("நிகழ்ச்சிப் பிரிவுகள் / Browse shows",20);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+            Button find=button("Search shows");header.addView(find,new LinearLayout.LayoutParams(-2,dp(44)));
+            find.setOnClickListener(v->{EditText field=input("Show title");new android.app.AlertDialog.Builder(this).setTitle("Search Tamil shows").setView(field).setPositiveButton("Search",(d,w)->{String q=field.getText().toString().trim();if(!q.isEmpty())findShow(body,active,cats,q);}).setNegativeButton("Cancel",null).show();});
+            Button refresh=button("↻");refresh.setContentDescription("Refresh show categories");header.addView(refresh,new LinearLayout.LayoutParams(dp(48),dp(44)));refresh.setOnClickListener(v->{active.invalidateVodCategories();renderShows(body);});
+            LinearLayout categories=column();body.addView(categories);LinearLayout row=null;int count=0;
+            for(Map.Entry<String,String> e:cats.entrySet()){
+                if(count%3==0){row=new LinearLayout(this);row.setClipChildren(false);categories.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+                final String id=e.getKey(),label=e.getValue();
+                Button tile=button(label);tile.setTextSize(17);tile.setMaxLines(2);tile.setBackground(cinematicShape(0xff20354b,0xff101a28,TV_GOLD));tvFocus(tile);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(84),1);lp.setMargins(dp(5),dp(5),dp(5),dp(5));row.addView(tile,lp);tile.setOnClickListener(v->showList(body,active,cats,id,"0","0","",label,()->showHome(body,active,cats),0));count++;
+            }
+            if(row!=null&&count%3!=0)for(int i=count%3;i<3;i++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+            add(body,heading("விரைவுத் தேடல் / Quick search",16));
+            String[] shortcuts={"Super Singer","Cooku with Comali","Bigg Boss Tamil","Sa Re Ga Ma Pa","Neeya Naana","Start Music"};
+            LinearLayout quick=null;for(int i=0;i<shortcuts.length;i++){if(i%3==0){quick=new LinearLayout(this);body.addView(quick);}final String name=shortcuts[i];Button chip=button(name);chip.setTextSize(14);chip.setMaxLines(2);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(46),1);lp.setMargins(dp(4),dp(3),dp(4),dp(3));quick.addView(chip,lp);chip.setOnClickListener(v->findShow(body,active,cats,name));}
+            if(count>0)focusFirstContent(categories);else focusContent(find);return;
+        }
         add(body,heading("பிரபல நிகழ்ச்சிகள் / Popular shows",20));
         String[] popular={"Super Singer","Cooku with Comali","Bigg Boss Tamil","Sa Re Ga Ma Pa","Neeya Naana","Start Music"};
         LinearLayout row=null;int columns=television?3:2;
