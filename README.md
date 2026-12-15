@@ -1,4 +1,4 @@
-# JB Stream Pro — 0.5.5 prototype
+# JB Stream Pro — 0.5.6 prototype
 Native Java Android app for phones and Android TV; Media3 playback. No bundled channels, accounts, or subscriptions.
 
 ## Build
@@ -93,3 +93,6 @@ Black, red and gold dashboard palette matching the bundled opening artwork, wide
 
 ## 0.5.5 Mobile dashboard
 Portrait-friendly multicolour two-column category cards with wrap-content bilingual labels and minimum touch area, Tamil welcome, dark gradient and gold active navigation. Uses Android's system font and Tamil fallback; no bundled custom font. Existing Google TV dashboard styling, portal configuration, movie catalogue and playback logic retained. Same universal APK, physical phone/TV tests pending.
+
+## 0.5.6 Catalogue export
+Dashboard and Settings include Pull channels & movies. Uses the authorized connected session, refreshes live names, pages through real movie categories sequentially, excludes series, exports UTF-8 CSV metadata and category status, and offers cancellation, Android share and Save CSV. No explicit credentials, commands, links or poster fields are exported. Names are sanitized for common URLs/MACs and spreadsheet formulas. Exports are bounded to 500 pages/category and 5000 overall and marked partial when interrupted or incomplete. Share last catalogue uses local cache, which Android can clear. No automatic ChatGPT connection or menu import. Phone/TV runtime testing required.

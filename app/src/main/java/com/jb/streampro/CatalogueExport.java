@@ -1,0 +1,97 @@
+package com.jb.streampro;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Metadata-only catalogue export. No playback commands, URLs, tokens, MACs or artwork. */
+final class CatalogueExport {
+    interface Progress { void show(String message); }
+    static final class Result {
+        final File file; final int channels,movies;
+        Result(File f,int c,int m){file=f;channels=c;movies=m;}
+    }
+    private static String clean(String value){
+        if(value==null)return "";
+        String s=value.replaceAll("(?i)\\b(?:https?://|rtsp://|rtmp://|www\\.)\\S+","[link removed]")
+            .replaceAll("(?i)\\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\\b","[identifier removed]")
+            .replaceAll("[\\r\\n\\t]"," ").trim();
+        if(!s.isEmpty()&&"=+-@".indexOf(s.charAt(0))>=0)s="'"+s;
+        return s;
+    }
+    private static void row(Writer w,String... values)throws IOException{
+        for(int i=0;i<values.length;i++){if(i>0)w.write(',');w.write('"');w.write(clean(values[i]).replace("\"","\"\""));w.write('"');}w.write("\r\n");
+    }
+    private static String date(long time){
+        if(time<=0)return "";SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'",Locale.ROOT);f.setTimeZone(TimeZone.getTimeZone("UTC"));return f.format(new Date(time));
+    }
+    static Result pull(PortalClient active,File cache,AtomicBoolean stop,Progress progress)throws Exception{
+        File folder=new File(cache,"catalogue_share");if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Cannot create export folder.");
+        File temp=File.createTempFile("catalogue_",".tmp",folder), target=new File(folder,"jb_catalogue.csv");
+        int channelCount=0,movieCount=0,pages=0;
+        boolean partial=false,blocked=false;
+        try{
+            try(Writer w=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(temp),StandardCharsets.UTF_8))){
+                row(w,"record_type","category","title","release_year","date_added_utc","genre","notes");
+                row(w,"export_info","","","","","","Metadata only. Date added is supplied by provider; blank means unknown. Movies may occur in multiple categories. No series export.");
+                Map<String,String> genres=new LinkedHashMap<>(active.genres);
+                if(!stop.get()){
+                    try{
+                        List<PortalClient.Channel> channels=active.catalogueChannels();
+                        for(Map.Entry<String,String> g:genres.entrySet())row(w,"tv_category",g.getValue(),"","","","","");
+                        Set<String> seen=new HashSet<>();
+                        for(PortalClient.Channel c:channels){
+                            String key=c.genre+"|"+(c.id.isEmpty()?c.name:c.id);
+                            if(seen.add(key)){row(w,"channel",genres.getOrDefault(c.genre,"Unknown category"),c.name,"","","","");channelCount++;}
+                        }
+                        row(w,"tv_status","","","","","",channelCount+" channel entries returned by provider");
+                    }catch(Exception e){partial=true;blocked=true;row(w,"tv_status","","","","","","Channel request failed; reconnect or retry.");}
+                }
+                if(!stop.get()&&!blocked){
+                    Map<String,String> cats=null;
+                    try{cats=active.movieCategories();}catch(Exception e){partial=true;row(w,"movie_status","","","","","","Movie category request failed.");}
+                    if(cats!=null){
+                        Map<String,String> actual=new LinkedHashMap<>(cats);actual.remove("*");
+                        if(actual.isEmpty())actual.put("*","All movies");
+                        for(String name:actual.values())row(w,"movie_category",name,"","","","","");
+                        int index=0;
+                        for(Map.Entry<String,String> cat:actual.entrySet()){
+                            if(stop.get()||blocked||pages>=5000){partial=true;break;}
+                            index++;
+                            Set<String> seen=new HashSet<>(),pageKeys=new HashSet<>();
+                            int raw=0,reported=-1,count=0;String reason="Page safety limit reached";boolean complete=false;
+                            for(int p=1;p<=500;p++){
+                                if(stop.get()||Thread.currentThread().isInterrupted()){reason="Cancelled";break;}
+                                if(pages>=5000){reason="Overall page safety limit reached";break;}
+                                progress.show("Movies: category "+index+"/"+actual.size()+"\n"+clean(cat.getValue())+" • Page "+p+"\n"+movieCount+" movie entries so far");
+                                PortalClient.MoviePage page;
+                                try{pages++;page=active.movies(cat.getKey(),"",p,true);}
+                                catch(Exception e){reason="Provider request failed; remaining categories not requested";blocked=true;break;}
+                                if(page.total>=0)reported=page.total;
+                                if(page.rawCount==0){complete=reported<0||raw>=reported;reason=complete?"Provider returned an empty page":"Empty page before reported total";break;}
+                                if(!pageKeys.add(page.pageKey)){complete=reported>=0&&raw>=reported;reason="Provider repeated a page";break;}
+                                raw+=page.rawCount;
+                                for(PortalClient.Movie m:page.rows){
+                                    String key=m.id.isEmpty()?m.name+"|"+m.year:m.id;
+                                    if(seen.add(key)){row(w,"movie",cat.getValue(),m.name,m.year,date(m.added),m.genre,"");count++;movieCount++;}
+                                }
+                                if(reported>0&&raw>=reported){complete=true;reason="Reached provider-reported total";break;}
+                                if(page.lastPage>0&&p>=page.lastPage&&reported<0){complete=true;reason="Reached provider-reported final page";break;}
+                                try{Thread.sleep(200);}catch(InterruptedException e){Thread.currentThread().interrupt();stop.set(true);reason="Cancelled";break;}
+                            }
+                            if(!complete)partial=true;
+                            row(w,"category_status",cat.getValue(),"","","","",(complete?"COMPLETE":"PARTIAL")+"; "+count+" movie entries; "+raw+" raw rows; reported total "+(reported<0?"unknown":String.valueOf(reported))+"; "+reason);
+                        }
+                        if(index<actual.size()){partial=true;row(w,"movie_status","","","","","","Only "+index+" of "+actual.size()+" categories attempted.");}
+                    }
+                }
+                if(stop.get()||blocked)partial=true;
+                row(w,"export_status","","","","","",(partial?"PARTIAL":"COMPLETE AS REPORTED BY PROVIDER")+"; "+channelCount+" channel entries; "+movieCount+" movie entries; "+pages+" movie pages requested. Review category status rows before assuming completeness.");
+            }
+            if(!temp.renameTo(target))throw new IOException("Cannot finalize export.");
+            return new Result(target,channelCount,movieCount);
+        }finally{if(temp.exists())temp.delete();}
+    }
+}

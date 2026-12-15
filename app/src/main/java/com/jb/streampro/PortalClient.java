@@ -101,6 +101,10 @@ final class PortalClient {
         }catch(IOException e){
             if(e.getMessage()!=null&&e.getMessage().startsWith("Portal denied"))throw e;
         }catch(JSONException ignored){}
+        return catalogueChannels();
+    }
+    List<Channel> catalogueChannels() throws Exception {
+        requireSession();
         Object payload=call("itv","get_all_channels", "");
         JSONArray rows=payload instanceof JSONArray?(JSONArray)payload:payload instanceof JSONObject?((JSONObject)payload).optJSONArray("data"):null;
         if(rows==null) throw new IOException("Unsupported channel list format.");
