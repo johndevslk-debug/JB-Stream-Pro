@@ -1,7 +1,7 @@
 name: Build JB Universal Stream Inspector
 on:
   push:
-    branches: [universal-inspector-v4]
+    branches: [mpv-inspector-v51]
     paths: ['server-inspector/**', '.github/workflows/server-inspector.yml']
   workflow_dispatch:
 permissions:
@@ -24,9 +24,9 @@ jobs:
       - name: Build standalone collector
         run: gradle -p server-inspector assembleDebug --no-daemon
       - name: Name APK
-        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-Universal-Stream-Inspector-4.3.apk
+        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-MPV-Stream-Inspector-5.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-Universal-Stream-Inspector-4.3
-          path: JB-Universal-Stream-Inspector-4.3.apk
+          name: JB-MPV-Stream-Inspector-5.1
+          path: JB-MPV-Stream-Inspector-5.1.apk
           if-no-files-found: error
