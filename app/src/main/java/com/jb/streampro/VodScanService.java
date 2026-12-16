@@ -62,7 +62,7 @@ public final class VodScanService extends Service {
             state.put("scope",scope);JSONObject cats=state.optJSONObject("categories");if(cats==null){cats=new JSONObject();state.put("categories",cats);}
             write(checkpoint(),state);export(state,false);
             JSONObject live=state.optJSONObject("live_tv");
-            if(live==null||!live.optBoolean("complete")){
+            if(live==null||!live.optBoolean("complete")||!"tamil_only".equals(live.optString("filter"))){
                 live=new JSONObject();state.put("live_tv",live);
                 try{if(!stop)scanLive(p,live);}catch(Exception e){live.put("complete",false);live.put("status","error_"+e.getClass().getSimpleName());}
                 write(checkpoint(),state);export(state,false);
@@ -104,16 +104,16 @@ public final class VodScanService extends Service {
     private void scanLive(PortalClient p,JSONObject live)throws Exception{
         status("Live TV • downloading channel groups");
         Map<String,String> groups=p.refreshGenreSnapshot();
-        JSONObject genres=new JSONObject();for(Map.Entry<String,String> e:groups.entrySet())genres.put(e.getKey(),e.getValue());
+        JSONObject genres=new JSONObject();live.put("filter","tamil_only");
         live.put("groups",genres);
         if(stop){live.put("status","paused");return;}
-        status("Live TV • retrieving all channels");
+        status("Live TV • detecting Tamil channels");
         Object raw=p.intelligenceChannels();
         JSONObject env=raw instanceof JSONObject?(JSONObject)raw:null;
         JSONArray data=raw instanceof JSONArray?(JSONArray)raw:env==null?null:env.optJSONArray("data");
         if(data==null)throw new IOException("unsupported channel list");
         int total=env==null?-1:env.optInt("total_items",-1);
-        JSONArray rows=new JSONArray();Set<String> seen=new HashSet<>();int duplicates=0,invalid=0;
+        JSONArray rows=new JSONArray();Set<String> seen=new HashSet<>();int duplicates=0,invalid=0,excluded=0;
         for(int j=0;j<data.length();j++){
             if(stop){live.put("status","paused");return;}
             JSONObject row=data.optJSONObject(j);if(row==null){invalid++;continue;}
@@ -123,18 +123,24 @@ public final class VodScanService extends Service {
                 if(v instanceof String){String a=((String)v).replaceAll("(?i)https?://\\\\S+","[link omitted]");o.put(k,a.length()>500?a.substring(0,500):a);}else if(v instanceof Number||v instanceof Boolean)o.put(k,v);
             }
             String group=o.optString("tv_genre_id",o.optString("genre_id",""));
-            o.put("provider_category",groups.getOrDefault(group,""));
+            String category=groups.getOrDefault(group,"");
+            StringBuilder languages=new StringBuilder();for(String field:new String[]{"language","languages","audio_language","audio_languages","lang","language_name"}){Object value=row.opt(field);if(value!=null&&value!=JSONObject.NULL)languages.append(" ").append(value.toString());}
+            String name=o.optString("name",o.optString("title",""));
+            PortalClient.Channel candidate=new PortalClient.Channel(name,"",o.optString("id",""),group,languages.toString());
+            if(!TamilPackages.matches("tamil",candidate,category)){excluded++;continue;}
+            if(!group.isEmpty())genres.put(group,category);
+            o.put("provider_category",category);
             o.put("has_logo",!row.optString("logo","").isEmpty()||!row.optString("logo_url","").isEmpty()||!row.optString("tv_logo","").isEmpty());
             String channelId=o.optString("id","");String k=channelId.isEmpty()?key(o)+"|"+group+"|"+o.optString("number",""):channelId;
             if(seen.add(k))rows.put(o);else duplicates++;
         }
-        live.put("rows",rows);live.put("raw_count",data.length());live.put("retrieved",rows.length());live.put("duplicate_count",duplicates);live.put("invalid_count",invalid);live.put("reported_total",total);
+        live.put("rows",rows);live.put("raw_count",data.length());live.put("retrieved",rows.length());live.put("duplicate_count",duplicates);live.put("invalid_count",invalid);live.put("reported_total",total);live.put("excluded_non_tamil_or_unclassified_count",excluded);
         boolean ok=invalid==0&&(total<0||data.length()>=total)&&data.length()>0;
         live.put("complete",ok);live.put("status",ok?(total<0?"all_channels_response_no_reported_total":"reported_total_reached"):"shortfall_or_invalid_rows");
-        status("Live TV • "+rows.length()+" channels saved");
+        status("Live TV • "+rows.length()+" Tamil channels saved");
     }
     private void export(JSONObject state,boolean complete)throws Exception{
-        JSONObject out=new JSONObject();out.put("schema_version",1);out.put("complete",complete);out.put("scope","All available pages in six Tamil TV show and series categories plus all live TV groups");out.put("privacy","No account credentials, playback links or artwork URLs; provider title metadata only");out.put("categories",state.getJSONObject("categories"));JSONObject live=state.optJSONObject("live_tv");if(live!=null){out.put("live_tv",live);JSONObject separate=new JSONObject();separate.put("schema_version",1);separate.put("live_tv",live);write(new File(dir(),LIVE_FILE),separate);}else new File(dir(),LIVE_FILE).delete();out.put("exported_at_ms",System.currentTimeMillis());write(new File(dir(),FILE),out);
+        JSONObject out=new JSONObject();out.put("schema_version",1);out.put("complete",complete);out.put("scope","All available pages in six Tamil TV show and series categories plus Tamil-only live TV");out.put("privacy","No account credentials, playback links or artwork URLs; provider title metadata only");out.put("categories",state.getJSONObject("categories"));JSONObject live=state.optJSONObject("live_tv");if(live!=null){out.put("live_tv",live);JSONObject separate=new JSONObject();separate.put("schema_version",1);separate.put("live_tv",live);write(new File(dir(),LIVE_FILE),separate);}else new File(dir(),LIVE_FILE).delete();out.put("exported_at_ms",System.currentTimeMillis());write(new File(dir(),FILE),out);
     }
     @Override public void onTimeout(int startId,int fgsType){stop=true;if(lock!=null&&lock.isHeld())lock.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
     public void onDestroy(){stop=true;super.onDestroy();}
