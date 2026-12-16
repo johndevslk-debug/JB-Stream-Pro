@@ -60,6 +60,7 @@ public final class VodScanService extends Service {
             PortalClient p=new PortalClient(url,mac);String scope=scope(url,mac);
             JSONObject state=new JSONObject();if(!fresh&&checkpoint().exists())try{JSONObject old=read(checkpoint());if(scope.equals(old.optString("scope")))state=old;}catch(Exception ignored){}
             state.put("scope",scope);JSONObject cats=state.optJSONObject("categories");if(cats==null){cats=new JSONObject();state.put("categories",cats);}
+            write(checkpoint(),state);export(cats,false);
             Map<String,String> available=p.movieCategories();
             for(int c=0;c<ids.length&&!stop;c++){
                 String id=ids[c];JSONObject cat=cats.optJSONObject(id);if(cat==null){cat=new JSONObject();cats.put(id,cat);}
@@ -97,5 +98,6 @@ public final class VodScanService extends Service {
     private void export(JSONObject cats,boolean complete)throws Exception{
         JSONObject out=new JSONObject();out.put("schema_version",1);out.put("complete",complete);out.put("scope","All available pages in six Tamil TV show and series categories");out.put("privacy","No account credentials, playback links or artwork URLs; provider title metadata only");out.put("categories",cats);out.put("exported_at_ms",System.currentTimeMillis());write(new File(dir(),FILE),out);
     }
+    @Override public void onTimeout(int startId,int fgsType){stop=true;if(lock!=null&&lock.isHeld())lock.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
     public void onDestroy(){stop=true;super.onDestroy();}
 }
