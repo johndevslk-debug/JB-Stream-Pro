@@ -8,19 +8,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public final class VodScanService extends Service {
-    static final String CHANNEL="vod_scan", FILE="jb_complete_vod_catalogue.json", LIVE_FILE="jb_complete_channel_list.json";
+    static final String CHANNEL="vod_scan", FILE="jb_sports_vod_catalogue.json";
     static volatile boolean running=false, stop=false;
     private volatile Thread worker;
     private PowerManager.WakeLock lock;
-    private final String[] ids={"28","29","129","131","133","135"};
-    private final String[] labels={"Tamil TV Shows","Tamil Web Series","Netflix Tamil Series","Prime Tamil Series","Hotstar Tamil Series","Aha Tamil Series"};
     public IBinder onBind(Intent i){return null;}
     public void onCreate(){super.onCreate();if(Build.VERSION.SDK_INT>=26)getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL,"VOD catalogue scan",NotificationManager.IMPORTANCE_LOW));}
     private Notification notification(String msg,boolean active){
         Intent open=new Intent(this,VodInspectorActivity.class);
         PendingIntent pi=PendingIntent.getActivity(this,1,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-        b.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("JB VOD Inspector").setContentText(msg).setStyle(new Notification.BigTextStyle().bigText(msg)).setContentIntent(pi).setOngoing(active).setOnlyAlertOnce(true);
+        b.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("JB Sports VOD Inspector").setContentText(msg).setStyle(new Notification.BigTextStyle().bigText(msg)).setContentIntent(pi).setOngoing(active).setOnlyAlertOnce(true);
         if(active){Intent s=new Intent(this,VodScanService.class).setAction("stop");b.addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",PendingIntent.getService(this,2,s,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));}
         return b.build();
     }
@@ -37,7 +35,7 @@ public final class VodScanService extends Service {
         worker=new Thread(()->scan(url,mac,fresh),"vod-catalogue");worker.start();return START_NOT_STICKY;
     }
     private File dir(){File d=new File(getCacheDir(),"catalogue_share");d.mkdirs();return d;}
-    private File checkpoint(){return new File(getNoBackupFilesDir(),"vod-inspector-checkpoint.json");}
+    private File checkpoint(){return new File(getNoBackupFilesDir(),"sports-vod-checkpoint.json");}
     private void write(File f,JSONObject data)throws Exception{
         android.util.AtomicFile a=new android.util.AtomicFile(f);FileOutputStream out=a.startWrite();
         try{out.write(data.toString(2).getBytes(StandardCharsets.UTF_8));a.finishWrite(out);}catch(Exception e){a.failWrite(out);throw e;}
@@ -46,7 +44,7 @@ public final class VodScanService extends Service {
     private String scope(String url,String mac)throws Exception{byte[] b=java.security.MessageDigest.getInstance("SHA-256").digest((url.trim()+"\n"+mac.trim().toUpperCase(Locale.ROOT)).getBytes(StandardCharsets.UTF_8));return android.util.Base64.encodeToString(b,android.util.Base64.NO_WRAP);}
     private JSONObject clean(JSONObject row,String category)throws Exception{
         JSONObject o=new JSONObject();o.put("requested_category_id",category);
-        for(String key:new String[]{"id","movie_id","name","title","category_id","genre_id","genres_str","genre","description","language","audio_language","country","year","added","is_series","hd","time","rating_imdb","season_count","episode_count","seasons_count","episodes_count"}){
+        for(String key:new String[]{"id","movie_id","name","title","category_id","genre_id","genres_str","genre","description","language","languages","audio_language","audio_languages","country","year","added","is_series","hd","time","rating_imdb","season_count","episode_count","seasons_count","episodes_count"}){
             Object v=row.opt(key);if(v instanceof String){String s=(String)v;s=s.replaceAll("(?i)https?://\\S+","[link omitted]");if(s.length()>4000)s=s.substring(0,4000);o.put(key,s);}else if(v instanceof Number||v instanceof Boolean)o.put(key,v);
         }
         o.put("has_poster",!row.optString("screenshot_uri","").isEmpty()||!row.optString("poster","").isEmpty());
@@ -54,52 +52,83 @@ public final class VodScanService extends Service {
         return o;
     }
     private String key(JSONObject row){return row.optString("id",row.optString("movie_id",""))+"|"+row.optString("name",row.optString("title",""));}
+    private static final java.util.regex.Pattern SPORT=java.util.regex.Pattern.compile("(?iu)\\b(sports?|cricket|football|soccer|rugby|basketball|baseball|hockey|tennis|golf|motorsport|formula\\s*1|f1|ipl|icc|bcci|bbl|psl|t20|odi|fifa|uefa|epl|nfl|nba|nhl|mlb|mls|wwe|ufc|boxing|wrestling|badminton|olympics?|premier league|la liga|bundesliga|serie a|world cup|champions league|super bowl|grand prix)\\b|கிரிக்கெட்|கால்பந்து|விளையாட்டு");
+    private static final java.util.regex.Pattern REPLAY=java.util.regex.Pattern.compile("(?iu)\\b(highlights?|replays?|full match|full game|match recap|match day|matchday|innings|quarter.?final|semi.?final|vs\\.?|versus)\\b|சிறப்பம்சங்கள்");
+    private static boolean sport(String x){return SPORT.matcher(x).find();}
+    private static String language(JSONObject o,String label){
+        String v=(o.optString("language")+" "+o.optString("languages")+" "+o.optString("audio_language")+" "+o.optString("audio_languages")).toLowerCase(Locale.ROOT);
+        String title=(o.optString("name",o.optString("title",""))+" "+label).toLowerCase(Locale.ROOT);
+        boolean ta=v.matches("(?s).*\\b(tamil|tam|ta)\\b.*")||v.contains("தமிழ்"),en=v.matches("(?s).*\\b(english|eng|en)\\b.*");
+        if(ta&&en)return "tamil_and_english_metadata";if(ta)return "tamil_metadata";if(en)return "english_metadata";
+        if(title.matches("(?s).*\\btamil\\b.*")||title.contains("தமிழ்"))return "tamil_title_or_category";
+        if(title.matches("(?s).*\\benglish\\b.*"))return "english_title_or_category";
+        return "unknown_or_other_review";
+    }
+    private JSONObject candidate(JSONObject o,String label)throws Exception{
+        String title=o.optString("name",o.optString("title","")),genre=o.optString("genres_str")+" "+o.optString("genre"),desc=o.optString("description");
+        boolean cat=sport(label),name=sport(title),g=sport(genre),d=sport(desc);
+        if(!cat&&!name&&!g&&!d)return null;
+        boolean replay=REPLAY.matcher(title).find();
+        o.put("provider_category",label);o.put("language_evidence",language(o,label));
+        o.put("sports_evidence",cat?"category":name?"title":g?"genre":"description_only");
+        o.put("content_type",replay?"possible_match_replay_or_highlights":"sports_related_review");
+        return o;
+    }
     private void scan(String url,String mac,boolean fresh){
         String result="Scan interrupted — reopen to resume";
         try{
-            PortalClient p=new PortalClient(url,mac);status("Connecting to provider");p.authenticate(this::status);status("Authorized session and profile received");String scope=scope(url,mac);
-            JSONObject state=new JSONObject();if(!fresh&&checkpoint().exists())try{JSONObject old=read(checkpoint());if(scope.equals(old.optString("scope")))state=old;}catch(Exception ignored){}
-            state.put("scope",scope);JSONObject cats=state.optJSONObject("categories");if(cats==null){cats=new JSONObject();state.put("categories",cats);}
-            JSONObject previousLive=state.optJSONObject("live_tv");if(previousLive!=null&&!"tamil_only".equals(previousLive.optString("filter")))state.remove("live_tv");
-            write(checkpoint(),state);export(state,false);
-            JSONObject live=state.optJSONObject("live_tv");
-            if(live==null||!live.optBoolean("complete")||!"tamil_only".equals(live.optString("filter"))){
-                live=new JSONObject();state.put("live_tv",live);
-                try{if(!stop)scanLive(p,live);}catch(Exception e){live.put("complete",false);live.put("status","error_"+e.getClass().getSimpleName());}
-                write(checkpoint(),state);export(state,false);
-            }
-            status("Connected • loading Tamil VOD categories");
-            Map<String,String> available=p.movieCategories();
-            for(int c=0;c<ids.length&&!stop;c++){
-                String id=ids[c];JSONObject cat=cats.optJSONObject(id);if(cat==null){cat=new JSONObject();cats.put(id,cat);}
-                cat.put("label",available.getOrDefault(id,labels[c]));if(cat.optBoolean("complete"))continue;
+            PortalClient p=new PortalClient(url,mac);status("Connecting to provider");p.authenticate(this::status);
+            String account=scope(url,mac);
+            JSONObject state=new JSONObject();
+            if(!fresh&&checkpoint().exists())try{JSONObject old=read(checkpoint());if(account.equals(old.optString("scope")))state=old;}catch(Exception ignored){}
+            state.put("scope",account);JSONObject cats=state.optJSONObject("categories");if(cats==null){cats=new JSONObject();state.put("categories",cats);}
+            Map<String,String> available=p.movieCategories();available.remove("*");
+            List<String> ids=new ArrayList<>(available.keySet());ids.sort((a,b)->Boolean.compare(sport(available.get(b)),sport(available.get(a))));
+            state.put("available_category_count",ids.size());state.put("category_inventory",new JSONObject(available));write(checkpoint(),state);export(state,false);
+            int index=0;
+            for(String id:ids){
+                index++;if(stop)break;
+                String label=available.get(id);JSONObject cat=cats.optJSONObject(id);if(cat==null){cat=new JSONObject();cats.put(id,cat);}
+                cat.put("label",label);if(cat.optBoolean("complete"))continue;
                 JSONArray rows=cat.optJSONArray("rows");if(rows==null){rows=new JSONArray();cat.put("rows",rows);}
-                if(!available.containsKey(id)){cat.put("status","category_not_returned");continue;}
-                Set<String> seen=new HashSet<>();for(int j=0;j<rows.length();j++)seen.add(key(rows.getJSONObject(j)));
-                int page=cat.optInt("next_page",1);int total=cat.optInt("reported_total",-1);
+                JSONArray keys=cat.optJSONArray("seen_keys");if(keys==null){keys=new JSONArray();cat.put("seen_keys",keys);}
+                Set<String> seen=new HashSet<>();for(int j=0;j<keys.length();j++)seen.add(keys.getString(j));
+                int page=cat.optInt("next_page",1),total=cat.optInt("reported_total",-1);
                 cat.put("status","scanning");
-                while(!stop&&page<=10000){
-                    status(labels[c]+" • page "+page+" • "+rows.length()+" / "+(total<0?"?":total));
-                    Object raw=null;for(int retry=0;retry<3&&!stop;retry++){try{raw=p.intelligenceVod(id,"0","0","",page);break;}catch(Exception e){if(retry==2)throw e;Thread.sleep(1500L*(retry+1));}}
-                    if(stop)break;
-                    JSONObject env=raw instanceof JSONObject?(JSONObject)raw:null;
-                    JSONArray data=raw instanceof JSONArray?(JSONArray)raw:env==null?null:env.optJSONArray("data");
-                    if(data==null)throw new IOException("unsupported catalogue response");
-                    if(env!=null&&env.optInt("total_items",-1)>=0)total=env.optInt("total_items");
-                    cat.put("reported_total",total);
-                    int added=0;
-                    for(int j=0;j<data.length();j++){JSONObject row=data.optJSONObject(j);if(row==null)continue;JSONObject clean=clean(row,id);if(seen.add(key(clean))){rows.put(clean);added++;}}
-                    cat.put("retrieved",rows.length());
-                    if(data.length()==0){boolean ok=total<0||rows.length()>=total;cat.put("complete",ok);cat.put("status",ok?"end_of_catalogue":"shortfall");break;}
-                    if(added==0){boolean ok=total>=0&&rows.length()>=total;cat.put("complete",ok);cat.put("status",ok?"reported_total_reached":"repeated_page");break;}
-                    page++;cat.put("next_page",page);write(checkpoint(),state);export(state,false);Thread.sleep(250);
-                }
-                if(!cat.optBoolean("complete")&&page>10000)cat.put("status","page_limit");
+                try{
+                    while(!stop&&page<=10000){
+                        status("Sports VOD • "+index+"/"+ids.size()+" • "+label+" • page "+page+" • "+seen.size()+" scanned / "+rows.length()+" matches");
+                        Object raw=null;for(int retry=0;retry<3&&!stop;retry++){try{raw=p.intelligenceVod(id,"0","0","",page);break;}catch(Exception e){if(retry==2)throw e;Thread.sleep(1500L*(retry+1));}}
+                        if(stop)break;
+                        JSONObject env=raw instanceof JSONObject?(JSONObject)raw:null;
+                        JSONArray data=raw instanceof JSONArray?(JSONArray)raw:env==null?null:env.optJSONArray("data");
+                        if(data==null)throw new IOException("unsupported catalogue response");
+                        if(env!=null&&env.optInt("total_items",-1)>=0)total=env.optInt("total_items");
+                        cat.put("reported_total",total);int added=0,invalid=0;
+                        for(int j=0;j<data.length();j++){
+                            JSONObject row=data.optJSONObject(j);if(row==null){invalid++;continue;}
+                            JSONObject o=clean(row,id);String k=key(o);
+                            if(k.equals("|")){invalid++;continue;}
+                            if(seen.add(k)){keys.put(k);added++;JSONObject match=candidate(o,label);if(match!=null)rows.put(match);}
+                        }
+                        cat.put("invalid_rows",cat.optInt("invalid_rows",0)+invalid);
+                        cat.put("scanned_unique",seen.size());cat.put("retrieved_candidates",rows.length());
+                        boolean valid=cat.optInt("invalid_rows",0)==0;
+                        if(total>=0&&seen.size()>=total&&valid){cat.put("complete",true);cat.put("status","reported_total_reached");break;}
+                        if(data.length()==0||added==0){
+                            boolean ok=data.length()==0&&total<0&&valid;
+                            cat.put("complete",ok);cat.put("status",ok?"end_of_catalogue":data.length()==0?"shortfall_or_invalid_rows":"repeated_page");break;
+                        }
+                        page++;cat.put("next_page",page);write(checkpoint(),state);
+                        if(page%10==0)export(state,false);Thread.sleep(250);
+                    }
+                    if(!cat.optBoolean("complete")&&page>10000)cat.put("status","page_limit");
+                }catch(Exception e){cat.put("complete",false);cat.put("status","error_"+e.getClass().getSimpleName());}
                 if(stop)cat.put("status","paused");
                 write(checkpoint(),state);export(state,false);
             }
-            boolean complete=!stop&&live.optBoolean("complete");for(String id:ids){JSONObject c=cats.optJSONObject(id);if(c==null||!c.optBoolean("complete"))complete=false;}
-            export(state,complete);result=complete?"Complete catalogue saved — open to share":stop?"Paused — open to resume":"Partial catalogue saved — review category status";
+            boolean complete=!stop&&!ids.isEmpty();for(String id:ids){JSONObject c=cats.optJSONObject(id);if(c==null||!c.optBoolean("complete"))complete=false;}
+            export(state,complete);result=complete?"Sports VOD scan complete — open to share":stop?"Paused — open to resume":"Partial scan saved — review category status";
         }catch(Exception e){result=connectionError(e)+" — reopen to resume";}
         finally{running=false;if(lock!=null&&lock.isHeld())lock.release();getSharedPreferences("scan_status",MODE_PRIVATE).edit().putString("message",result).apply();stopForeground(STOP_FOREGROUND_REMOVE);getSystemService(NotificationManager.class).notify(83,notification(result,false));stopSelf();}
     }
@@ -116,46 +145,14 @@ public final class VodScanService extends Service {
         if(e instanceof java.net.ConnectException)return "Unable to reach portal";
         return "Scan interrupted ("+e.getClass().getSimpleName()+")";
     }
-    private void scanLive(PortalClient p,JSONObject live)throws Exception{
-        status("Live TV • downloading channel groups");
-        Map<String,String> groups=p.refreshGenreSnapshot();
-        JSONObject genres=new JSONObject();live.put("filter","tamil_only");
-        live.put("groups",genres);
-        if(stop){live.put("status","paused");return;}
-        status("Live TV • detecting Tamil channels");
-        Object raw=p.intelligenceChannels();
-        JSONObject env=raw instanceof JSONObject?(JSONObject)raw:null;
-        JSONArray data=raw instanceof JSONArray?(JSONArray)raw:env==null?null:env.optJSONArray("data");
-        if(data==null)throw new IOException("unsupported channel list");
-        int total=env==null?-1:env.optInt("total_items",-1);
-        JSONArray rows=new JSONArray();Set<String> seen=new HashSet<>();int duplicates=0,invalid=0,excluded=0;
-        for(int j=0;j<data.length();j++){
-            if(stop){live.put("status","paused");return;}
-            JSONObject row=data.optJSONObject(j);if(row==null){invalid++;continue;}
-            JSONObject o=new JSONObject();
-            for(String k:new String[]{"id","name","title","number","tv_genre_id","genre_id","genres_str","genre","language","languages","audio_language","audio_languages","lang","language_name","country","hd","added","archive","tv_archive_duration","is_radio"}){
-                Object v=row.opt(k);
-                if(v instanceof String){String a=((String)v).replaceAll("(?i)https?://\\\\S+","[link omitted]");o.put(k,a.length()>500?a.substring(0,500):a);}else if(v instanceof Number||v instanceof Boolean)o.put(k,v);
-            }
-            String group=o.optString("tv_genre_id",o.optString("genre_id",""));
-            String category=groups.getOrDefault(group,"");
-            StringBuilder languages=new StringBuilder();for(String field:new String[]{"language","languages","audio_language","audio_languages","lang","language_name"}){Object value=row.opt(field);if(value!=null&&value!=JSONObject.NULL)languages.append(" ").append(value.toString());}
-            String name=o.optString("name",o.optString("title",""));
-            PortalClient.Channel candidate=new PortalClient.Channel(name,"",o.optString("id",""),group,languages.toString());
-            if(!TamilPackages.matches("tamil",candidate,category)){excluded++;continue;}
-            if(!group.isEmpty())genres.put(group,category);
-            o.put("provider_category",category);
-            o.put("has_logo",!row.optString("logo","").isEmpty()||!row.optString("logo_url","").isEmpty()||!row.optString("tv_logo","").isEmpty());
-            String channelId=o.optString("id","");String k=channelId.isEmpty()?key(o)+"|"+group+"|"+o.optString("number",""):channelId;
-            if(seen.add(k))rows.put(o);else duplicates++;
-        }
-        live.put("rows",rows);live.put("raw_count",data.length());live.put("retrieved",rows.length());live.put("duplicate_count",duplicates);live.put("invalid_count",invalid);live.put("reported_total",total);live.put("excluded_non_tamil_or_unclassified_count",excluded);
-        boolean ok=invalid==0&&(total<0||data.length()>=total)&&data.length()>0;
-        live.put("complete",ok);live.put("status",ok?(total<0?"all_channels_response_no_reported_total":"reported_total_reached"):"shortfall_or_invalid_rows");
-        status("Live TV • "+rows.length()+" Tamil channels saved");
-    }
     private void export(JSONObject state,boolean complete)throws Exception{
-        JSONObject out=new JSONObject();out.put("schema_version",1);out.put("complete",complete);out.put("scope","All available pages in six Tamil TV show and series categories plus Tamil-only live TV");out.put("privacy","No account credentials, playback links or artwork URLs; provider title metadata only");out.put("categories",state.getJSONObject("categories"));JSONObject live=state.optJSONObject("live_tv");if(live!=null){out.put("live_tv",live);JSONObject separate=new JSONObject();separate.put("schema_version",1);separate.put("live_tv",live);write(new File(dir(),LIVE_FILE),separate);}else new File(dir(),LIVE_FILE).delete();out.put("exported_at_ms",System.currentTimeMillis());write(new File(dir(),FILE),out);
+        JSONObject out=new JSONObject();out.put("schema_version",1);out.put("complete",complete);
+        out.put("scope","All returned VOD categories; sports metadata candidates only; no live streams or catch-up checks");
+        out.put("privacy","No account credentials, playback links or artwork URLs; metadata only");
+        out.put("available_category_count",state.optInt("available_category_count"));out.put("category_inventory",state.optJSONObject("category_inventory"));
+        JSONObject cats=state.getJSONObject("categories"),filtered=new JSONObject();int scanned=0,matches=0,done=0;
+        Iterator<String> it=cats.keys();while(it.hasNext()){String id=it.next();JSONObject c=new JSONObject(cats.getJSONObject(id).toString());c.remove("seen_keys");filtered.put(id,c);scanned+=c.optInt("scanned_unique");matches+=c.optInt("retrieved_candidates");if(c.optBoolean("complete"))done++;}
+        out.put("categories",filtered);out.put("completed_categories",done);out.put("scanned_category_records",scanned);out.put("candidate_records",matches);out.put("exported_at_ms",System.currentTimeMillis());write(new File(dir(),FILE),out);
     }
     @Override public void onTimeout(int startId,int fgsType){stop=true;if(lock!=null&&lock.isHeld())lock.release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
     public void onDestroy(){stop=true;super.onDestroy();}
