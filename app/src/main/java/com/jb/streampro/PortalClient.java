@@ -11,6 +11,9 @@ final class PortalClient {
     private String endpoint;
     final String mac;
     private String token;
+    private CatalogueDiskCache catalogueCache;
+    void enableCatalogueCache(File root) { catalogueCache = new CatalogueDiskCache(root, endpoint+"\n"+mac); }
+    void invalidateCatalogue() { if(catalogueCache!=null) catalogueCache.invalidate(); }
     final Map<String,String> genres=new LinkedHashMap<>();
     static final class Channel {
         final String name, command, id, genre, language;
@@ -34,6 +37,27 @@ final class PortalClient {
     private static boolean allowedPortal(URI u) { return "https".equalsIgnoreCase(u.getScheme()) || ("http".equalsIgnoreCase(u.getScheme()) && "new.gprod.co".equalsIgnoreCase(u.getHost())); }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s,"UTF-8"); }
     private Object call(String type,String action,String extra) throws Exception {
+        return callNetwork(type,action,extra,null);
+    }
+    private Object catalogueCall(String type,String action,String extra) throws Exception {
+        requireSession();
+        if(catalogueCache==null)return call(type,action,extra);
+        String key=type+"|"+action+"|"+extra;
+        if(catalogueCache.fresh(key)){
+            Object saved=catalogueCache.read(key);
+            if(saved!=null)return saved;
+        }
+        try {
+            return callNetwork(type,action,extra,key);
+        } catch(IOException e) {
+            String message=e.getMessage();
+            if(Thread.currentThread().isInterrupted() || (message!=null && (message.startsWith("Portal denied") || message.contains("redirect"))))throw e;
+            Object saved=catalogueCache.read(key);
+            if(saved!=null)return saved;
+            throw e;
+        }
+    }
+    private Object callNetwork(String type,String action,String extra,String cacheKey) throws Exception {
         long traceStart=android.os.SystemClock.elapsedRealtime();
         URI original=new URI(endpoint+"?type="+enc(type)+"&action="+enc(action)+"&JsHttpRequest=1-xml"+extra);
         URI current=original;
@@ -71,7 +95,16 @@ final class PortalClient {
             if("handshake".equals(action)&&Objects.equals(original.getRawQuery(),current.getRawQuery())) {
                 endpoint=new URI(current.getScheme(),null,current.getHost(),current.getPort(),current.getPath(),null,null).toString();
             }
-            Object payload=root.get("js");IntelligenceLab.response(type,action,payload,out.size(),android.os.SystemClock.elapsedRealtime()-traceStart);return payload;
+            Object payload=root.get("js");IntelligenceLab.response(type,action,payload,out.size(),android.os.SystemClock.elapsedRealtime()-traceStart);
+            if(cacheKey!=null&&catalogueCache!=null){
+                JSONArray rows=CatalogueDiskCache.rows(payload);
+                if(rows==null)throw new IOException("Unsupported catalogue response.");
+                if(rows.length()==0&&!"get_ordered_list".equals(action)){
+                    Object previous=catalogueCache.read(cacheKey);
+                    if(previous!=null&&CatalogueDiskCache.rows(previous).length()>0)throw new IOException("Empty catalogue snapshot; retaining saved data.");
+                }else catalogueCache.write(cacheKey,out);
+            }
+            return payload;
         } catch(Exception e){if(!"stb".equals(type))IntelligenceLab.failure("api",e);throw e;} finally { c.disconnect(); }
         }
         throw new IOException("Portal redirect limit reached.");
@@ -95,7 +128,7 @@ final class PortalClient {
         if(!(profile instanceof JSONObject)) throw new IOException("Provider profile not available.");
         progress.stage("Connecting: loading TV categories…");genres.clear();
         try {
-            Object genrePayload=call("itv","get_genres","");
+            Object genrePayload=catalogueCall("itv","get_genres","");
             JSONArray rows=genrePayload instanceof JSONArray?(JSONArray)genrePayload:
                 genrePayload instanceof JSONObject?((JSONObject)genrePayload).optJSONArray("data"):null;
             if(rows!=null) for(int i=0;i<rows.length();i++){
@@ -106,10 +139,10 @@ final class PortalClient {
         }catch(IOException e){
             if(e.getMessage()!=null&&e.getMessage().startsWith("Portal denied"))throw e;
         }catch(JSONException ignored){}
-        progress.stage("Connecting: downloading live channels…");return catalogueChannels();
+        progress.stage("Connecting: opening saved live catalogue…");return catalogueChannels();
     }
     Map<String,String> refreshGenreSnapshot() throws Exception {
-        requireSession();Object obj=call("itv","get_genres","");
+        requireSession();Object obj=catalogueCall("itv","get_genres","");
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:obj instanceof JSONObject?((JSONObject)obj).optJSONArray("data"):null;
         if(rows==null)throw new IOException("Provider did not return TV genres.");
         Map<String,String> result=new LinkedHashMap<>();
@@ -123,7 +156,7 @@ final class PortalClient {
     Object intelligenceEpg(String id)throws Exception{requireSession();return call("itv","get_short_epg","&ch_id="+enc(id)+"&size=5");}
     List<Channel> catalogueChannels() throws Exception {
         requireSession();
-        Object payload=call("itv","get_all_channels", "");
+        Object payload=catalogueCall("itv","get_all_channels", "");
         JSONArray rows=payload instanceof JSONArray?(JSONArray)payload:payload instanceof JSONObject?((JSONObject)payload).optJSONArray("data"):null;
         if(rows==null) throw new IOException("Unsupported channel list format.");
         ArrayList<Channel> result=new ArrayList<>();
@@ -174,7 +207,7 @@ final class PortalClient {
         if(token==null||token.isEmpty())throw new IOException("Connect your authorized portal first.");
     }
     Map<String,String> movieCategories() throws Exception {
-        requireSession();Object obj=call("vod","get_categories","");
+        requireSession();Object obj=catalogueCall("vod","get_categories","");
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:obj instanceof JSONObject?((JSONObject)obj).optJSONArray("data"):null;
         if(rows==null)throw new IOException("Provider did not return supported movie categories.");
         Map<String,String> result=new LinkedHashMap<>();result.put("*","All movies");
@@ -189,8 +222,8 @@ final class PortalClient {
     }
     private static int positiveMetadata(JSONObject o,String... names){if(o!=null)for(String name:names){int n=o.optInt(name,-1);if(n>0)return n;}return -1;}
     MoviePage movies(String category,String search,int page,boolean newestFirst) throws Exception {
-        requireSession();String parameters="&movie_id=0&season_id=0&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+(search.isEmpty()?"":"&search="+enc(search))+(newestFirst?"&sortby=added":"");
-        Object obj=call("vod","get_ordered_list",parameters);
+        requireSession();String parameters="&movie_id=0&season_id=0&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=50&p="+page+"&category="+enc(category)+(search.isEmpty()?"":"&search="+enc(search))+(newestFirst?"&sortby=added":"");
+        Object obj=catalogueCall("vod","get_ordered_list",parameters);
         JSONObject envelope=obj instanceof JSONObject?(JSONObject)obj:null;
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:envelope==null?null:envelope.optJSONArray("data");
         if(rows==null)throw new IOException("Provider did not return a supported movie list.");
@@ -233,8 +266,8 @@ final class PortalClient {
     }
     ShowPage shows(String category,String movieId,String seasonId,String search,int page) throws Exception {
         requireSession();
-        String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+"&sortby=added"+(search.isEmpty()?"":"&search="+enc(search));
-        Object obj=call("vod","get_ordered_list",extra);
+        String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=50&p="+page+"&category="+enc(category)+"&sortby=added"+(search.isEmpty()?"":"&search="+enc(search));
+        Object obj=catalogueCall("vod","get_ordered_list",extra);
         JSONObject env=obj instanceof JSONObject?(JSONObject)obj:null;
         JSONArray rows=obj instanceof JSONArray?(JSONArray)obj:env==null?null:env.optJSONArray("data");
         if(rows==null)throw new IOException("Provider did not return a supported show list.");
