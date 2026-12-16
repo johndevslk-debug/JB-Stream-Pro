@@ -67,9 +67,9 @@ public class MainActivity extends Activity {
     private boolean httpPlaybackAccepted=false;
     private int movieRequest=0;
     private MovieBrowse movieBrowse;
-    private final ThreadPoolExecutor artworkWorker=new ThreadPoolExecutor(1,2,10L,TimeUnit.SECONDS,new LinkedBlockingDeque<Runnable>(20));
+    private final ThreadPoolExecutor artworkWorker=new ThreadPoolExecutor(1,1,10L,TimeUnit.SECONDS,new LinkedBlockingDeque<Runnable>(12));
     private final Map<String,List<java.lang.ref.WeakReference<ImageView>>> artworkPending=new HashMap<>();private final Map<String,Long> artworkFailures=new LinkedHashMap<String,Long>(128,.75f,true){@Override protected boolean removeEldestEntry(Map.Entry<String,Long> e){return size()>256;}};
-    private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>(Math.max(2*1024*1024,Math.min(8*1024*1024,(int)(Runtime.getRuntime().maxMemory()/20)))){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
+    private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>(Math.max(2*1024*1024,Math.min(5*1024*1024,(int)(Runtime.getRuntime().maxMemory()/32)))){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
     private Runnable movieBack;
     private Runnable showBack;
     private volatile int showRequest=0;private String requestedShowKind;private PortalClient.ShowItem requestedShowItem;
@@ -458,10 +458,10 @@ public class MainActivity extends Activity {
     private View compactTvRow(PortalClient.Channel c,int pos,View recycled){
         LinearLayout row;TextView number,name,quality;ImageView icon;
         if(recycled instanceof LinearLayout&&((LinearLayout)recycled).getChildCount()==4){row=(LinearLayout)recycled;number=(TextView)row.getChildAt(0);icon=(ImageView)row.getChildAt(1);name=(TextView)row.getChildAt(2);quality=(TextView)row.getChildAt(3);}else{row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(5),dp(2),dp(5),dp(2));row.setLayoutParams(new AbsListView.LayoutParams(-1,dp(38)));row.setBackground(tvGradient(0xfffcfdff,0xffe9edf3,0xffcbd3de,7,false));number=text("",11);number.setTextColor(INK);row.addView(number,new LinearLayout.LayoutParams(dp(28),-2));icon=new ImageView(this);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);row.addView(icon,new LinearLayout.LayoutParams(dp(40),dp(29)));name=heading("",13);name.setTextColor(INK);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setPadding(dp(5),0,dp(3),0);row.addView(name,new LinearLayout.LayoutParams(0,-2,1));quality=text("",10);quality.setTextColor(INK);quality.setGravity(Gravity.CENTER);quality.setBackground(shape(0xffe1e7ef,0xffa9b7c9,5));row.addView(quality,new LinearLayout.LayoutParams(dp(27),dp(20)));}
-        number.setText(String.format(Locale.ROOT,"%03d",pos+1));name.setText((favourites.contains(key(c))?"★ ":"")+c.name);String n=c.name.toUpperCase(Locale.ROOT);quality.setText(n.contains("4K")?"4K":n.contains("HD")?"HD":"TV");String exact="channel_"+c.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");android.graphics.Bitmap art=boundedLocalArtwork(exact,120,120);icon.setTag(null);icon.setImageBitmap(art);if(art==null&&client!=null&&!c.artwork.isEmpty())loadArtworkUrl(client.channelArtworkUrl(c),icon,true,144,144);row.setContentDescription(c.name+" "+quality.getText());return row;
+        number.setText(String.format(Locale.ROOT,"%03d",pos+1));name.setText((favourites.contains(key(c))?"★ ":"")+c.name);String n=c.name.toUpperCase(Locale.ROOT);quality.setText(n.contains("4K")?"4K":n.contains("HD")?"HD":"TV");String exact="channel_"+c.name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");android.graphics.Bitmap art=boundedLocalArtwork(exact,72,72);icon.setTag(null);icon.setImageBitmap(art);if(art==null&&client!=null&&!c.artwork.isEmpty())loadArtworkUrl(client.channelArtworkUrl(c),icon,true,96,96);row.setContentDescription(c.name+" "+quality.getText());return row;
     }
     private android.graphics.Bitmap localCinematic(String id){
-        return boundedLocalArtwork(id,id.startsWith("hero_")?960:400,id.startsWith("hero_")?360:600);
+        return boundedLocalArtwork(id,id.startsWith("hero_")?800:240,id.startsWith("hero_")?300:360);
     }
     private android.graphics.Bitmap boundedLocalArtwork(String id,int maxW,int maxH){
         String key="local:"+id+":"+maxW+":"+maxH;android.graphics.Bitmap cached=artworkCache.get(key);if(cached!=null)return cached;if(missingLocalArtwork.contains(id))return null;
@@ -474,7 +474,7 @@ public class MainActivity extends Activity {
     }
     private android.graphics.Bitmap namedChannelArtwork(PortalClient.Channel c,String theme){
         String key="generated:"+theme+":"+c.name;android.graphics.Bitmap old=artworkCache.get(key);if(old!=null)return old;
-        int w=400,h=600;android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888);android.graphics.Canvas canvas=new android.graphics.Canvas(bmp);android.graphics.Paint paint=new android.graphics.Paint(3);
+        int w=400,h=600;android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(240,360,android.graphics.Bitmap.Config.RGB_565);android.graphics.Canvas canvas=new android.graphics.Canvas(bmp);canvas.scale(.6f,.6f);android.graphics.Paint paint=new android.graphics.Paint(3);
         int[] accents={0xff1676cd,0xff7541b8,0xffb33d4b,0xff148d82,0xffbc8225,0xff3654b1};int accent=accents[Math.floorMod(c.name.hashCode(),accents.length)];
         paint.setShader(new android.graphics.LinearGradient(0,0,w,h,new int[]{accent,0xff10243b,0xff020914},null,android.graphics.Shader.TileMode.CLAMP));canvas.drawRect(0,0,w,h,paint);paint.setShader(null);
         String heroId="hero_"+theme.replace("ent_","");android.graphics.Bitmap art=localCinematic(heroId);
@@ -1378,10 +1378,10 @@ public class MainActivity extends Activity {
         try{byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder id=new StringBuilder();for(byte x:digest)id.append(String.format(Locale.ROOT,"%02x",x&255));java.io.File dir=new java.io.File(getCacheDir(),"poster-thumbs-v1");if(!dir.isDirectory()&&!dir.mkdirs())return null;return new java.io.File(dir,id+".webp");}catch(Exception e){return null;}
     }
     private synchronized void saveArtworkThumb(java.io.File path,android.graphics.Bitmap bitmap){
-        if(path==null||bitmap==null)return;android.util.AtomicFile file=new android.util.AtomicFile(path);java.io.FileOutputStream out=null;try{out=file.startWrite();if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.WEBP,74,out))throw new java.io.IOException("Could not save poster");file.finishWrite(out);}catch(Exception e){if(out!=null)file.failWrite(out);return;}
+        if(path==null||bitmap==null)return;android.util.AtomicFile file=new android.util.AtomicFile(path);java.io.FileOutputStream out=null;try{out=file.startWrite();if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.WEBP,65,out))throw new java.io.IOException("Could not save poster");file.finishWrite(out);}catch(Exception e){if(out!=null)file.failWrite(out);return;}
         java.io.File[] all=path.getParentFile().listFiles((dir,name)->name.endsWith(".webp"));if(all==null)return;long size=0;for(java.io.File item:all)size+=item.length();if(size>24L*1024*1024||all.length>1000){java.util.Arrays.sort(all,java.util.Comparator.comparingLong(java.io.File::lastModified));int count=all.length;for(java.io.File item:all){if(size<=24L*1024*1024&&count<=1000)break;if(item.equals(path))continue;long bytes=item.length();if(item.delete()){size-=bytes;count--;}}}
     }
-    private void loadArtworkUrl(String url,ImageView image,boolean keepFallback){loadArtworkUrl(url,image,keepFallback,320,480);}
+    private void loadArtworkUrl(String url,ImageView image,boolean keepFallback){loadArtworkUrl(url,image,keepFallback,240,360);}
     private void loadArtworkUrl(String url,ImageView image,boolean keepFallback,int maxW,int maxH){
         if(url==null||url.isEmpty()||(!httpPlaybackAccepted&&url.startsWith("http:"))){image.setTag(null);if(!keepFallback)image.setImageDrawable(null);return;}
         final String key=maxW+"x"+maxH+":"+url;
@@ -1390,7 +1390,7 @@ public class MainActivity extends Activity {
         Long failedAt=artworkFailures.get(key);if(failedAt!=null&&android.os.SystemClock.elapsedRealtime()-failedAt<60000)return;
         List<java.lang.ref.WeakReference<ImageView>> pending=artworkPending.get(key);
         if(pending!=null){for(Iterator<java.lang.ref.WeakReference<ImageView>> it=pending.iterator();it.hasNext();){ImageView old=it.next().get();if(old==image)return;if(old==null||!key.equals(old.getTag()))it.remove();}pending.add(new java.lang.ref.WeakReference<>(image));return;}
-        if(artworkPending.size()>=24)return;
+        if(artworkPending.size()>=14)return;
         pending=new ArrayList<>();pending.add(new java.lang.ref.WeakReference<>(image));artworkPending.put(key,pending);
         try{artworkWorker.execute(()->{
             java.net.HttpURLConnection conn=null;android.graphics.Bitmap result=null;java.io.File disk=artworkDiskFile(key);
@@ -1723,7 +1723,7 @@ public class MainActivity extends Activity {
     private org.json.JSONObject cacheMap(Map<String,String> map)throws Exception{org.json.JSONObject obj=new org.json.JSONObject();for(Map.Entry<String,String> e:map.entrySet())obj.put(e.getKey(),e.getValue());return obj;}
     private Map<String,String> readMap(org.json.JSONObject obj){Map<String,String> map=new LinkedHashMap<>();if(obj!=null){Iterator<String> keys=obj.keys();while(keys.hasNext()){String k=keys.next();map.put(k,obj.optString(k,""));}}return map;}
     private void saveLiveCatalogue(PortalClient active,List<PortalClient.Channel> rows,Map<PortalClient.Channel,Integer> index,Map<String,String> genres){
-        try{org.json.JSONArray array=new org.json.JSONArray();for(PortalClient.Channel c:rows){int mask=index.getOrDefault(c,0);if(mask==0)continue;org.json.JSONObject row=new org.json.JSONObject();row.put("id",c.id);row.put("name",c.name);row.put("genre",c.genre);row.put("language",c.language);row.put("mask",mask);array.put(row);}if(array.length()==0)return;org.json.JSONObject data=new org.json.JSONObject();data.put("rows",array);data.put("genres",cacheMap(genres));writeCatalogue(active,"live",data);active.saveChannelReferences(rows,index);}catch(Exception ignored){}
+        try{org.json.JSONArray array=new org.json.JSONArray();for(PortalClient.Channel c:rows){int mask=index.getOrDefault(c,0);org.json.JSONObject row=new org.json.JSONObject();row.put("id",c.id);row.put("name",c.name);row.put("genre",c.genre);row.put("language",c.language);row.put("mask",mask);array.put(row);}if(array.length()==0)return;org.json.JSONObject data=new org.json.JSONObject();data.put("rows",array);data.put("allChannels",true);data.put("genres",cacheMap(genres));writeCatalogue(active,"live",data);active.saveChannelReferences(rows,index);}catch(Exception ignored){}
     }
     private void saveVodCatalogue(PortalClient active,Map<String,String> rows){if(rows.isEmpty())return;try{org.json.JSONObject data=new org.json.JSONObject();data.put("categories",cacheMap(rows));writeCatalogue(active,"vod",data);}catch(Exception ignored){}}
     private void openCachedStartup(){
@@ -1732,10 +1732,11 @@ public class MainActivity extends Activity {
         busy(true);status.setText("Opening saved catalogue…");
         worker.execute(()->{try{PortalClient active=new PortalClient(url,id);active.enableCatalogueCache(this);org.json.JSONObject data=readCatalogue(active,"live");if(data==null)throw new java.io.IOException("No saved catalogue");
             org.json.JSONArray array=data.optJSONArray("rows");if(array==null||array.length()==0)throw new java.io.IOException("Empty catalogue");
-            List<PortalClient.Channel> rows=new ArrayList<>();Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();Map<String,PortalClient.Channel> savedRefs=active.readChannelReferences();active.genres.putAll(readMap(data.optJSONObject("genres")));for(int i=0;i<array.length();i++){org.json.JSONObject row=array.optJSONObject(i);if(row==null)continue;PortalClient.Channel c=new PortalClient.Channel(row.optString("name"),"",row.optString("id"),row.optString("genre"),row.optString("language"),"");PortalClient.Channel ref=savedRefs.get(key(c));if(ref!=null)c=ref;int mask=row.optInt("mask",0);if(mask==0)mask=TamilPackages.mask(c,active.genres.getOrDefault(c.genre,""));if(mask==0)continue;rows.add(c);index.put(c,mask);}if(rows.isEmpty())throw new java.io.IOException("No saved channels");
+            List<PortalClient.Channel> rows=new ArrayList<>();Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();Map<String,PortalClient.Channel> savedRefs=active.readChannelReferences();active.genres.putAll(readMap(data.optJSONObject("genres")));for(int i=0;i<array.length();i++){org.json.JSONObject row=array.optJSONObject(i);if(row==null)continue;PortalClient.Channel c=new PortalClient.Channel(row.optString("name"),"",row.optString("id"),row.optString("genre"),row.optString("language"),"");PortalClient.Channel ref=savedRefs.get(key(c));if(ref!=null)c=ref;int mask=row.optInt("mask",0);if(mask==0)mask=TamilPackages.mask(c,active.genres.getOrDefault(c.genre,""));rows.add(c);if(mask!=0)index.put(c,mask);}if(rows.isEmpty())throw new java.io.IOException("No saved channels");
             String fav=scope(url,active.mac);org.json.JSONObject vod=readCatalogue(active,"vod");Map<String,String> vodRows=vod==null?Collections.emptyMap():readMap(vod.optJSONObject("categories"));
             runOnUiThread(()->{if(isDestroyed())return;client=active;channels.clear();channels.addAll(rows);packageIndex=index;favouriteScope=fav;favourites.clear();favourites.addAll(getPreferences(MODE_PRIVATE).getStringSet(fav,Collections.emptySet()));organizedClient=active;organizedVod=vodRows;organizedAt=vod==null?0:vod.optLong("savedAt");rebuildCategories();filter();busy(false);if("Activation".equals(screen)||"Home".equals(screen))showPage("Home");else if("TV".equals(screen)&&!tvBrowsing)renderApprovedTvLanding(tvLandingLevel);
                 // Saved lists are reused until explicit Smart Organize/Refresh. No startup catalogue download.
+                if(!data.optBoolean("allChannels",false))status.setText("Saved catalogue ready. Use Smart Organize once to include all channels.");
             });
         }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()){busy(false);reloadSavedPortal();}});}});
     }
