@@ -13,3 +13,12 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer-rtsp:1.5.1'
     implementation 'androidx.media3:media3-ui:1.5.1'
 }
+
+// Package only compressed category artwork, not full-screen reference images.
+def pearlAssets = layout.buildDirectory.dir('generated/pearlAssets')
+tasks.register('extractPearlAssets', Copy) {
+ from(zipTree(rootProject.file('JB_Stream_Pro_Pearl_White_UI_Pack.zip'))) { include 'category_tile_crops/**' }
+ into(pearlAssets)
+}
+android.sourceSets.main.assets.srcDir(pearlAssets)
+tasks.named('preBuild').configure { dependsOn('extractPearlAssets') }
