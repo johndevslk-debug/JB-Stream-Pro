@@ -57,7 +57,7 @@ public final class VodScanService extends Service {
     private void scan(String url,String mac,boolean fresh){
         String result="Scan interrupted — reopen to resume";
         try{
-            PortalClient p=new PortalClient(url,mac);String scope=scope(url,mac);
+            PortalClient p=new PortalClient(url,mac);status("Connecting to provider");p.authenticate(this::status);status("Authorized session and profile received");String scope=scope(url,mac);
             JSONObject state=new JSONObject();if(!fresh&&checkpoint().exists())try{JSONObject old=read(checkpoint());if(scope.equals(old.optString("scope")))state=old;}catch(Exception ignored){}
             state.put("scope",scope);JSONObject cats=state.optJSONObject("categories");if(cats==null){cats=new JSONObject();state.put("categories",cats);}
             JSONObject previousLive=state.optJSONObject("live_tv");if(previousLive!=null&&!"tamil_only".equals(previousLive.optString("filter")))state.remove("live_tv");
@@ -68,6 +68,7 @@ public final class VodScanService extends Service {
                 try{if(!stop)scanLive(p,live);}catch(Exception e){live.put("complete",false);live.put("status","error_"+e.getClass().getSimpleName());}
                 write(checkpoint(),state);export(state,false);
             }
+            status("Connected • loading Tamil VOD categories");
             Map<String,String> available=p.movieCategories();
             for(int c=0;c<ids.length&&!stop;c++){
                 String id=ids[c];JSONObject cat=cats.optJSONObject(id);if(cat==null){cat=new JSONObject();cats.put(id,cat);}
@@ -99,8 +100,21 @@ public final class VodScanService extends Service {
             }
             boolean complete=!stop&&live.optBoolean("complete");for(String id:ids){JSONObject c=cats.optJSONObject(id);if(c==null||!c.optBoolean("complete"))complete=false;}
             export(state,complete);result=complete?"Complete catalogue saved — open to share":stop?"Paused — open to resume":"Partial catalogue saved — review category status";
-        }catch(Exception e){result="Scan interrupted ("+e.getClass().getSimpleName()+") — reopen to resume";}
+        }catch(Exception e){result=connectionError(e)+" — reopen to resume";}
         finally{running=false;if(lock!=null&&lock.isHeld())lock.release();getSharedPreferences("scan_status",MODE_PRIVATE).edit().putString("message",result).apply();stopForeground(STOP_FOREGROUND_REMOVE);getSystemService(NotificationManager.class).notify(83,notification(result,false));stopSelf();}
+    }
+    private String connectionError(Exception e){
+        if(e instanceof java.net.SocketTimeoutException)return "Connection timed out";
+        if(e instanceof java.net.UnknownHostException)return "Portal host could not be found";
+        if(e instanceof javax.net.ssl.SSLException)return "Secure connection failed";
+        String m=e.getMessage()==null?"":e.getMessage();
+        for(String code:new String[]{"401","403","404","429","500","502","503"})if(m.contains("HTTP "+code))return "Provider returned HTTP "+code+(code.equals("401")||code.equals("403")?" (authorization denied)":"");
+        if(m.contains("non-JSON"))return "Portal returned a web page instead of API JSON; check full API address";
+        if(m.contains("No authorized session"))return "No authorized session received; verify MAC with provider";
+        if(m.contains("profile"))return "Provider profile response invalid";
+        if(m.contains("redirect"))return "Portal redirected to an unsupported endpoint";
+        if(e instanceof java.net.ConnectException)return "Unable to reach portal";
+        return "Scan interrupted ("+e.getClass().getSimpleName()+")";
     }
     private void scanLive(PortalClient p,JSONObject live)throws Exception{
         status("Live TV • downloading channel groups");
