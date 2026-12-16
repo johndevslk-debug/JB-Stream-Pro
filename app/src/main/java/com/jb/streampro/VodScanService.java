@@ -60,6 +60,7 @@ public final class VodScanService extends Service {
             PortalClient p=new PortalClient(url,mac);String scope=scope(url,mac);
             JSONObject state=new JSONObject();if(!fresh&&checkpoint().exists())try{JSONObject old=read(checkpoint());if(scope.equals(old.optString("scope")))state=old;}catch(Exception ignored){}
             state.put("scope",scope);JSONObject cats=state.optJSONObject("categories");if(cats==null){cats=new JSONObject();state.put("categories",cats);}
+            JSONObject previousLive=state.optJSONObject("live_tv");if(previousLive!=null&&!"tamil_only".equals(previousLive.optString("filter")))state.remove("live_tv");
             write(checkpoint(),state);export(state,false);
             JSONObject live=state.optJSONObject("live_tv");
             if(live==null||!live.optBoolean("complete")||!"tamil_only".equals(live.optString("filter"))){
