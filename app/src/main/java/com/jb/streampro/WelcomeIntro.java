@@ -40,8 +40,10 @@ final class WelcomeIntro extends Dialog {
         super.onCreate(state);
         Bitmap image=artwork();
         FrameLayout root=new FrameLayout(owner){
-            @Override protected void onSizeChanged(int w,int h,int ow,int oh){
-                super.onSizeChanged(w,h,ow,oh);if(w>0&&h>0)arrange(this,w,h,image!=null);
+            @Override protected void onMeasure(int ws,int hs){
+                int w=View.MeasureSpec.getSize(ws),h=View.MeasureSpec.getSize(hs);
+                if(getChildCount()==2&&w>0&&h>0)arrange(this,w,h,image!=null);
+                super.onMeasure(ws,hs);
             }
         };
         root.setBackgroundColor(PEARL);
@@ -56,6 +58,10 @@ final class WelcomeIntro extends Dialog {
                     }else{
                         float scale=Math.min(w/(float)image.getWidth(),h/(float)image.getHeight());float aw=image.getWidth()*scale,ah=image.getHeight()*scale;
                         c.drawBitmap(image,null,new RectF((w-aw)/2,(h-ah)/2,(w+aw)/2,(h+ah)/2),paint);
+                        // Hide the baked-in 72% and stage labels, retaining the decorative edges.
+                        float left=(w-aw)/2+aw*.226f, top=(h-ah)/2+ah*.548f;
+                        float right=(w-aw)/2+aw*.774f,bottom=(h-ah)/2+ah*.858f;
+                        paint.setColor(PEARL);c.drawRoundRect(left,top,right,bottom,aw*.012f,aw*.012f,paint);
                     }
                 }else{
                     paint.setColor(NAVY);paint.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.BOLD));paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(Math.min(w*.075f,dp(42)));c.drawText("JB STREAM PRO",w/2f,h*.20f,paint);
@@ -80,10 +86,10 @@ final class WelcomeIntro extends Dialog {
     private void arrange(FrameLayout root,int w,int h,boolean hasArt){
         View panel=root.getChildAt(1);boolean portrait=h>w;int x,y,pw,ph;
         if(portrait){x=Math.round(w*.05f);pw=w-2*x;y=Math.max(dp(100),Math.round(h*.43f));ph=Math.max(dp(110),Math.round(h*.31f));}
-        else if(hasArt){int aw=Math.min(w,Math.round(h*16f/9f)),ah=Math.round(aw*9f/16f);x=(w-aw)/2+Math.round(aw*.225f);y=(h-ah)/2+Math.round(ah*.553f);pw=Math.round(aw*.55f);ph=Math.round(ah*.305f);}
+        else if(hasArt){int aw=Math.min(w,Math.round(h*16f/9f)),ah=Math.round(aw*9f/16f);x=(w-aw)/2+Math.round(aw*.226f);y=(h-ah)/2+Math.round(ah*.548f);pw=Math.round(aw*.548f);ph=Math.round(ah*.310f);}
         else{x=Math.round(w*.16f);pw=Math.round(w*.68f);y=Math.round(h*.35f);ph=Math.round(h*.40f);}
-        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(pw,ph);p.leftMargin=x;p.topMargin=y;panel.setLayoutParams(p);panel.setPadding(Math.max(4,pw/45),Math.max(2,ph/35),Math.max(4,pw/45),Math.max(2,ph/35));
-        if(message!=null){size(message,Math.min(pw/20,ph/7));size(tamil,Math.min(pw/26,ph/9));size(count,Math.min(pw/25,ph/8));size(steps,Math.min(pw/(portrait?34:43),ph/10));}
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(pw,ph);p.leftMargin=x;p.topMargin=y;FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)panel.getLayoutParams();old.width=p.width;old.height=p.height;old.leftMargin=p.leftMargin;old.topMargin=p.topMargin;panel.setPadding(Math.max(4,pw/45),Math.max(2,ph/35),Math.max(4,pw/45),Math.max(2,ph/35));
+        if(message!=null){size(message,Math.min(pw/24,ph/9));size(tamil,Math.min(pw/29,ph/11));size(count,Math.min(pw/25,ph/10));size(steps,Math.min(pw/(portrait?36:45),ph/12));}
     }
     void stage(String text){
         if(ended)return;
