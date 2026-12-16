@@ -49,6 +49,7 @@ jobs:
           - device: tv-1080p
             api: 34
             target: android-tv
+            arch: x86
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -69,7 +70,7 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
-          arch: x86_64
+          arch: ${{ matrix.arch || 'x86_64' }}
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash .github/scripts/auto-qa.sh ${{ matrix.device }}
