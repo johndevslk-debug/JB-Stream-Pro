@@ -71,6 +71,11 @@ public class PearlSmokeTest {
         Method page=MainActivity.class.getDeclaredMethod("showPage",String.class);page.setAccessible(true);
         inst.runOnMainSync(()->{try{page.invoke(activity,"Home");}catch(Exception e){throw new AssertionError(e);}});
         assertMenu("01-home",4);
+        String expected=InstrumentationRegistry.getArguments().getString("device","");
+        Configuration config=activity.getResources().getConfiguration();
+        if("phone-portrait".equals(expected))assertEquals("portrait orientation",Configuration.ORIENTATION_PORTRAIT,config.orientation);
+        if("phone-landscape".equals(expected))assertEquals("landscape orientation",Configuration.ORIENTATION_LANDSCAPE,config.orientation);
+        if("tv-1080p".equals(expected))assertTrue("TV device mode", (config.uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION||activity.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK));
         if((activity.getResources().getConfiguration().uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION){
             inst.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);settle();screen("01-home-dpad");
         }
@@ -82,7 +87,10 @@ public class PearlSmokeTest {
         click("Shows");assertMenu("05-shows",8);back();
         click("Serials");assertMenu("06-serials",6);back();
         assertMenu("01-home-final",4);
-        Log.i(tag,"PASS seven artwork menus and startup stage replay; no provider access");
+        android.os.Debug.MemoryInfo mem=new android.os.Debug.MemoryInfo();android.os.Debug.getMemoryInfo(mem);
+        String stats="Total PSS KB: "+mem.getTotalPss()+"\\nJava heap bytes used: "+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory());
+        try(FileOutputStream f=new FileOutputStream(new File(out,"memory-in-app.txt"))){f.write(stats.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+        Log.i(tag,stats);Log.i(tag,"PASS seven artwork menus and startup stage replay; no provider access");
         inst.runOnMainSync(()->activity.finish());
     }
 }
