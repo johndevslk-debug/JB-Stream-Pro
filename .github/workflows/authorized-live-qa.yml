@@ -1,4 +1,4 @@
-name: Authorized IPTV live QA
+name: Authorized IPTV live QA (protocol diagnostics)
 on:
   push:
     branches: ['fix/pearl-white-ui-dec16']
