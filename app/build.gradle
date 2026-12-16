@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.jb.streampro'
     compileSdk 35
-    defaultConfig { applicationId 'com.jb.streampro'; minSdk 24; targetSdk 35; versionCode 52; versionName '0.7.0' }
+    defaultConfig { applicationId 'com.jb.streampro'; minSdk 24; targetSdk 35; versionCode 53; versionName '0.8.0-test' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
@@ -17,7 +17,7 @@ dependencies {
 // Package only compressed category artwork, not full-screen reference images.
 def pearlAssets = layout.buildDirectory.dir('generated/pearlAssets')
 tasks.register('extractPearlAssets', Copy) {
- from(zipTree(rootProject.file('JB_Stream_Pro_Pearl_White_UI_Pack.zip'))) { include 'category_tile_crops/**' }
+ from(zipTree(rootProject.file('JB_Stream_Pro_Pearl_White_UI_Pack.zip'))) { include 'category_tile_crops/**', 'layout_manifest.json' }
  into(pearlAssets)
 }
 android.sourceSets.main.assets.srcDir(pearlAssets)
