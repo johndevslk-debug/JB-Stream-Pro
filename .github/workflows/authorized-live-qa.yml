@@ -1,4 +1,4 @@
-name: Authorized IPTV live QA (protocol diagnostics)
+name: Authorized IPTV live QA (Android TV)
 on:
   push:
     branches: ['fix/pearl-white-ui-dec16']
@@ -38,8 +38,8 @@ jobs:
           IPTV_MAC_ID: ${{ secrets.IPTV_MAC_ID }}
         with:
           api-level: 34
-          target: google_apis
-          arch: x86_64
+          target: android-tv
+          arch: x86
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash .github/scripts/authorized-live-qa.sh
