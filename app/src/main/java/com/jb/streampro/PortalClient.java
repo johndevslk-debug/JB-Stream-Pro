@@ -139,7 +139,7 @@ final class PortalClient {
     }
     interface ConnectProgress {void stage(String message);}
     List<Channel> connect() throws Exception {return connect(message->{});}
-    private void authenticate(ConnectProgress progress) throws Exception {
+    void authenticate(ConnectProgress progress) throws Exception {
         progress.stage("Connecting: requesting session…");token=null;playbackChannels.clear();
         Object response=call("stb","handshake","&token=");
         if(!(response instanceof JSONObject)) throw new IOException("Unsupported handshake response.");
