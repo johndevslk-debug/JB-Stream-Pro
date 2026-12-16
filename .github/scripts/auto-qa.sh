@@ -14,13 +14,20 @@ collect() {
   mkdir -p qa-results/screenshots
   tar -xf qa-results/screenshots.tar -C qa-results/screenshots 2>/dev/null || true
 }
-trap collect EXIT
+server_pid=''
+trap 'collect; if [ -n "$server_pid" ]; then kill "$server_pid" 2>/dev/null || true; fi' EXIT
+mkdir -p /tmp/jb-qa-fixture
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=24 -t 12 -c:v libx264 -pix_fmt yuv420p -movflags +faststart /tmp/jb-qa-fixture/test.mp4
+python3 -m http.server 8765 --bind 0.0.0.0 --directory /tmp/jb-qa-fixture > qa-results/fixture-server.txt 2>&1 &
+server_pid=$!
+sleep 1
 adb logcat -c
 adb shell input keyevent 82
 case "$1" in
   phone-portrait) adb shell wm size 1080x2340; adb shell wm density 420; adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0 ;;
   phone-landscape) adb shell wm size 2340x1080; adb shell wm density 420; adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0; adb shell cmd window user-rotation lock 0 ;;
   tv-1080p) adb shell wm size 1920x1080; adb shell wm density 240 ;;
+  tv-4k) adb shell wm size 3840x2160; adb shell wm density 480 ;;
 esac
 sleep 3
 adb install -r app/build/outputs/apk/debug/app-debug.apk
