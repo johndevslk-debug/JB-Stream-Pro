@@ -25,6 +25,6 @@ esac
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell pm clear "$pkg"
-adb shell am instrument -w -r -e class com.jb.streampro.PearlSmokeTest "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee qa-results/instrumentation.txt
+adb shell am instrument -w -r -e device "$1" -e class com.jb.streampro.PearlSmokeTest "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee qa-results/instrumentation.txt
 grep -Eq 'OK \(1 test\)' qa-results/instrumentation.txt
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' qa-results/instrumentation.txt; then exit 1; fi
