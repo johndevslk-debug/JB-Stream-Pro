@@ -19,11 +19,39 @@ import static org.junit.Assert.*;
 public class AuthorizedLiveTest {
     private final Instrumentation inst=InstrumentationRegistry.getInstrumentation();
     private String stage="input";
+    private String protocolStep="not_started";
     private final StringBuilder report=new StringBuilder("Authorized IPTV smoke test\n");
     private void record(String key,Object value){report.append(key).append(": ").append(value).append('\n');}
     private void invoke(MainActivity a,String method,Class<?>[] types,Object... args){
         try{Method m=MainActivity.class.getDeclaredMethod(method,types);m.setAccessible(true);m.invoke(a,args);}
         catch(Exception e){throw new AssertionError("UI invocation failed");}
+    }
+    private static String safeFailure(Throwable t){
+        for(Throwable e=t;e!=null;e=e.getCause()){
+            if(e instanceof java.net.UnknownHostException)return "DNS_LOOKUP_FAILED";
+            if(e instanceof java.net.SocketTimeoutException)return "NETWORK_TIMEOUT";
+            if(e instanceof java.net.ConnectException)return "TCP_CONNECTION_FAILED";
+            if(e instanceof javax.net.ssl.SSLException)return "TLS_FAILED";
+            if(e instanceof java.net.SocketException)return "SOCKET_FAILURE";
+            String m=e.getMessage();if(m==null)continue;
+            if(m.startsWith("Portal denied access"))return "HTTP_401_OR_403";
+            if(m.startsWith("HTTP 404"))return "HTTP_404";
+            if(m.startsWith("Portal returned HTTP ")){java.util.regex.Matcher code=java.util.regex.Pattern.compile("^Portal returned HTTP ([0-9]{3})").matcher(m);if(code.find())return "HTTP_"+code.group(1);}
+            if(m.startsWith("Portal returned non-JSON"))return "NON_JSON_RESPONSE";
+            if(m.startsWith("No authorized session"))return "NO_SESSION_TOKEN";
+            if(m.startsWith("Unsupported handshake"))return "UNSUPPORTED_HANDSHAKE";
+            if(m.startsWith("Provider profile not available"))return "PROFILE_UNAVAILABLE";
+            if(m.startsWith("Unexpected portal response"))return "UNEXPECTED_RESPONSE_STRUCTURE";
+            if(m.startsWith("Portal redirect")||m.startsWith("Too many portal redirects")||m.startsWith("Invalid portal redirect"))return "REDIRECT_REJECTED";
+            if(m.startsWith("Enter an approved HTTPS portal"))return "INVALID_ENDPOINT";
+            if(m.startsWith("Enter your provider-assigned MAC"))return "INVALID_MAC_FORMAT";
+            if(m.startsWith("Unsupported channel list"))return "UNSUPPORTED_CHANNEL_LIST";
+            if(m.startsWith("No authorized channels"))return "EMPTY_CHANNEL_LIST";
+            if(m.startsWith("No authorized playback link"))return "NO_PLAYBACK_LINK";
+            if(m.startsWith("Player error"))return "PLAYER_ERROR";
+            if(m.startsWith("No confirmed video progress"))return "PLAYBACK_NOT_CONFIRMED";
+        }
+        return "UNCLASSIFIED_"+t.getClass().getSimpleName().replaceAll("[^A-Za-z0-9_]","");
     }
     @Test public void authorizedLivePlayback()throws Exception{
         File dir=inst.getTargetContext().getFilesDir(),input=new File(dir,"live-qa-input");
@@ -39,7 +67,13 @@ public class AuthorizedLiveTest {
             stage="portal_connection";
             PortalClient portal=new PortalClient(url,mac);
             long start=SystemClock.elapsedRealtime();
-            List<PortalClient.Channel> channels=portal.connect();
+            List<PortalClient.Channel> channels=portal.connect(message->{
+                if(message.contains("requesting session"))protocolStep="handshake";
+                else if(message.contains("provider profile"))protocolStep="get_profile";
+                else if(message.contains("TV categories"))protocolStep="get_genres";
+                else if(message.contains("live channels"))protocolStep="get_all_channels";
+                record("protocol_step",protocolStep);
+            });
             record("portal_and_live_catalogue_ms",SystemClock.elapsedRealtime()-start);
             record("channel_count",channels.size());
             if(channels.isEmpty())throw new IOException("No authorized channels");
@@ -74,7 +108,7 @@ public class AuthorizedLiveTest {
             record("video_width",width[0]);record("video_height",height[0]);record("position_ms",position[0]);record("observed_rebuffer_ms",bufferMs);
             if(!advanced)throw new IOException("No confirmed video progress");
             passed=true;record("result","PASS");
-        }catch(Throwable failure){record("failed_stage",stage);record("result","FAIL");}
+        }catch(Throwable failure){record("failed_stage",stage);record("last_protocol_step",protocolStep);record("failure_category",safeFailure(failure));record("result","FAIL");}
         finally{
             if(activity!=null){final MainActivity a=activity;try{inst.runOnMainSync(()->a.finish());}catch(Throwable ignored){}}
             try(FileOutputStream f=new FileOutputStream(output)){f.write(report.toString().getBytes(StandardCharsets.UTF_8));}
