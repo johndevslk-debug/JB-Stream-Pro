@@ -860,7 +860,7 @@ public class MainActivity extends Activity {
             final String category=main,movieCategory=latest;
             if(!category.isEmpty()){
                 List<PortalClient.ShowItem> items=new ArrayList<>();Set<String> seen=new HashSet<>(),pages=new HashSet<>();
-                for(String q:new String[]{"Super Singer","Sa Re Ga Ma Pa"}){if(cinemaHomeRequest!=request||!"Home".equals(screen))return;try{PortalClient.ShowPage p=active.shows(category,"0","0",q,1);for(PortalClient.ShowItem item:p.rows)if(tamilShowItem(item)&&seen.add(showGridKey(item)))items.add(item);}catch(Exception ignored){}}
+                for(String q:new String[]{"Super Singer","Sun Singer","Sa Re Ga Ma Pa"}){if(cinemaHomeRequest!=request||!"Home".equals(screen))return;try{PortalClient.ShowPage p=active.shows(category,"0","0",q,1);for(PortalClient.ShowItem item:p.rows)if(tamilShowItem(item)&&seen.add(showGridKey(item)))items.add(item);}catch(Exception ignored){}}
                 for(int p=1;p<=15;p++){if(cinemaHomeRequest!=request||!"Home".equals(screen))return;try{PortalClient.ShowPage data=active.shows(category,"0","0","",p);if(data.rawCount==0||!pages.add(data.key))break;for(PortalClient.ShowItem item:data.rows)if(tamilShowItem(item)&&seen.add(showGridKey(item)))items.add(item);if(data.lastPage>0&&p>=data.lastPage)break;}catch(Exception ignored){break;}}
                 runOnUiThread(()->{if(!validCinemaHome(active,request))return;List<PortalClient.ShowItem> source=classifiedClient==active&&category.equals(classifiedCategory)&&classifiedComplete?classifiedShows:items;
                     for(String kind:homeKinds){if("movies".equals(kind))continue;List<PortalClient.ShowItem> group=new ArrayList<>();for(PortalClient.ShowItem item:source)if(kind.equals(classifyShow(item)))group.add(item);
@@ -933,7 +933,7 @@ public class MainActivity extends Activity {
     private boolean classifiedComplete;
     private static boolean isMainShowCategory(String label){String n=label.toLowerCase(Locale.ROOT);return (n.contains("tamil")||n.contains("தமிழ்"))&&(n.contains("tv show")||n.contains("television show"))&&!n.contains("web");}
     private static String compactShowName(String name){return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\\u0B80-\\u0BFF]","");}
-    private static int showPriority(String name){String n=compactShowName(name);if(n.contains("supersinger")||n.contains("சூப்பர்சிங்கர்"))return n.contains("junior")||n.contains("ஜூனியர்")?1:0;if(n.contains("juniorsinger"))return 1;return 2;}
+    private static int showPriority(String name){String n=compactShowName(name);if(n.contains("supersinger")||n.contains("சூப்பர்சிங்கர்"))return n.contains("junior")||n.contains("ஜூனியர்")?1:0;if(n.contains("juniorsinger")||n.contains("sunsinger")||n.contains("சன்சிங்கர்"))return 1;return 2;}
     private String classifyShow(PortalClient.ShowItem item){
         String n=compactShowName(item.name),genre=item.metadata.genre.toLowerCase(Locale.ROOT);
         if(verifiedSerialNetwork(item)>=0)return "serial";
@@ -1566,7 +1566,7 @@ public class MainActivity extends Activity {
             for(PortalClient.Movie m:data.rows)if(m.added<=0)b.allDates=false;
             for(PortalClient.Movie m:data.rows){
                 if(TamilPackages.excludedFromTamil(m.name,"Tamil",m.language)&&!isTamil(m.name))continue;
-                if(m.name.toLowerCase(Locale.ROOT).matches(".*\\bsuper singer\\b.*"))continue;
+                if(showPriority(m.name)<2)continue;
                 String key=movieKey(m);
                 if(!b.seen.add(key))continue;b.stableIds.put(key,(long)b.stableIds.size()+1);
                 int index=b.shown.size();if(b.newestFirst&&b.allDates){while(index>0&&b.shown.get(index-1).added<m.added)index--;}
@@ -1591,7 +1591,7 @@ public class MainActivity extends Activity {
             if(!activeBrowse(b))return;PortalClient.Movie prev=b.selectedIndex>=0&&b.selectedIndex<b.shown.size()?b.shown.get(b.selectedIndex):null;
             boolean repeated=data.rawCount>0&&!b.pages.add(id+":"+data.pageKey);b.searchPages.put(id,page+1);
             if(data.rawCount==0||repeated||page>=1500||(data.lastPage>0&&page>=data.lastPage)||(data.total>0&&data.pageSize>0&&(long)page*data.pageSize>=data.total))b.searchDone.add(id);
-            if(!repeated)for(PortalClient.Movie m:data.rows){if(TamilPackages.excludedFromTamil(m.name,"Tamil",m.language)&&!isTamil(m.name))continue;if(m.name.toLowerCase(Locale.ROOT).contains("super singer"))continue;String key=movieKey(m);if(!b.seen.add(key))continue;b.stableIds.put(key,(long)b.stableIds.size()+1);if(m.added<=0)b.allDates=false;b.shown.add(m);}
+            if(!repeated)for(PortalClient.Movie m:data.rows){if(TamilPackages.excludedFromTamil(m.name,"Tamil",m.language)&&!isTamil(m.name))continue;if(showPriority(m.name)<2)continue;String key=movieKey(m);if(!b.seen.add(key))continue;b.stableIds.put(key,(long)b.stableIds.size()+1);if(m.added<=0)b.allDates=false;b.shown.add(m);}
             if(b.newestFirst&&b.allDates)b.shown.sort((x,y)->Long.compare(y.added,x.added));b.loaded=b.shown.size();if(b.adapter!=null){b.adapter.notifyDataSetChanged();if(prev!=null){int keep=b.shown.indexOf(prev);if(keep>=0){b.selectedIndex=keep;b.grid.setSelection(keep);}}else if(b.loaded>0){focusContent(b.grid);b.grid.setSelection(0);}}
             b.loading=false;finishGlobalSearchPage(b);
         });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.searchErrors.add(id);b.searchDone.add(id);b.loading=false;finishGlobalSearchPage(b);});}});
