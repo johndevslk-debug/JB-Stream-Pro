@@ -17,6 +17,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
+    private PearlMenu pearlMenu; private String pearlPage="01_Home",pearlReturn="01_Home"; private boolean pearlLegacy,pearlSports; private int pearlGeneration; private String pearlCategory,pearlLabel,pearlQuery=""; private Map<String,String> pearlCats; private String pearlShowFilter="";
     private LinearLayout root; private EditText portal,mac,search,direct;
     private TextView status; private ListView list; private PlayerView video; private ExoPlayer player;
     private Button connect,savePortalButton,play,generateMacButton,copyMacButton,endpointButton,guideButton,addAllButton;
@@ -242,7 +243,7 @@ public class MainActivity extends Activity {
         if(television){
             prepareTvIdentity();
             refreshMacSelector();
-            showPage(httpPlaybackAccepted&&validMac(getPreferences(MODE_PRIVATE).getString(SAVED_MAC,""))?"TV":"Activation");
+            showPage(httpPlaybackAccepted&&validMac(getPreferences(MODE_PRIVATE).getString(SAVED_MAC,""))?"Home":"Activation");
         }else{refreshMacSelector();showPage("TV");}
         introPending=state==null&&getPreferences(MODE_PRIVATE).getBoolean("tiger_intro",true);
         if(!television&&!getPreferences(MODE_PRIVATE).contains(SAVED_MAC))status.setText("First setup: open Settings → Portal Configuration.");
@@ -414,7 +415,7 @@ public class MainActivity extends Activity {
         startupPending=false;tvBrowsing=true;tvGroup=group;
         tvLanding.setVisibility(View.GONE);tvBrowse.setVisibility(View.VISIBLE);
         pageTitle.setText(group.startsWith("@pkg:")?TamilPackages.title(group.substring(5)):group.isEmpty()?"All TV":"Tamil".equals(group)?"தமிழ் TV":"Sports".equals(group)?"Sports":"English TV");
-        hideTvPlayer();categories.setSelection(0);search.setText(group.startsWith("@pkg:")?"":group);filter();
+        hideTvPlayer();categories.setSelection(0);search.setText(group.startsWith("@pkg:")||group.equals("@sports")?"":group);filter();
         if(client!=null)status.setText("");else if(!requestBusy)status.setText("Connect your portal in Settings.");
         if(television){if(!filtered.isEmpty()){list.setSelection(0);focusContent(list);}else focusContent(categories);}
     }
@@ -494,7 +495,119 @@ public class MainActivity extends Activity {
         boolean saved=getPreferences(MODE_PRIVATE).contains(SAVED_MAC);
         homeInfo.setText(client==null?(saved?"Saved portal • not connected":"Not configured • open Settings"):"Connected • "+channels.size()+" channels"+(configured.isEmpty()?"":"\nPortal: "+configured));
     }
+    private void hidePearl(){
+        if(pearlMenu!=null){ViewGroup parent=(ViewGroup)pearlMenu.getParent();if(parent!=null)parent.removeView(pearlMenu);pearlMenu=null;root.setVisibility(View.VISIBLE);pearlGeneration++;}
+    }
+    private void showPearl(String page){
+        hidePearl();if(movieDialog!=null)movieDialog.dismiss();hideTvPlayer();
+        movieRequest++;showRequest++;movieBrowse=null;movieBack=null;showBack=null;startupPending=false;
+        screen="Pearl";pearlPage=page;pearlReturn=page;pearlSports=false;pearlShowFilter="";pearlCategory=null;pearlQuery="";
+        root.setVisibility(View.GONE);pearlMenu=new PearlMenu(this,page,key->pearlSelect(page,key));
+        addContentView(pearlMenu,new ViewGroup.LayoutParams(-1,-1));
+    }
+    private void pearlLegacyPage(String page){
+        pearlLegacy=true;try{showPage(page);}finally{pearlLegacy=false;}
+    }
+    private void pearlLive(String group){
+        pearlReturn=pearlPage;pearlLegacyPage("TV");openTvBrowse(group);
+    }
+    private boolean pearlMatches(String label,String words){
+        String v=label.toLowerCase(Locale.ROOT);for(String w:words.split("[|]"))if(!w.isEmpty()&&v.contains(w))return true;return false;
+    }
+    private boolean isPearlSport(PortalClient.Channel c){return pearlMatches(c.name+" "+(client==null?"":client.genres.getOrDefault(c.genre,"")),"sport|cricket|football|soccer|tennis|basketball|espn|tsn|sportsnet|supersport|beinsport|f1|motogp|wwe|ufc");}
+    private int pearlSportRank(PortalClient.Channel c){String s=c.name+" "+(client==null?"":client.genres.getOrDefault(c.genre,""));if(packageMatch(c,"sports")||isTamil(s)||isTamil(c.language))return 0;if(pearlMatches(s,"cricket|willow"))return 1;if(pearlMatches(s,"football|soccer|premier league"))return 2;return 3;}
+    private void pearlSelect(String page,String key){
+        if("home".equals(key)){showPearl("01_Home");return;}
+        if("settings".equals(key)){pearlLegacyPage("Settings");return;}
+        if("search".equals(key)){pearlLive("");return;}
+        if("favourites".equals(key)){if("02_Live_TV".equals(page)||"03_Entertainment".equals(page)||"Networks".equals(page)){pearlReturn=page;pearlLegacyPage("Favorite");}else Toast.makeText(this,"VOD favourites are not yet available.",Toast.LENGTH_SHORT).show();return;}
+        if("continue".equals(key)){Toast.makeText(this,"Episode progress is saved; reopen the episode to resume.",Toast.LENGTH_LONG).show();return;}
+        switch(page){
+            case "01_Home":showPearl("live_tv".equals(key)?"02_Live_TV":"movies".equals(key)?"04_Movies":"shows".equals(key)?"05_Shows":"06_Serials");return;
+            case "02_Live_TV":showPearl("popular_networks".equals(key)?"Networks":"03_Entertainment");return;
+            case "Networks":pearlLive("@pkg:"+key);return;
+            case "03_Entertainment":
+                if("sports".equals(key)){showPearl("07_Sports");return;}
+                if("all_channels".equals(key)){pearlLive("");return;}
+                if("entertainment".equals(key)){pearlLive("@pkg:tamil");return;}
+                if("canadian_tamil".equals(key)){pearlLive("@pkg:canada");return;}
+                if("kids".equals(key)||"documentaries".equals(key)||"live_reality".equals(key)){pearlLive("live_reality".equals(key)?"reality":"documentaries".equals(key)?"documentary":"kids");return;}
+                pearlLive("@pkg:"+key);return;
+            case "04_Movies":case "05_Shows":case "06_Serials":pearlVod(page,key);return;
+            case "07_Sports":if("live_sports".equals(key)){pearlLive("@sports");return;}pearlVod(page,key);return;
+        }
+    }
+    private String pearlWords(String key){
+        switch(key){
+            case "4k_tamil":return "4k|uhd";
+            case "latest":return "latest|new|recent";
+            case "cam":return "cam";
+            case "collection":return "collection|classic|old";
+            case "dubbed":return "dub";
+            case "prime":return "prime|amazon";
+            case "hotstar":return "hotstar|disney|jiohotstar";
+            case "singing":return "sing|sa re ga ma|saregamapa|music";
+            case "dance":return "dance|dancing|jodi";
+            case "comedy":return "comedy|kalakka|sirippu";
+            case "reality":return "reality|bigg boss|big boss";
+            case "cooking":return "cook|samayal";
+            case "talk":return "talk|neeya|debate";
+            case "game":return "game|start music";
+            case "kids":return "kids|junior|children";
+            case "vijay":return "vijay|star vijay";
+            case "zee":return "zee";
+            case "sports_vods":return "sport|cricket|football|soccer|tennis|motorsport|basketball|boxing|wrestling|ufc|f1|highlights|replay";
+            case "cricket":return "cricket|ipl|t20|odi";
+            case "football":return "football|soccer|fifa|premier league";
+            case "motorsports":return "motor|formula|f1|motogp";
+            case "combat":return "boxing|combat|ufc|mma|wrestling|wwe";
+            default:return key.replace('_',' ');
+        }
+    }
+    private void pearlVod(String page,String key){
+        PortalClient active=client;if(active==null){new android.app.AlertDialog.Builder(this).setTitle("Connect your portal").setMessage("Load your authorized saved portal first.").setPositiveButton("Settings",(d,w)->pearlLegacyPage("Portals")).setNegativeButton("Cancel",null).show();return;}
+        if(requestBusy){Toast.makeText(this,"Catalogue request in progress.",Toast.LENGTH_SHORT).show();return;}
+        int generation=++pearlGeneration;
+        Toast.makeText(this,"Opening saved categories…",Toast.LENGTH_SHORT).show();
+        worker.execute(()->{try{
+            Map<String,String> cats=browseVodCategories(active);
+            runOnUiThread(()->{
+                if(isDestroyed()||client!=active||pearlMenu==null||generation!=pearlGeneration)return;
+                boolean shows=page.equals("05_Shows")||page.equals("06_Serials"),sports=page.equals("07_Sports");
+                String words=pearlWords(key);
+                List<String> ids=new ArrayList<>(),labels=new ArrayList<>(),fallback=new ArrayList<>();
+                for(Map.Entry<String,String> e:cats.entrySet()){
+                    String label=e.getValue();if("*".equals(e.getKey()))continue;
+                    if(shows&&!showCategory(label))continue;
+                    if(!shows&&!sports&&!movieGroupMatches(label,"tamil"))continue;
+                    if(sports&&(seriesCategory(label)||!pearlMatches(label,pearlWords("sports_vods"))))continue;
+                    fallback.add(e.getKey());
+                    boolean match=pearlMatches(label,words);
+                    if("other".equals(key)&&shows)match=!pearlMatches(label,"sun|vijay|zee|colors|jaya");
+                    if("other".equals(key)&&sports)match=!pearlMatches(label,"cricket|football|soccer|tennis|motor|combat|boxing|basketball");
+                    if(match){ids.add(e.getKey());labels.add(label);}
+                }
+                boolean generic=ids.isEmpty();
+                if(generic&&(shows||sports)){for(String id:fallback){ids.add(id);labels.add(cats.get(id));}}
+                if(ids.isEmpty()){new android.app.AlertDialog.Builder(this).setTitle("No matching provider category").setMessage("This artwork category has no verified matching catalogue entries.").setPositiveButton("OK",null).show();return;}
+                final boolean broad=generic;
+                java.util.function.IntConsumer choose=i->{
+                    pearlReturn=page;pearlSports=sports;pearlCats=cats;pearlCategory=ids.get(i);pearlLabel=labels.get(i);
+                    pearlShowFilter=shows&&broad&&!"other".equals(key)?words:"";
+                    pearlQuery=sports&&broad&&!"sports_vods".equals(key)&&!"other".equals(key)?key:"";
+                    pearlLegacyPage(shows?"Shows":"Movies");
+                };
+                if(ids.size()==1){choose.accept(0);return;}
+                new android.app.AlertDialog.Builder(this).setTitle("Choose provider category").setItems(labels.toArray(new String[0]),(d,i)->choose.accept(i)).setNegativeButton("Cancel",null).show();
+            });
+        }catch(Exception e){runOnUiThread(()->{if(pearlMenu!=null&&generation==pearlGeneration)Toast.makeText(this,"Could not read saved or provider categories.",Toast.LENGTH_LONG).show();});}});
+    }
     private void showPage(String target){
+        if(television&&!pearlLegacy){
+            String menu="Home".equals(target)?"01_Home":"TV".equals(target)?"02_Live_TV":"Movies".equals(target)?"04_Movies":"Shows".equals(target)?"05_Shows":"Serials".equals(target)?"06_Serials":"Sports".equals(target)?"07_Sports":null;
+            if(menu!=null){showPearl(menu);return;}
+        }
+        hidePearl();
         startupPending=false;
         if("Shows".equals(screen)){showRequest++;showBack=null;if(movieDialog!=null)movieDialog.dismiss();}
         boolean wasMovie="Movies".equals(screen);
@@ -512,9 +625,9 @@ public class MainActivity extends Activity {
         if("Activation".equals(target)){
             renderActivation(body);
         }else if("Movies".equals(target)){
-            renderMovies(body);
+            if(pearlCategory!=null){String id=pearlCategory,label=pearlLabel;Map<String,String> cats=pearlCats;pearlCategory=null;renderMovieCatalogue(body,client,cats,"all",id,label);movieBack=()->showPearl(pearlReturn);}else renderMovies(body);
         }else if("Shows".equals(target)){
-            renderShows(body);
+            if(pearlCategory!=null){String id=pearlCategory,label=pearlLabel;Map<String,String> cats=pearlCats;pearlCategory=null;showList(body,client,cats,id,"0","0","",label,()->showPearl(pearlReturn),0);}else renderShows(body);
         }else if("Portals".equals(target)){
             LinearLayout c=card(body);c.addView(heading("Portal Configuration",20));TextView hint=text("Save your authorized Stalker portal URL and MAC on this device. Use Save & connect to load channels.",13);hint.setTextColor(MUTED);c.addView(hint);
             if(settings.getParent()!=null)((android.view.ViewGroup)settings.getParent()).removeView(settings);c.addView(settings);settings.setVisibility(View.VISIBLE);
@@ -558,9 +671,11 @@ public class MainActivity extends Activity {
         startupPending=false;busy(true);status.setText("Smart Organize: refreshing provider catalogue…");
         worker.execute(()->{try{
             Map<String,String> genres=oldGenres;boolean freshGenres=true;
-            try{genres=active.refreshGenreSnapshot();}catch(Exception e){freshGenres=false;}
-            List<PortalClient.Channel> fresh=active.catalogueChannels();
-            Map<String,String> vod=active.movieCategories();
+            List<PortalClient.Channel> fresh;Map<String,String> vod;
+            active.setCatalogueRefresh(true);
+            try{try{genres=active.refreshGenreSnapshot();}catch(Exception e){freshGenres=false;}
+                fresh=active.catalogueChannels();vod=active.movieCategories();
+            }finally{active.setCatalogueRefresh(false);}
             if(fresh.isEmpty()&&!channels.isEmpty())throw new java.io.IOException("Provider returned an empty live list; current catalogue kept.");
             Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();
             int tamil=0;for(PortalClient.Channel item:fresh){if(Thread.currentThread().isInterrupted())return;int mask=TamilPackages.mask(item,genres.getOrDefault(item.genre,""));if(mask!=0){index.put(item,mask);if(TamilPackages.has(mask,"tamil"))tamil++;}}
@@ -758,7 +873,7 @@ public class MainActivity extends Activity {
                 if(!repeated){raw[0]+=data.rawCount;List<PortalClient.ShowItem> items=new ArrayList<>(data.rows);
                     boolean dates=!items.isEmpty();for(PortalClient.ShowItem item:items)if(item.added<=0)dates=false;if(dates)items.sort((a,b)->Long.compare(b.added,a.added));
                     for(PortalClient.ShowItem item:items){String key=item.id+"|"+item.name+"|"+item.number;if(!seen.add(key))continue;
-                        if(depth==0&&(!tamilShowItem(item)||(!item.series&&!item.command.isEmpty()&&item.episodeNumbers.isEmpty())))continue;
+                        if(depth==0&&(!tamilShowItem(item)||(!item.series&&!item.command.isEmpty()&&item.episodeNumbers.isEmpty())||(!pearlShowFilter.isEmpty()&&!pearlMatches(item.name,pearlShowFilter))))continue;
                         appendShowCard(results,active,item,depth,()->selectShow(body,active,cats,category,movieId,seasonId,item,()->showList(body,active,cats,category,movieId,seasonId,query,title,back,depth),depth));
                     }page[0]++;
                 }
@@ -837,7 +952,7 @@ public class MainActivity extends Activity {
                     info.setText(season.name+" • "+seen.size()+(data.total>=0?" / "+data.total:"")+" episodes"+(repeated?" • repeated page":""));
                     boolean end=data.rawCount==0||repeated||(data.total>=0&&raw[0]>=data.total)||next>=500;
                     more.setVisibility(end?View.GONE:View.VISIBLE);more.setEnabled(!end);
-                    if(!end&&foreground&&!requestBusy&&movieDialog==null)more.postDelayed(()->{if(load[0]!=null)load[0].run();},250);
+                    // Avoid automatically constructing every episode card; use Load more.
                 });
             }catch(Exception e){runOnUiThread(()->{if(activeShow(active,request)&&generation==currentGeneration[0]){info.setText("Episode request failed. Retry loading.");more.setEnabled(true);}});}});
         };
@@ -1017,7 +1132,7 @@ public class MainActivity extends Activity {
         TextView message=text("",12);message.setTextColor(MUTED);message.setSingleLine(true);message.setEllipsize(android.text.TextUtils.TruncateAt.END);add(body,message);
         LinearLayout split=new LinearLayout(this);split.setPadding(0,dp(4),0,dp(4));body.addView(split,new LinearLayout.LayoutParams(-1,dp(360)));
         LinearLayout left=column();left.setPadding(dp(5),dp(5),dp(5),dp(5));left.setBackground(shape(0xff101925,0xff354253,12));split.addView(left,new LinearLayout.LayoutParams(0,-1,7));
-        GridView grid=new GridView(this);grid.setNumColumns(5);grid.setHorizontalSpacing(dp(6));grid.setVerticalSpacing(dp(6));grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setSelector(shape(0x1855a7ff,ACCENT,8));grid.setDrawSelectorOnTop(true);grid.setFocusable(true);grid.setFocusableInTouchMode(true);grid.setClipToPadding(false);grid.setPadding(dp(4),dp(4),dp(4),dp(4));left.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
+        GridView grid=new GridView(this);grid.setNumColumns(pearlSports?3:5);grid.setHorizontalSpacing(dp(6));grid.setVerticalSpacing(dp(6));grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setSelector(shape(0x1855a7ff,ACCENT,8));grid.setDrawSelectorOnTop(true);grid.setFocusable(true);grid.setFocusableInTouchMode(true);grid.setClipToPadding(false);grid.setPadding(dp(4),dp(4),dp(4),dp(4));left.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
         Button more=button("Load more movies");left.addView(more,new LinearLayout.LayoutParams(-1,dp(42)));
         LinearLayout detail=column();detail.setPadding(dp(12),dp(12),dp(12),dp(12));detail.setBackground(shape(0xff101925,0xff354253,12));LinearLayout.LayoutParams detailLp=new LinearLayout.LayoutParams(0,-1,3);detailLp.setMargins(dp(10),0,0,0);split.addView(detail,detailLp);
         ImageView hero=new ImageView(this);hero.setScaleType(ImageView.ScaleType.FIT_CENTER);hero.setBackground(shape(0xff202c3d,0,8));detail.addView(hero,new LinearLayout.LayoutParams(-1,0,5));
@@ -1025,7 +1140,7 @@ public class MainActivity extends Activity {
         TextView meta=text("",12);meta.setTextColor(MUTED);add(detail,meta);
         TextView description=text("",13);description.setMaxLines(6);description.setEllipsize(android.text.TextUtils.TruncateAt.END);add(detail,description);
         Button playMovie=button("▶ பார்க்க / Play");primary(playMovie);add(detail,playMovie);playMovie.setEnabled(false);
-        final boolean[] newest={true};final String[] query={""};final PortalClient.Movie[] selectedMovie={null};
+        final boolean sports=pearlSports;final boolean[] newest={true};final String[] query={pearlQuery};pearlQuery="";final PortalClient.Movie[] selectedMovie={null};
         Runnable searchAction=()->{
             MovieBrowse b=new MovieBrowse(active,category,query[0],null,message,more,newest[0]);movieBrowse=b;b.grid=grid;b.counter=counter;b.selectedIndex=0;
             selectedMovie[0]=null;playMovie.setEnabled(false);name.setText("திரைப்படத்தைத் தேர்வு செய்யவும்");meta.setText("");description.setText("");hero.setTag("");hero.setImageDrawable(null);
@@ -1038,10 +1153,10 @@ public class MainActivity extends Activity {
                     LinearLayout tile;ImageView art;TextView caption;
                     if(old instanceof LinearLayout){tile=(LinearLayout)old;art=(ImageView)tile.getChildAt(0);caption=(TextView)tile.getChildAt(1);}else{
                         tile=column();tile.setPadding(dp(3),dp(3),dp(3),dp(4));
-                        art=new ImageView(MainActivity.this);art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setBackground(shape(0xff26364b,0,8));tile.addView(art,new LinearLayout.LayoutParams(-1,dp(112)));
+                        art=new ImageView(MainActivity.this);art.setScaleType(ImageView.ScaleType.FIT_CENTER);art.setBackground(shape(0xff26364b,0,8));tile.addView(art,new LinearLayout.LayoutParams(-1,dp(112)));
                         caption=text("",12);caption.setSingleLine(true);caption.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(caption,new LinearLayout.LayoutParams(-1,dp(24)));
                     }
-                    PortalClient.Movie m=b.shown.get(position);caption.setText(m.name);tile.setContentDescription(m.name);int width=grid.getColumnWidth();if(width>dp(30)){int height=Math.round((width-dp(6))*1.42f);if(art.getLayoutParams().height!=height){art.getLayoutParams().height=height;art.requestLayout();}}loadArtwork(active,m,art);return tile;
+                    PortalClient.Movie m=b.shown.get(position);caption.setText(m.name);tile.setContentDescription(m.name);int width=grid.getColumnWidth();if(width>dp(30)){int height=Math.round((width-dp(6))*(sports?9f/16f:3f/2f));if(art.getLayoutParams().height!=height){art.getLayoutParams().height=height;art.requestLayout();}}loadArtwork(active,m,art);return tile;
                 }
             };
             grid.setAdapter(b.adapter);grid.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
@@ -1050,12 +1165,12 @@ public class MainActivity extends Activity {
                     PortalClient.Movie m=b.shown.get(pos);selectedMovie[0]=m;name.setText(m.name);List<String> fields=new ArrayList<>();
                     if(!m.year.isEmpty())fields.add(m.year);if(!m.rating.isEmpty())fields.add("★ "+m.rating);if(!m.duration.isEmpty())fields.add(m.duration);if(!m.genre.isEmpty())fields.add(m.genre);
                     meta.setText(android.text.TextUtils.join(" | ",fields));description.setText(m.description.isEmpty()?"No description available for this title.":m.description);loadArtwork(active,m,hero);playMovie.setEnabled(true);updateMovieCounter(b);
-                    if(pos>=b.shown.size()-10&&!b.failed)loadMoreMovies(b);
+                    if(pos>0&&pos>=b.shown.size()-2&&!b.failed)loadMoreMovies(b);
                 }
                 public void onNothingSelected(AdapterView<?> parent){}
             });
             grid.setOnItemClickListener((parent,view,pos,id)->{if(activeBrowse(b)&&pos>=0&&pos<b.shown.size())openMovie(active,b.shown.get(pos));});
-            grid.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){}public void onScroll(AbsListView v,int first,int visible,int total){if(total>0&&first+visible>=total-5&&!b.failed)loadMoreMovies(b);}});
+            grid.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){}public void onScroll(AbsListView v,int first,int visible,int total){if(first>0&&total>0&&first+visible>=total-2&&!b.failed)loadMoreMovies(b);}});
             more.setOnClickListener(v->loadMoreMovies(b));loadMoreMovies(b);
         };
         sort.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("வரிசைப்படுத்து / Sort movies").setSingleChoiceItems(new String[]{"புதிதாகச் சேர்த்தவை முதலில் / Date added — newest first","Provider order"},newest[0]?0:1,(dialog,which)->{dialog.dismiss();boolean choice=which==0;if(choice!=newest[0]){newest[0]=choice;sort.setText(choice?"வரிசை ↓":"வரிசை");sort.setContentDescription(choice?"Sort: Date added, newest first":"Sort: Provider order");searchAction.run();}}).setNegativeButton("Cancel",null).show());
@@ -1116,7 +1231,7 @@ public class MainActivity extends Activity {
             // Continue authorized catalogue requests while the category remains open, yielding between pages.
             // Stop once explicit last-page metadata is reached and the reported total is satisfied.
             if((b.total>0&&b.raw>=b.total)||(b.lastPage>0&&page>=b.lastPage&&(b.total<0||b.raw>=b.total))){b.ended=true;b.more.setEnabled(false);b.more.setText("End of catalogue");return;}
-            if((b.grid!=null||page<3)&&foreground&&!requestBusy&&movieDialog==null)b.more.postDelayed(()->{if(activeBrowse(b)&&!b.failed)loadMoreMovies(b);},150);
+            // Additional pages load only when requested by the user or near the visible grid end.
         });}catch(Exception e){runOnUiThread(()->{if(!activeBrowse(b))return;b.loading=false;b.failed=true;b.more.setEnabled(true);b.more.setText("Retry loading more");b.message.setText(movieCount(b)+" • "+movieError(e));});}});
     }
     private String movieError(Exception e){
@@ -1142,16 +1257,16 @@ public class MainActivity extends Activity {
             final android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);movieDialog=d;
             FrameLayout layout=new FrameLayout(this);layout.setBackgroundColor(BG);PlayerView full=new PlayerView(this);full.setUseController(true);full.setControllerShowTimeoutMs(3500);layout.addView(full,new FrameLayout.LayoutParams(-1,-1));
             video.setPlayer(null);full.setPlayer(player);d.setContentView(layout);
-            d.setOnDismissListener(v->{saveShowProgress();movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("");MovieBrowse b=movieBrowse;if(b!=null&&activeBrowse(b)&&b.grid!=null){b.grid.requestFocus();b.grid.setSelection(b.selectedIndex);if(!b.failed)loadMoreMovies(b);}});
+            d.setOnDismissListener(v->{saveShowProgress();movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("");MovieBrowse b=movieBrowse;if(b!=null&&activeBrowse(b)&&b.grid!=null){b.grid.requestFocus();b.grid.setSelection(b.selectedIndex);}});
             d.show();if(d.getWindow()!=null){d.getWindow().setLayout(-1,-1);d.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);}full.requestFocus();return;
         }
         final android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);movieDialog=d;
         LinearLayout layout=column();layout.setBackgroundColor(BG);TextView title=heading(name,20);add(layout,title);
         Button close=button("Shows".equals(screen)?"Back to Shows":"Back to Movies");add(layout,close);PlayerView full=new PlayerView(this);layout.addView(full,new LinearLayout.LayoutParams(-1,0,1));video.setPlayer(null);full.setPlayer(player);
-        d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{saveShowProgress();movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Playback closed.");if(movieBrowse!=null&&movieBrowse.grid!=null&&!movieBrowse.failed)loadMoreMovies(movieBrowse);});d.show();
+        d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{saveShowProgress();movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Playback closed.");});d.show();
     }
     private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;organizedClient=null;organizedVod=Collections.emptyMap();organizedAt=0;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("TV");}).show();}
-    @Override public void onBackPressed(){if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage("TV");return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Shows".equals(screen)&&showBack!=null){showBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"TV".equals(screen)){showPage("TV");}else super.onBackPressed();}
+    @Override public void onBackPressed(){if(television&&pearlMenu!=null){if("01_Home".equals(pearlPage)){super.onBackPressed();return;}showPearl("03_Entertainment".equals(pearlPage)||"Networks".equals(pearlPage)?"02_Live_TV":"07_Sports".equals(pearlPage)?"03_Entertainment":"01_Home");return;}if(television&&("TV".equals(screen)&&tvBrowsing||"Favorite".equals(screen))){showPearl(pearlReturn);return;}if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage("TV");return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Shows".equals(screen)&&showBack!=null){showBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"TV".equals(screen)){showPage(television?"Home":"TV");}else super.onBackPressed();}
     private void generateVirtualMac(){String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty()){mac.setText(saved);status.setText("Existing virtual MAC restored. Ask your provider to register it.");return;}
         new android.app.AlertDialog.Builder(this).setTitle("Create virtual MAC?").setMessage("This creates a new local identifier for provider registration. It cannot activate a subscription by itself. Your current entry will be replaced.").setNegativeButton("Cancel",null).setPositiveButton("Generate",(dialog,which)->{byte[] bytes=new byte[5];new java.security.SecureRandom().nextBytes(bytes);StringBuilder id=new StringBuilder("02");for(byte b:bytes)id.append(String.format(Locale.ROOT,":%02X",b&255));String value=id.toString();getPreferences(MODE_PRIVATE).edit().putString("generated_virtual_mac",value).apply();mac.setText(value);status.setText("Virtual MAC created. Copy it and ask your provider to authorize it.");}).show();}
     private void copyVirtualMac(){String value=mac.getText().toString().trim().toUpperCase(Locale.ROOT);if(!value.matches("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")){status.setText("Enter or generate a valid MAC first.");return;}android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard!=null){android.content.ClipData clip=android.content.ClipData.newPlainText("Virtual MAC",value);if(android.os.Build.VERSION.SDK_INT>=33){android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);}clipboard.setPrimaryClip(clip);status.setText("MAC copied. Share only with your authorized provider.");}}
@@ -1181,9 +1296,10 @@ public class MainActivity extends Activity {
     private boolean matchesSearch(PortalClient.Channel c,String q){if("tamil".equals(q)||"தமிழ்".equals(q))return packageMatch(c,"tamil");String name=c.name.toLowerCase(Locale.ROOT),genre=client==null?"":client.genres.getOrDefault(c.genre,"").toLowerCase(Locale.ROOT);return name.contains(q)||genre.contains(q)||((q.equals("tamil")||q.equals("தமிழ்"))&&(isTamil(name)||isTamil(genre)));}
     private void filter(){filtered.clear();String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);
         int pos=categories.getSelectedItemPosition();String category=pos>=0&&pos<categoryIds.size()?categoryIds.get(pos):"";
-        for(PortalClient.Channel c:channels)if(!hiddenGenres.contains(c.genre)&&(!favouritesOnly||favourites.contains(key(c)))&&(!tvGroup.startsWith("@pkg:")||packageMatch(c,tvGroup.substring(5)))&&matchesSearch(c,q)&&
+        for(PortalClient.Channel c:channels)if(!hiddenGenres.contains(c.genre)&&(!"@sports".equals(tvGroup)||isPearlSport(c))&&(!favouritesOnly||favourites.contains(key(c)))&&(!tvGroup.startsWith("@pkg:")||packageMatch(c,tvGroup.substring(5)))&&matchesSearch(c,q)&&
             (category.isEmpty()||("@fav".equals(category)?favourites.contains(key(c)):category.equals(c.genre))))filtered.add(c);
         if(tvGroup.startsWith("@pkg:"))filtered.sort((a,b)->Integer.compare(TamilPackages.priority(tvGroup.substring(5),a.name),TamilPackages.priority(tvGroup.substring(5),b.name)));
+        if("@sports".equals(tvGroup))filtered.sort(Comparator.comparingInt(this::pearlSportRank));
         adapter.notifyDataSetChanged();channelCount.setText(filtered.size()+" channels");updateBulkButton();
     }
     private void updateBulkButton(){
@@ -1247,11 +1363,11 @@ public class MainActivity extends Activity {
         acceptNetworkNotice(()->{portal.setText(savedUrl);mac.setText(savedMac);connectPortal(savedUrl,savedMac);});
     }
     private void connectPortal(String url,String m){if(player!=null)player.stop();busy(true);status.setText("Connecting to authorized portal…");client=null;organizedClient=null;organizedVod=Collections.emptyMap();organizedAt=0;packageIndex=Collections.emptyMap();selected=null;guideButton.setEnabled(false);channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();
-        worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m);List<PortalClient.Channel> result=candidate.connect(stage->runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText(stage);}));String scope=scope(url,candidate.mac);runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText("Organizing channel packages…");});Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();for(PortalClient.Channel item:result){if(Thread.currentThread().isInterrupted())return;int mask=TamilPackages.mask(item,candidate.genres.getOrDefault(item.genre,""));if(mask!=0)index.put(item,mask);}runOnUiThread(()->{if(isDestroyed())return;try{client=candidate;packageIndex=index;channels.addAll(result);
+        worker.execute(()->{try{PortalClient candidate=new PortalClient(url,m,new java.io.File(getFilesDir(),"catalogue-v1"));List<PortalClient.Channel> result=candidate.connect(stage->runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText(stage);}));String scope=scope(url,candidate.mac);runOnUiThread(()->{if(!isDestroyed()&&requestBusy&&client==null)status.setText("Organizing channel packages…");});Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();for(PortalClient.Channel item:result){if(Thread.currentThread().isInterrupted())return;int mask=TamilPackages.mask(item,candidate.genres.getOrDefault(item.genre,""));if(mask!=0)index.put(item,mask);}runOnUiThread(()->{if(isDestroyed())return;try{client=candidate;packageIndex=index;channels.addAll(result);
             favouriteScope=scope;favourites.addAll(getPreferences(MODE_PRIVATE).getStringSet(scope,Collections.emptySet()));
             getPreferences(MODE_PRIVATE).edit().putString("portal_url",url).apply();rebuildCategories();filter();
             boolean auto=startupPending&&foreground&&("TV".equals(screen)||"Activation".equals(screen))&&!tvBrowsing;startupPending=false;
-            status.setText("");busy(false);if(auto){if(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false)){requestedMovieGroup="tamil";showPage("Movies");}else{if("Activation".equals(screen))showPage("TV");autoStartTamil();}}else if("TV".equals(screen)&&tvBrowsing){filter();}else if("Movies".equals(screen)){showPage("Movies");}else if("Shows".equals(screen)){showPage("Shows");}else if("Favorite".equals(screen)){showPage("Favorite");}else showPage("TV");}catch(RuntimeException e){android.util.Log.e("JBStreamPro","Connection UI error: "+e.getClass().getSimpleName());startupPending=false;busy(false);status.setText("Dashboard setup failed ("+e.getClass().getSimpleName()+"). Open Settings and reload the saved portal.");}});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;startupPending=false;busy(false);if(television&&("TV".equals(screen)||"Activation".equals(screen))){showPage("Activation");}fail(e);});}});
+            status.setText("");busy(false);if(auto){if(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false)){requestedMovieGroup="tamil";showPage("Movies");}else{if("Activation".equals(screen))showPage("TV");autoStartTamil();}}else if("TV".equals(screen)&&tvBrowsing){filter();}else if("Movies".equals(screen)){showPage("Movies");}else if("Shows".equals(screen)){showPage("Shows");}else if("Favorite".equals(screen)){showPage("Favorite");}else if("Pearl".equals(screen)){status.setText("");}else showPage(television?"Home":"TV");}catch(RuntimeException e){android.util.Log.e("JBStreamPro","Connection UI error: "+e.getClass().getSimpleName());startupPending=false;busy(false);status.setText("Dashboard setup failed ("+e.getClass().getSimpleName()+"). Open Settings and reload the saved portal.");}});}catch(Exception e){runOnUiThread(()->{if(isDestroyed())return;startupPending=false;busy(false);if(television&&("TV".equals(screen)||"Activation".equals(screen))){showPage("Activation");}fail(e);});}});
     }
     private void autoStartTamil(){
         PortalClient.Channel first=null,last=null;String remembered=getPreferences(MODE_PRIVATE).getString("last_tamil_"+favouriteScope,"");
@@ -1282,7 +1398,7 @@ public class MainActivity extends Activity {
         });} player.setMediaItem(MediaItem.fromUri(url));player.prepare();player.play();status.setText("Playing: "+name);if(!liveDialogOpen())video.requestFocus();}
     private void resumeSavedStartup(){
         if(!foreground||introPending||welcomeIntro!=null||isFinishing()||isDestroyed())return;
-        if(movieBrowse!=null&&!movieBrowse.failed)loadMoreMovies(movieBrowse);
+        // Do not fetch a new page merely because playback resumed.
         if(client==null&&!requestBusy&&httpPlaybackAccepted&&getPreferences(MODE_PRIVATE).contains(SAVED_MAC)&&
            (television?!tvLaunchAttempted:!phoneLaunchAttempted)){
             if(television)tvLaunchAttempted=true;else phoneLaunchAttempted=true;
