@@ -59,6 +59,36 @@ public class PearlSmokeTest {
         final View[] hit=new View[1];inst.runOnMainSync(()->{hit[0]=find(activity.getWindow().getDecorView(),label);assertNotNull("Missing "+label,hit[0]);assertTrue("Not clickable: "+label,hit[0].performClick());});settle();
     }
     private void back(){inst.runOnMainSync(()->activity.onBackPressed());settle();}
+    private Object field(String name)throws Exception{java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f.get(activity);}
+    private void call(String method,Class<?>[] types,Object... args){try{Method m=MainActivity.class.getDeclaredMethod(method,types);m.setAccessible(true);m.invoke(activity,args);}catch(Exception e){throw new AssertionError(e);}}
+    @SuppressWarnings("unchecked") private void stressChannels()throws Exception{
+        final long[] elapsed={0};
+        inst.runOnMainSync(()->{try{
+            List<PortalClient.Channel> channels=(List<PortalClient.Channel>)field("channels");
+            long start=SystemClock.elapsedRealtime();channels.clear();
+            for(int i=0;i<20000;i++)channels.add(new PortalClient.Channel("QA Channel "+i,"http://10.0.2.2:8765/test.mp4",String.valueOf(i),"qa"));
+            call("showPage",new Class[]{String.class},"TV");
+            call("openTvBrowse",new Class[]{String.class},"");
+            assertEquals("full large channel list",20000,((List<?>)field("filtered")).size());
+            android.widget.EditText search=(android.widget.EditText)field("search");search.setText("QA Channel 19999");
+            assertEquals("search result",1,((List<?>)field("filtered")).size());elapsed[0]=SystemClock.elapsedRealtime()-start;
+        }catch(Exception e){throw new AssertionError(e);}});
+        settle();screen("08-large-catalogue-search");
+        try(FileOutputStream f=new FileOutputStream(new File(out,"catalogue-stress.txt"))){f.write(("Synthetic channels: 20000; filter and search elapsed ms: "+elapsed[0]).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+        Log.i(tag,"PASS large synthetic channel catalogue: "+elapsed[0]+" ms");
+    }
+    private void playFixture()throws Exception{
+        inst.runOnMainSync(()->call("playStream",new Class[]{String.class,String.class},"http://10.0.2.2:8765/test.mp4","QA generated video"));
+        final long started=SystemClock.elapsedRealtime();final long[] pos={0};final boolean[] ready={false};final String[] error={null};
+        while(SystemClock.elapsedRealtime()-started<45000){
+            inst.runOnMainSync(()->{try{androidx.media3.exoplayer.ExoPlayer p=(androidx.media3.exoplayer.ExoPlayer)field("player");if(p!=null){ready[0]|=p.getPlaybackState()==androidx.media3.common.Player.STATE_READY;pos[0]=Math.max(pos[0],p.getCurrentPosition());if(p.getPlayerError()!=null)error[0]=p.getPlayerError().getErrorCodeName();}}catch(Exception e){throw new AssertionError(e);}});
+            if(error[0]!=null||ready[0]&&pos[0]>1500)break;SystemClock.sleep(250);
+        }
+        assertNull("Playback failure",error[0]);assertTrue("Player never became ready",ready[0]);assertTrue("Playback did not advance",pos[0]>1500);
+        screen("09-controlled-video-playback");
+        try(FileOutputStream f=new FileOutputStream(new File(out,"playback.txt"))){f.write(("Controlled HTTP MP4: PASS; position ms: "+pos[0]+"; elapsed ms: "+(SystemClock.elapsedRealtime()-started)).getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+        Log.i(tag,"PASS controlled HTTP MP4 playback");
+    }
     @Test public void approvedMenusAndStartup()throws Exception{
         Intent launch=new Intent(inst.getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         activity=(MainActivity)inst.startActivitySync(launch);out=new File(activity.getFilesDir(),"autoqa");assertTrue(out.isDirectory()||out.mkdirs());
@@ -75,7 +105,7 @@ public class PearlSmokeTest {
         Configuration config=activity.getResources().getConfiguration();
         if("phone-portrait".equals(expected))assertEquals("portrait orientation",Configuration.ORIENTATION_PORTRAIT,config.orientation);
         if("phone-landscape".equals(expected))assertEquals("landscape orientation",Configuration.ORIENTATION_LANDSCAPE,config.orientation);
-        if("tv-1080p".equals(expected))assertTrue("TV device mode", (config.uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION||activity.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK));
+        if(expected.startsWith("tv-"))assertTrue("TV device mode", (config.uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION||activity.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK));
         if((activity.getResources().getConfiguration().uiMode&Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION){
             inst.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);settle();screen("01-home-dpad");
         }
@@ -87,6 +117,8 @@ public class PearlSmokeTest {
         click("Shows");assertMenu("05-shows",8);back();
         click("Serials");assertMenu("06-serials",6);back();
         assertMenu("01-home-final",4);
+        stressChannels();
+        playFixture();
         android.os.Debug.MemoryInfo mem=new android.os.Debug.MemoryInfo();android.os.Debug.getMemoryInfo(mem);
         String stats="Total PSS KB: "+mem.getTotalPss()+"\\nJava heap bytes used: "+(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory());
         try(FileOutputStream f=new FileOutputStream(new File(out,"memory-in-app.txt"))){f.write(stats.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
