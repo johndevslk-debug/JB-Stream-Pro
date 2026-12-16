@@ -14,9 +14,9 @@ final class PortalClient {
     private final Map<String,Channel> playbackChannels=new HashMap<>();
     String cacheIdentity(){return endpoint+"\n"+mac;}
     // Only subscriber catalogue metadata/commands are cached; never session tokens or create_link responses.
-    private java.io.File pageCacheDir;private long refreshPagesAfter;
-    void enableCatalogueCache(android.content.Context context){try{java.io.File root=new java.io.File(context.getNoBackupFilesDir(),"vod-pages-v1");pageCacheDir=new java.io.File(root,cacheHash(cacheIdentity()));if(!pageCacheDir.isDirectory()&&!pageCacheDir.mkdirs())pageCacheDir=null;}catch(Exception ignored){}}
-    void refreshCataloguePages(){refreshPagesAfter=System.currentTimeMillis();invalidateVodCategories();}
+    private java.io.File pageCacheDir;private long refreshPagesAfter;private android.content.SharedPreferences cataloguePrefs;private String refreshKey;
+    void enableCatalogueCache(android.content.Context context){try{java.io.File root=new java.io.File(context.getNoBackupFilesDir(),"vod-pages-v1");String scope=cacheHash(cacheIdentity());pageCacheDir=new java.io.File(root,scope);if(!pageCacheDir.isDirectory()&&!pageCacheDir.mkdirs())pageCacheDir=null;cataloguePrefs=context.getSharedPreferences("catalogue-refresh-v1",android.content.Context.MODE_PRIVATE);refreshKey=scope;refreshPagesAfter=cataloguePrefs.getLong(refreshKey,0L);}catch(Exception ignored){}}
+    void refreshCataloguePages(){refreshPagesAfter=System.currentTimeMillis();if(cataloguePrefs!=null&&refreshKey!=null)cataloguePrefs.edit().putLong(refreshKey,refreshPagesAfter).apply();invalidateVodCategories();}
     boolean catalogueRefreshRequested(long savedAt){return savedAt<refreshPagesAfter;}
     private static String cacheHash(String value)throws Exception{byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte x:digest)out.append(String.format(Locale.ROOT,"%02x",x&255));return out.toString();}
     private javax.crypto.SecretKey catalogueKey()throws Exception{
@@ -40,7 +40,7 @@ final class PortalClient {
         }catch(Exception ignored){}
     }
     void saveChannelReferences(List<Channel> channels,Map<Channel,Integer> index){
-        try{JSONObject data=new JSONObject();JSONArray array=new JSONArray();for(Channel c:channels){if(index.getOrDefault(c,0)==0||c.command.isEmpty())continue;JSONObject row=new JSONObject();row.put("id",c.id);row.put("name",c.name);row.put("cmd",c.command);row.put("genre",c.genre);row.put("language",c.language);row.put("artwork",c.artwork);array.put(row);}if(array.length()>0){data.put("data",array);writePage("live-references",data);}}catch(Exception ignored){}
+        try{JSONObject data=new JSONObject();JSONArray array=new JSONArray();for(Channel c:channels){if(c.command.isEmpty())continue;JSONObject row=new JSONObject();row.put("id",c.id);row.put("name",c.name);row.put("cmd",c.command);row.put("genre",c.genre);row.put("language",c.language);row.put("artwork",c.artwork);array.put(row);}if(array.length()>0){data.put("data",array);writePage("live-references",data);}}catch(Exception ignored){}
     }
     Map<String,Channel> readChannelReferences(){Map<String,Channel> out=new HashMap<>();JSONObject data=readPage("live-references",true);if(data==null)return out;JSONArray array=data.optJSONArray("data");if(array==null)return out;for(int i=0;i<array.length();i++){JSONObject o=array.optJSONObject(i);if(o==null)continue;Channel c=new Channel(o.optString("name"),o.optString("cmd"),o.optString("id"),o.optString("genre"),o.optString("language"),o.optString("artwork"));out.put(c.id.isEmpty()?"name:"+c.name:"id:"+c.id,c);}return out;}
     void clearCataloguePages(){if(pageCacheDir==null)return;java.io.File[] files=pageCacheDir.listFiles();if(files!=null)for(java.io.File f:files)if(f.isFile())f.delete();}
