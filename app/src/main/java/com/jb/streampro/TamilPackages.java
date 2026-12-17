@@ -21,7 +21,7 @@ final class TamilPackages {
     private static boolean excluded(String n,String g,String l){
         if(foreignKtv(n)||(any(n,"ktv")&&any(g,"kuwait","kuwaiti","arabic","arab")))return true;
         if(any(n,"tvi ficcao","tvi reality","tvi africa","tvi fic o")||any(n,"raj news mal","raj news kannada","raj news telugu"))return true;
-        if(!tamilLabel(l)&&foreignLanguage(l))return true;
+        if(!tamilLabel(l)&&(foreignLanguage(l)||englishLabel(l)))return true;
         if(!tamilLabel(l)&&!tamilLabel(n)&&!tamilLabel(g)&&foreignLanguage(g))return true;
         return false;
     }
@@ -34,7 +34,11 @@ final class TamilPackages {
         return sun(n)||vijay(n)||zee(n)||colors(n)||jaya(n)||raj(n)||kalaignar(n)||ibc(n)||any(n,"tamil one","tvi","tet","eet tv","tune 6","puthiya thalaimurai","thanthi tv","makkal tv","captain tv","captain news","aathi tv","polimer news");
     }
     static final String[] IDS={"sun","vijay","zee","colors","jaya","raj","kalaignar","ibc","music","news","cinema","comedy","canada","devotional","sports","tamil"};
-    static int mask(PortalClient.Channel c,String category){String n=normalized(c.name),g=normalized(category),l=normalized(c.language);if(!tamil(n,g,l))return 0;boolean continuous=nonstop(n,g);int result=0;for(int i=0;i<IDS.length;i++)if(matchesNormalized(IDS[i],n,continuous))result|=1<<i;return result;}
+    static boolean sportLabel(String value){String v=normalized(value);return any(v,"sport","sports","cricket","football","soccer","tennis","basketball","rugby","hockey","boxing","wrestling","ufc","mma","motorsport","motorsports","formula 1","f1","nba","nfl","highlights","விளையாட்டு");}
+    static boolean englishLabel(String v){return any(normalized(v),"english","eng","en");}
+    static boolean permittedSport(String name,String category,String language){if(!sportLabel(name)&&!sportLabel(category))return false;String l=normalized(language);if(tamilLabel(l)||englishLabel(language))return true;if(foreignLanguage(l))return false;return tamilLabel(normalized(name))||tamilLabel(normalized(category))||englishLabel(name)||englishLabel(category);}
+    static boolean permittedVodCategory(String title){return tamilLabel(normalized(title))||sportLabel(title);}
+    static int mask(PortalClient.Channel c,String category){String n=normalized(c.name),g=normalized(category),l=normalized(c.language);boolean isTamil=tamil(n,g,l),sport=permittedSport(c.name,category,c.language);if(!isTamil&&!sport)return 0;boolean continuous=nonstop(n,g);int result=0;for(int i=0;i<IDS.length;i++)if((isTamil&&matchesNormalized(IDS[i],n,continuous))||("sports".equals(IDS[i])&&sport))result|=1<<i;return result;}
     static boolean has(int mask,String id){for(int i=0;i<IDS.length;i++)if(IDS[i].equals(id))return (mask&(1<<i))!=0;return false;}
     static boolean matches(String id,PortalClient.Channel c,String category){return has(mask(c,category),id);}
     private static boolean matchesNormalized(String id,String n,boolean continuous){
@@ -74,6 +78,6 @@ final class TamilPackages {
     }}
     static String subtitle(String id){switch(id){
         case "sun":return "Sun TV · KTV";case "vijay":return "Star Vijay · Super";case "zee":return "Zee Tamil · Thirai";case "colors":return "Entertainment";case "jaya":return "Jaya TV · Max";case "raj":return "Raj TV · Music";case "kalaignar":return "Kalaignar network";case "ibc":return "IBC · Bakthi";
-        case "music":return "Tamil Music";case "news":return "Tamil News";case "cinema":return "Live movie channels";case "comedy":return "Tamil Comedy";case "canada":return "Canadian Tamil";case "devotional":return "Devotional";case "sports":return "Tamil Sports";default:return "All Tamil TV";
+        case "music":return "Tamil Music";case "news":return "Tamil News";case "cinema":return "Live movie channels";case "comedy":return "Tamil Comedy";case "canada":return "Canadian Tamil";case "devotional":return "Devotional";case "sports":return "Tamil & English Sports";default:return "All Tamil TV";
     }}
 }
