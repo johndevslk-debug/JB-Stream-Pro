@@ -1,7 +1,7 @@
-name: Build autonomous player QA
+name: Build player health and artwork
 on:
   push:
-    branches: [player-auto-qa-v088]
+    branches: [player-health-artwork-v089]
     paths: ['app/**', '.github/workflows/compat-candidate.yml']
   workflow_dispatch:
 permissions:
@@ -31,9 +31,9 @@ jobs:
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > manifest.txt
           if grep -E 'PhoneDiagnosticActivity|QaPairingService' manifest.txt; then exit 1; fi
           grep -F 'PlayerLabBridgeService' manifest.txt
-      - run: cp app/build/outputs/apk/debug/app-debug.apk JB-Stream-Pro-0.8.8-autonomous-player-qa.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk JB-Stream-Pro-0.8.9-health-artwork.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-Stream-Pro-0.8.8-autonomous-player-qa
-          path: JB-Stream-Pro-0.8.8-autonomous-player-qa.apk
+          name: JB-Stream-Pro-0.8.9-health-artwork
+          path: JB-Stream-Pro-0.8.9-health-artwork.apk
           if-no-files-found: error
