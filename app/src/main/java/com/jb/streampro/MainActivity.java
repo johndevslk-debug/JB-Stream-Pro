@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
     private android.app.Dialog movieDialog;
     private static final String HTTP_ACCEPTED="network_notice_accepted";
     private static final String SAVED_MAC="portal_mac";
-    private static final String DEFAULT_PORTAL="http://new.gprod.co/stalker_portal/server/load.php";
+    static final String DEFAULT_PORTAL="http://new.gprod.co/stalker_portal/server/load.php";
     private Button activationRetry;
     private boolean tvLaunchAttempted=false;
     private final Set<String> hiddenGenres=new HashSet<>();

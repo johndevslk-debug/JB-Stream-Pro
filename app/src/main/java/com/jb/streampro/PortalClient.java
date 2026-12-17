@@ -150,7 +150,7 @@ final class PortalClient {
     }
     interface ConnectProgress {void stage(String message);}
     List<Channel> connect() throws Exception {return connect(message->{});}
-    List<Channel> connect(ConnectProgress progress) throws Exception {
+    void connectShowsOnly(ConnectProgress progress) throws Exception {
         progress.stage("Connecting: requesting session…");token=null;
         Object response=call("stb","handshake","&token=");
         if(!(response instanceof JSONObject)) throw new IOException("Unsupported handshake response.");
@@ -159,6 +159,9 @@ final class PortalClient {
         progress.stage("Connecting: checking provider profile…");
         Object profile=call("stb","get_profile", "");
         if(!(profile instanceof JSONObject)) throw new IOException("Provider profile not available.");
+    }
+    List<Channel> connect(ConnectProgress progress) throws Exception {
+        connectShowsOnly(progress);
         progress.stage("Connecting: loading TV categories…");genres.clear();
         try {
             Object genrePayload=catalogueCall("itv","get_genres","");
@@ -310,6 +313,26 @@ final class PortalClient {
         Collections.sort(keys);
         return new ShowPage(items,env==null?-1:env.optInt("total_items",-1),rows.length(),positiveMetadata(env,"last_page","max_page"),keys.toString());
     }
+    /** Attach only structural evidence, never the command, URL or provider account. */
+    static final class EpisodeLookupFailure extends IOException {
+        final String reason;
+        final int candidates, matches, commands;
+        final boolean parentId, seasonId, nameMatches;
+        EpisodeLookupFailure(String show, String season, ShowItem requested,
+                             List<ShowItem> rows, int count) {
+            super("No matching playable episode was verified.");
+            candidates=rows.size(); matches=count;
+            int available=0; boolean parent=false, sameSeason=false, sameName=false;
+            for(ShowItem row:rows) {
+                if(!row.command.isEmpty())available++;
+                parent|=!show.isEmpty()&&!"0".equals(show)&&show.equals(row.id);
+                sameSeason|=!season.isEmpty()&&!"0".equals(season)&&season.equals(row.id);
+                sameName|=!"Untitled".equals(requested.name)&&requested.name.equalsIgnoreCase(row.name);
+            }
+            commands=available; parentId=parent; seasonId=sameSeason; nameMatches=sameName;
+            reason=candidates==0?"NO_EPISODE_ROWS":count==0?"EPISODE_ID_MISMATCH":"MATCH_WITHOUT_COMMAND";
+        }
+    }
     String resolveShow(String category,String movieId,String seasonId,ShowItem item,String episodeNumber,boolean leaf)throws Exception{
         requireSession();
         IntelligenceLab.event("playback","episode_request","category="+IntelligenceLab.numberId(category)+";show="+IntelligenceLab.numberId(movieId)+";season="+IntelligenceLab.numberId(seasonId)+";episode="+IntelligenceLab.numberId(item.id)+";number="+IntelligenceLab.numberId(episodeNumber)+";has_command="+!item.command.isEmpty());
@@ -327,7 +350,7 @@ final class PortalClient {
             if(!same)continue;matches++;
             if(!candidate.command.isEmpty()){IntelligenceLab.event("playback","exact_episode_command","matches="+matches);return resolveLink("vod",candidate.command,episodeNumber);}
         }
-        IntelligenceLab.event("playback","missing_episode_command","candidate_count="+candidates.size()+";exact_matches="+matches);throw new IOException("Episode "+id+": "+matches+" matching records, no playable command. Provider must supply episode playback details.");
+        IntelligenceLab.event("playback","missing_episode_command","candidate_count="+candidates.size()+";exact_matches="+matches);throw new EpisodeLookupFailure(movieId,seasonId,item,candidates,matches);
     }
     private static String validEpisodeCommand(String value){
         if(value==null)return "";String v=value.trim();return v.isEmpty()||"false".equalsIgnoreCase(v)||"null".equalsIgnoreCase(v)||"0".equals(v)?"":v;
