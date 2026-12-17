@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.jb.streampro'
     compileSdk 35
-    defaultConfig { applicationId 'com.jb.streampro.player'; minSdk 24; targetSdk 35; versionCode 63; versionName '0.9.0-channel-audit'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+    defaultConfig { applicationId 'com.jb.streampro.player'; minSdk 24; targetSdk 35; versionCode 64; versionName '0.9.1-remote-channel-audit'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
