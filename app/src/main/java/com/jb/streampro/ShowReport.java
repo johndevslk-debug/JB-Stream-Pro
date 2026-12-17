@@ -10,9 +10,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Private, append-only progress. No raw exceptions, credentials, playback links or commands. */
 final class ShowReport {
-    static final String HEADER="utc,show,season,episode,stage,result,http,player_code,first_frame,advanced_ms,startup_ms,width,height,candidates,matching_ids,nonempty_commands,returned_show_id,returned_season_id,same_title";
+    static final String HEADER="utc,show,season,episode,stage,result,http,player_code,first_frame,advanced_ms,startup_ms,width,height,candidates,matching_ids,nonempty_commands,returned_show_id,returned_season_id,same_title,link_match,file_rows,series_refs,episode_refs,conflicting_refs,restricted_rows";
     static final class Result {
-        String stage,reason;
+        String stage,reason,mode="";
         int http,playerCode,width,height;
         boolean frame;
         long advanced,ready=-1;
@@ -103,6 +103,10 @@ final class ShowReport {
         if(d==null)row.append(",,,,,,");
         else row.append(',').append(d.candidates).append(',').append(d.matches).append(',').append(d.commands)
             .append(',').append(d.parentId).append(',').append(d.seasonId).append(',').append(d.nameMatches);
+        row.append(',').append(cell(r.mode));
+        if(d==null)row.append(",,,,,");
+        else row.append(',').append(d.fileRecords).append(',').append(d.seriesReferences)
+                .append(',').append(d.episodeReferences).append(',').append(d.conflicts).append(',').append(d.blocked);
         try(FileOutputStream out=new FileOutputStream(file,true)){out.write(row.append("#\n").toString().getBytes(UTF_8));}
         if(!fingerprint.isEmpty()&&done.add(fingerprint)){
             if(r.passed())passed++;else failed++;

@@ -35,6 +35,16 @@ public class ShowAuditTest implements ShowAudit.Feed,ShowAudit.Listener {
     public void announce(String p,int i,int n,String t){}
     public void problem(String show,String season,String reason){gaps.add(reason);}
     public void test(ShowAudit.Pick item){tried.add(item.showId+"/"+item.seasonId+"/"+item.episode.id);}
+    @Test public void exactEpisodeOnly()throws Exception{
+        assertEquals(1,new ShowAudit(this,this).superSingerCheck());
+        assertEquals(Collections.singletonList("k/new/8"),tried);
+        assertTrue(gaps.isEmpty());
+    }
+    @Test public void missingEpisodeDoesNotSubstitute()throws Exception{
+        repeat=true;
+        assertEquals(0,new ShowAudit(this,this).superSingerCheck());
+        assertTrue(tried.isEmpty());assertTrue(gaps.contains("EPISODE_NOT_LISTED"));
+    }
     @Test public void latestAcrossPagesAndShows()throws Exception{
         assertEquals(3,new ShowAudit(this,this).run(false));
         assertEquals(Arrays.asList("k/new/8","j/one/1","z/one/1"),tried);
@@ -98,7 +108,7 @@ public class ShowAuditTest implements ShowAudit.Feed,ShowAudit.Listener {
             ByteArrayOutputStream out=new ByteArrayOutputStream();ShowReport.export(path,out);String csv=out.toString("UTF-8");
             assertTrue(csv.contains("'=formula"));assertFalse(csv.contains("private_identity"));assertFalse(csv.contains("example.invalid"));assertFalse(csv.contains("00:11"));
             assertFalse(csv.contains(ShowReport.hash("private_identity")));
-            for(String row:csv.split("\\r\\n"))assertEquals(19,row.split(",",-1).length);
+            for(String row:csv.split("\\r\\n"))assertEquals(25,row.split(",",-1).length);
         }finally{path.delete();}
     }
 }

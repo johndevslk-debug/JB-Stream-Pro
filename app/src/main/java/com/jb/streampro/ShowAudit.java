@@ -164,7 +164,7 @@ final class ShowAudit {
             if(first)return;
         }
     }
-    int run(boolean allEpisodes)throws Exception {
+    private List<Programme> programmes()throws Exception {
         out.check();
         List<Programme> shows=new ArrayList<>();
         Set<String> ids=new HashSet<>();int categoryCount=0;
@@ -184,9 +184,49 @@ final class ShowAudit {
         }
         if(shows.isEmpty()){
             issue("TV Shows","",categoryCount==0?"NO_TAMIL_TV_SHOW_CATEGORY":"NO_ELIGIBLE_SHOWS");
-            return 0;
         }
         shows.sort(Comparator.comparingInt(p->priority(p.root.name)));
+        return shows;
+    }
+    /** A specific episode check never substitutes a nearby episode or the Junior edition. */
+    int superSingerCheck()throws Exception{
+        List<Programme> shows=programmes();
+        if(shows.isEmpty())return 0;
+        boolean foundShow=false,foundSeason=false;
+        for(Programme p:shows){
+            if(priority(p.root.name)!=0)continue;
+            foundShow=true;
+            out.announce("Single episode",1,1,p.root.name+" • S12 E08");
+            List<ShowItem> seasons=pages(p.category,p.root.id,"0",p.root.name,"");
+            for(ShowItem season:seasons){
+                out.check();
+                if(EPISODE.matcher(season.name).find()&&seasonFromName(season)==12&&!season.command.isEmpty()){
+                    foundSeason=true;
+                    if(ordinal(season,false)==8){visit(new Pick(p,null,season,""));return 1;}
+                    continue;
+                }
+                if(ordinal(season,true)!=12||!present(season.id))continue;
+                foundSeason=true;
+                if(!season.command.isEmpty()&&!season.episodeNumbers.isEmpty()){
+                    for(String n:season.episodeNumbers)if(Integer.parseInt(n)==8){
+                        visit(new Pick(p,season,new ShowItem(season,n),n));return 1;
+                    }
+                    continue;
+                }
+                for(ShowItem ep:pages(p.category,p.root.id,season.id,p.root.name,season.name)){
+                    int statedSeason=seasonFromName(ep);
+                    if(statedSeason>=0&&statedSeason!=12)continue;
+                    if(ordinal(ep,false)==8){
+                        visit(new Pick(p,season,ep,""));return 1;
+                    }
+                }
+            }
+        }
+        issue("Super Singer","S12 E08",!foundShow?"SHOW_NOT_LISTED":!foundSeason?"SEASON_NOT_LISTED":"EPISODE_NOT_LISTED");
+        return 0;
+    }
+    int run(boolean allEpisodes)throws Exception {
+        List<Programme> shows=programmes();
         for(int pass=0;pass<(allEpisodes?2:1);pass++){
             int index=0;
             for(Programme p:shows){

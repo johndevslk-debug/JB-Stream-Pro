@@ -35,7 +35,28 @@ public class ShowProbeTest {
                 surface.set(v);
             });
             ins.waitForIdleSync();
-            ShowReport.Result good=new ShowProbe(surface.get()).play(Uri.fromFile(clip).toString());
+            ShowReport.Result good;
+            try(FixturePortal fixture=new FixturePortal(clip)){
+                fixture.client.connectShowsOnly(s->{});
+                AtomicReference<ShowAudit.Pick> chosen=new AtomicReference<>();
+                ShowAudit audit=new ShowAudit(fixture,new ShowAudit.Listener(){
+                    public void check(){}
+                    public void announce(String phase,int index,int count,String title){}
+                    public void problem(String show,String season,String reason){fail(reason);}
+                    public void test(ShowAudit.Pick p){assertTrue(chosen.compareAndSet(null,p));}
+                });
+                assertEquals(1,audit.superSingerCheck());
+                ShowAudit.Pick p=chosen.get();
+                assertNotNull(p);
+                assertEquals("40",p.episode.id);
+                String link=fixture.client.resolveShow(p.category,p.showId,p.seasonId,p.episode,p.number,true);
+                assertEquals("SERIES_ID",fixture.client.lastLookupMode);
+                assertEquals(1,fixture.fileLookups);
+                assertEquals(1,fixture.linkRequests);
+                good=new ShowProbe(surface.get()).play(link);
+                assertTrue(fixture.videoRequests>0);
+                assertNull(fixture.failure);
+            }
             assertTrue(good.reason,good.passed());
             assertTrue(good.ready>=0&&good.frame&&good.advanced>=1500);
             assertEquals(320,good.width);

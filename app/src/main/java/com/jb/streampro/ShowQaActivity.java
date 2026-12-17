@@ -74,7 +74,7 @@ public final class ShowQaActivity extends Activity {
         });
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(18),dp(18),dp(18),dp(32));scroll.addView(page);setContentView(scroll);
-        label(page,"JB Shows QA",26,INK,0);
+        label(page,"JB Shows QA 0.9.3",26,INK,0);
         notice=label(page,"Test Tamil TV shows on this device. Super Singer runs first.",15,MUTED,6);
         progress=box(page);progress.setVisibility(View.GONE);
         stage=label(progress,"",14,GREEN,0);now=label(progress,"",18,INK,6);
@@ -82,7 +82,7 @@ public final class ShowQaActivity extends Activity {
         video=new PlayerView(this);video.setUseController(false);video.setFocusable(false);
         video.setKeepContentOnPlayerReset(false);video.setVisibility(View.GONE);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(156));lp.topMargin=dp(10);progress.addView(video,lp);
-        last=label(progress,"",14,GOLD,8);
+        last=label(progress,"",14,GOLD,8);last.setTextIsSelectable(true);
         stop=choice(progress,"Pause and keep results",false,this::pauseRun);
         export=box(page);
         label(export,"Episode report",18,INK,0);
@@ -101,21 +101,23 @@ public final class ShowQaActivity extends Activity {
         label(setup,"Starts with the newest episode of each show. Turn this off to stop after that pass. Muted previews use data. A full run can take hours. Keep the app open on Wi-Fi.",14,MUTED,2);
         consent=check("I have permission to test this account and accept the network risk.",false);
         label(setup,"HTTP can expose account details and media links. Use HTTPS if supported.",13,GOLD,2);
-        resume=choice(setup,"Resume saved test",true,()->startRun(true));
-        resume.setVisibility(report!=null&&report.isFile()?View.VISIBLE:View.GONE);
-        start=choice(setup,"Start playback test",true,()->startRun(false));
+        choice(setup,"Test Super Singer S12 E08",true,()->startRun(false,true));
+        label(setup,"This checks only S12 E08. It leaves your full catalogue test untouched.",13,MUTED,4);
+        resume=choice(setup,"Resume saved test",false,()->startRun(true,false));
+        resume.setVisibility(getPreferences(MODE_PRIVATE).contains("fullTest")?View.VISIBLE:View.GONE);
+        start=choice(setup,"Start playback test",true,()->startRun(false,false));
         if(resume.getVisibility()==View.VISIBLE)start.setText("Start new test");
     }
-    private void startRun(boolean resumeExisting){
+    private void startRun(boolean resumeExisting,boolean single){
         if(run!=null||!visible)return;
         if(!consent.isChecked()){message("Review the network notice and tick the authorization box.");return;}
         String url=endpoint.getText().toString().trim();
         PortalClient client;
         try{client=new PortalClient(url,account.getText().toString().trim());}
         catch(Exception e){message("Check the portal address and the assigned MAC.");return;}
-        File target=new File(getFilesDir(),"shows-"+ShowReport.hash(url+"|"+client.mac)+".log");
+        File target=new File(getFilesDir(),"shows-"+ShowReport.hash(url+"|"+client.mac+(single?"|single":""))+".log");
         if(resumeExisting&&!target.exists()){message("No saved test for this profile. Start a new test.");return;}
-        if(!resumeExisting&&target.exists()&&target.length()>0&&!replaceConfirmed){
+        if(!single&&!resumeExisting&&target.exists()&&target.length()>0&&!replaceConfirmed){
             replaceConfirmed=true;start.setText("Replace previous results and start");
             message("A new test replaces the saved report for this profile. Save it first or use Resume.");return;
         }
@@ -128,7 +130,7 @@ public final class ShowQaActivity extends Activity {
         stage.setText("Connecting");now.setText("Checking your profile…");totals.setText("");last.setText("");
         video.setVisibility(View.VISIBLE);stop.setVisibility(View.VISIBLE);stop.setEnabled(true);
         stop.setText("Pause and keep results");stop.requestFocus();scroll.scrollTo(0,0);
-        run=new Run(client,target,resumeExisting,all.isChecked());serial.execute(run);
+        run=new Run(client,target,resumeExisting,all.isChecked(),single);serial.execute(run);
     }
     private boolean replaceConfirmed;
     private void message(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();notice.setText(s);}
@@ -183,7 +185,7 @@ public final class ShowQaActivity extends Activity {
     private final class Run implements Runnable, ShowAudit.Feed, ShowAudit.Listener {
         private final PortalClient portal;
         private final File target;
-        private final boolean continueTest,complete;
+        private final boolean continueTest,complete,single;
         private volatile boolean stopped;
         private volatile Thread background;
         private volatile ShowProbe active;
@@ -191,8 +193,8 @@ public final class ShowQaActivity extends Activity {
         private long nextRead,nextAttempt;
         private String phaseName="";
         private int skipped=0;
-        Run(PortalClient portal,File target,boolean resumeRun,boolean every){
-            this.portal=portal;this.target=target;continueTest=resumeRun;complete=every;
+        Run(PortalClient portal,File target,boolean resumeRun,boolean every,boolean single){
+            this.portal=portal;this.target=target;continueTest=resumeRun;complete=every;this.single=single;
         }
         private void update(Runnable change){
             runOnUiThread(()->{if(run==this&&!isDestroyed()&&!stopped)change.run();});
@@ -244,7 +246,7 @@ public final class ShowQaActivity extends Activity {
                 result=null;
             }catch(Exception e){
                 check();
-                result=new Result("resolve",ShowReport.failure(e));
+                result=new Result(portal.lastLookupStage,ShowReport.failure(e));
                 result.http=portal.lastHttpStatus;
                 if(e instanceof PortalClient.EpisodeLookupFailure)result.detail=(PortalClient.EpisodeLookupFailure)e;
             }
@@ -261,8 +263,17 @@ public final class ShowQaActivity extends Activity {
             check();
             if(result==null)result=new Result("resolve","NO_PLAYBACK_LINK");
             if("CANCELLED".equals(result.reason))throw new InterruptedException();
+            result.mode=portal.lastLookupMode;
             log.add(pick.key(),pick.show,pick.season,pick.episode.name,result);
-            display(ShowReport.clean(pick.episode.name)+"   ·   "+result.reason.replace('_',' '));
+            String details=result.stage+" • "+result.reason+(result.http>0?" • HTTP "+result.http:"");
+            if(!result.mode.isEmpty())details+=" • "+result.mode;
+            if(result.detail!=null){
+                PortalClient.EpisodeLookupFailure d=result.detail;
+                details+="\nFiles "+d.fileRecords+" • Episode references "+(d.seriesReferences+d.episodeReferences)
+                        +" • Conflicts "+d.conflicts+" • Commands "+d.commands;
+            }
+            if(result.passed())details+=" • "+result.advanced+" ms video";
+            display(ShowReport.clean(pick.episode.name)+"\n"+details);
             if(ShowReport.terminal(result.reason))throw new Halt(result.reason);
         }
         @Override public void run(){
@@ -273,15 +284,22 @@ public final class ShowQaActivity extends Activity {
                 portal.connectShowsOnly(s->update(()->now.setText(s)));
                 check();
                 log=new ShowReport(target,continueTest);
-                getPreferences(MODE_PRIVATE).edit().putString("lastReport",target.getName()).apply();
-                log.add("","","","",new Result("run",(continueTest?"RESUME_":"START_")+(complete?"ALL":"LATEST")));
+                SharedPreferences.Editor pref=getPreferences(MODE_PRIVATE).edit().putString("lastReport",target.getName());
+                if(!single)pref.putString("fullTest",target.getName());
+                pref.apply();
+                log.add("","","","",new Result("run",single?"CHECK_S12_E08":(continueTest?"RESUME_":"START_")+(complete?"ALL":"LATEST")));
                 display("");
-                int found=new ShowAudit(this,this).run(complete);
+                ShowAudit scanner=new ShowAudit(this,this);
+                int found=single?scanner.superSingerCheck():scanner.run(complete);
                 check();
                 status=found==0?"No eligible shows":log.issues>0?"Finished with coverage gaps":"Test finished";
                 message=found+" eligible shows. "+(skipped>0?skipped+" previously tested episodes skipped. ":"")
                         +(log.issues>0?"See catalogue issues in the report.":"Share the report to review the results.");
-                log.add("","","","",new Result("run",found==0?"NO_SHOWS":log.issues>0?"PARTIAL":"FINISHED"));
+                if(single){
+                    status="Super Singer • S12 E08";
+                    message=found==0?"Episode not located.":log.passed>0?"Video started and advanced.":"The episode did not start. See the result below.";
+                }
+                log.add("","","","",new Result("run",found==0?(single?"NOT_LOCATED":"NO_SHOWS"):log.issues>0?"PARTIAL":"FINISHED"));
             }catch(InterruptedException e){stopped=true;}
             catch(Exception e){
                 if(!stopped){
@@ -306,7 +324,8 @@ public final class ShowQaActivity extends Activity {
                     if(log!=null&&target.isFile())report=target;
                     boolean available=report!=null&&report.isFile();
                     export.setVisibility(available?View.VISIBLE:View.GONE);setup.setVisibility(View.VISIBLE);
-                    resume.setVisibility(available?View.VISIBLE:View.GONE);start.setText(available?"Start new test":"Start playback test");
+                    boolean full=getPreferences(MODE_PRIVATE).contains("fullTest");
+                    resume.setVisibility(full?View.VISIBLE:View.GONE);start.setText(full?"Start new test":"Start playback test");
                     notice.setText("Tamil TV shows only. Your results stay on this device.");
                     stage.setText(end);now.setText(summary);totals.setText(counters);scroll.scrollTo(0,0);
                 });

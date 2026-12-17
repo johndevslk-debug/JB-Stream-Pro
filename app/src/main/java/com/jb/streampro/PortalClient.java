@@ -12,6 +12,7 @@ final class PortalClient {
     final String mac;
     private volatile String token;
     int lastHttpStatus;
+    String lastLookupMode="",lastLookupStage="resolve";
     private final Map<String,String> vodScope=new LinkedHashMap<>();
     private File catalogueDir;
     private boolean refreshCatalogue;
@@ -290,7 +291,7 @@ final class PortalClient {
             metadata=new Movie(o);
             id=Movie.field(o,"id","movie_id","season_id","episode_id");
             episodeId=Movie.field(o,"episode_id");
-            number=Movie.field(o,"episode_number","season_number","number");
+            number=Movie.field(o,"episode_number","series_number","number","season_number");
             String title=Movie.field(o,"name","title");name=title.isEmpty()?(number.isEmpty()?"Untitled":number):title;
             command=validEpisodeCommand(Movie.field(o,"cmd","command"));added=Movie.addedTime(o);
             series=o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series",""));
@@ -318,9 +319,10 @@ final class PortalClient {
     }
     /** Attach only structural evidence, never the command, URL or provider account. */
     static final class EpisodeLookupFailure extends IOException {
-        final String reason;
+        String reason;
         final int candidates, matches, commands;
         final boolean parentId, seasonId, nameMatches;
+        int fileRecords,seriesReferences,episodeReferences,conflicts,blocked;
         EpisodeLookupFailure(String show, String season, ShowItem requested,
                              List<ShowItem> rows, int count) {
             super("No matching playable episode was verified.");
@@ -337,35 +339,32 @@ final class PortalClient {
         }
     }
     String resolveShow(String category,String movieId,String seasonId,ShowItem item,String episodeNumber,boolean leaf)throws Exception{
-        lastHttpStatus=0;
+        lastHttpStatus=0;lastLookupMode="";lastLookupStage="resolve";
         requireSession();
         IntelligenceLab.event("playback","episode_request","category="+IntelligenceLab.numberId(category)+";show="+IntelligenceLab.numberId(movieId)+";season="+IntelligenceLab.numberId(seasonId)+";episode="+IntelligenceLab.numberId(item.id)+";number="+IntelligenceLab.numberId(episodeNumber)+";has_command="+!item.command.isEmpty());
         if(!episodeNumber.isEmpty()&&!episodeNumber.matches("[0-9]{1,8}"))throw new IOException("Unsupported episode number.");
-        if(!item.command.isEmpty())return resolveLink("vod",item.command,episodeNumber);
+        if(!item.command.isEmpty()){
+            lastLookupMode=episodeNumber.isEmpty()?"DIRECT":"NUMBERED";
+            lastLookupStage="create_link";
+            return resolveLink("vod",item.command,episodeNumber);
+        }
         if(!leaf)throw new IOException("Provider did not supply a playable episode.");
-        String id=!item.episodeId.isEmpty()&&!"0".equals(item.episodeId)?item.episodeId:item.id;
+        String id=EpisodeFiles.episodeKey(item);
         if(id.isEmpty()||"0".equals(id))throw new IOException("Episode has no provider ID or playback command.");
         String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id="+enc(id)+"&fav=0&hd=0&not_ended=0&p=1&category="+enc(category);
         Object obj=call("vod","get_ordered_list",extra);
-        List<ShowItem> candidates=new ArrayList<>();collectEpisodeCandidates(obj,candidates,0);
-        int matches=0;
-        for(ShowItem candidate:candidates){
-            boolean same=id.equals(candidate.id)||id.equals(candidate.episodeId);
-            if(!same)continue;matches++;
-            if(!candidate.command.isEmpty()){IntelligenceLab.event("playback","exact_episode_command","matches="+matches);return resolveLink("vod",candidate.command,episodeNumber);}
+        EpisodeFiles.Choice file;
+        try{file=EpisodeFiles.select(movieId,seasonId,item,obj);}
+        catch(EpisodeLookupFailure e){
+            IntelligenceLab.event("playback","missing_episode_command","candidate_count="+e.candidates+";exact_matches="+e.matches);
+            throw e;
         }
-        IntelligenceLab.event("playback","missing_episode_command","candidate_count="+candidates.size()+";exact_matches="+matches);throw new EpisodeLookupFailure(movieId,seasonId,item,candidates,matches);
+        lastLookupMode=file.mode;lastLookupStage="create_link";
+        IntelligenceLab.event("playback","exact_episode_command","mode="+file.mode);
+        return resolveLink("vod",file.command,episodeNumber);
     }
     private static String validEpisodeCommand(String value){
         if(value==null)return "";String v=value.trim();return v.isEmpty()||"false".equalsIgnoreCase(v)||"null".equalsIgnoreCase(v)||"0".equals(v)?"":v;
-    }
-    private static void collectEpisodeCandidates(Object obj,List<ShowItem> out,int depth){
-        if(depth>5||out.size()>=500)return;
-        if(obj instanceof JSONArray){JSONArray arr=(JSONArray)obj;for(int i=0;i<arr.length()&&out.size()<500;i++)collectEpisodeCandidates(arr.opt(i),out,depth+1);}
-        else if(obj instanceof JSONObject){JSONObject o=(JSONObject)obj;
-            if(o.has("id")||o.has("episode_id"))out.add(new ShowItem(o));
-            for(String key:new String[]{"data","items","episodes","episode","result"}){Object nested=o.opt(key);if(nested instanceof JSONObject||nested instanceof JSONArray)collectEpisodeCandidates(nested,out,depth+1);}
-        }
     }
     String resolveMovie(Movie movie) throws Exception {
         requireSession();
