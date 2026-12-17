@@ -1,7 +1,7 @@
 name: Build compatibility candidate
 on:
   push:
-    branches: [compatibility-engine-v084]
+    branches: [compatibility-engine-v085]
     paths: ['app/**', '.github/workflows/compat-candidate.yml']
   workflow_dispatch:
 permissions:
@@ -22,9 +22,9 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
-      - run: cp app/build/outputs/apk/debug/app-debug.apk JB-Stream-Pro-0.8.4-compat-candidate.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk JB-Stream-Pro-0.8.5-qa-pairing.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-Stream-Pro-0.8.4-compat-candidate
-          path: JB-Stream-Pro-0.8.4-compat-candidate.apk
+          name: JB-Stream-Pro-0.8.5-qa-pairing
+          path: JB-Stream-Pro-0.8.5-qa-pairing.apk
           if-no-files-found: error
