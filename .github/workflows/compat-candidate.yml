@@ -1,7 +1,7 @@
-name: Build compatibility candidate
+name: Build standalone player
 on:
   push:
-    branches: [compatibility-engine-v085]
+    branches: [player-only-v086]
     paths: ['app/**', '.github/workflows/compat-candidate.yml']
   workflow_dispatch:
 permissions:
@@ -22,9 +22,17 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
-      - run: cp app/build/outputs/apk/debug/app-debug.apk JB-Stream-Pro-0.8.5-qa-pairing.apk
+      - name: Verify the player launcher and absence of QA components
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$AAPT" dump badging "$APK" > badge.txt
+          grep -F "launchable-activity: name='com.jb.streampro.MainActivity'" badge.txt
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > manifest.txt
+          if grep -E 'PhoneDiagnosticActivity|QaPairingService' manifest.txt; then exit 1; fi
+      - run: cp app/build/outputs/apk/debug/app-debug.apk JB-Stream-Pro-0.8.6-player.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-Stream-Pro-0.8.5-qa-pairing
-          path: JB-Stream-Pro-0.8.5-qa-pairing.apk
+          name: JB-Stream-Pro-0.8.6-player
+          path: JB-Stream-Pro-0.8.6-player.apk
           if-no-files-found: error
