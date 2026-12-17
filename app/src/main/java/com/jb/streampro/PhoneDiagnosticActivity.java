@@ -82,6 +82,8 @@ public final class PhoneDiagnosticActivity extends Activity {
     private Button button(LinearLayout root,String title){Button b=new Button(this);b.setText(title); b.setTextColor(0xff101820); b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffb9e5ff)); b.setTextSize(16); b.setMinHeight((int)(56*getResources().getDisplayMetrics().density));root.addView(b);return b;}
     private void confirm(boolean useRemote) {
         if(active)return;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        url.setVisibility(android.view.View.VISIBLE);mac.setVisibility(android.view.View.VISIBLE);token.setVisibility(android.view.View.VISIBLE);
         String u=url.getText().toString().trim(),m=mac.getText().toString().trim();
         if(u.isEmpty()||!m.matches("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")){status.setText("Configure an authorized portal and assigned MAC first."); Toast.makeText(this,"Enter portal URL and assigned MAC first",Toast.LENGTH_LONG).show();return;}
         new AlertDialog.Builder(this).setTitle(useRemote?"Authorize one remote playback test?":"Run local test?")
@@ -95,6 +97,8 @@ public final class PhoneDiagnosticActivity extends Activity {
         String secret=token.getText().toString().trim();
         if(!secret.startsWith("github_pat_")||secret.length()>512){status.setText("Enter a fine-grained GitHub token, not a classic token."); Toast.makeText(this,"Paste your fine-grained token",Toast.LENGTH_LONG).show();return;}
         token.setText("");
+        url.setVisibility(android.view.View.GONE); mac.setVisibility(android.view.View.GONE); token.setVisibility(android.view.View.GONE);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         byte[] bytes=new byte[12];new SecureRandom().nextBytes(bytes);
         StringBuilder nonce=new StringBuilder();for(byte b:bytes)nonce.append(String.format(Locale.ROOT,"%02x",b&255));
         begin();final int g=generation;final Session s=new Session(nonce.toString(),secret,u,m,number);session=s;
@@ -197,7 +201,7 @@ public final class PhoneDiagnosticActivity extends Activity {
             ui.post(()->{if(g==generation&&active){status.setText(result+(ok?"\nReport uploaded to private issue.":"\nUpload failed; share report manually."));end();}});
         });
     }
-    private void end(){generation++;active=false;testing=false;session=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);local.setEnabled(true);remote.setEnabled(true);stop.setEnabled(false);share.setEnabled(report.length()>0);}
+    private void end(){getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); url.setVisibility(android.view.View.VISIBLE); mac.setVisibility(android.view.View.VISIBLE); token.setVisibility(android.view.View.VISIBLE); generation++;active=false;testing=false;session=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);local.setEnabled(true);remote.setEnabled(true);stop.setEnabled(false);share.setEnabled(report.length()>0); if(report.length()>0){url.setVisibility(android.view.View.GONE);mac.setVisibility(android.view.View.GONE);token.setVisibility(android.view.View.GONE);getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);}}
     private void cancel(String reason){generation++;active=false;testing=false;session=null;if(task!=null)task.cancel(true);releasePlayer();status.setText(reason);end();}
     @Override protected void onStop(){if(active && session==null && !testing)cancel("Local session ended.");super.onStop();}
     @Override protected void onDestroy(){if(active)cancel("Session ended.");ui.removeCallbacksAndMessages(null);worker.shutdownNow();super.onDestroy();}
