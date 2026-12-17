@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     private LinearLayout root; private EditText portal,mac,search,direct;
     private final android.os.Handler playerQaUi=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable playerQaTick=new Runnable(){@Override public void run(){observePlayerQa();}};
-    private android.app.AlertDialog playerQaApproval;
+
     private TextView status; private ListView list; private PlayerView video; private ExoPlayer player;
     private Button connect,savePortalButton,play,generateMacButton,copyMacButton,endpointButton,guideButton,addAllButton;
     private PortalClient client;
@@ -593,7 +593,7 @@ public class MainActivity extends Activity {
         // Let the user share normal player/menu screenshots, but protect account setup.
         if("Activation".equals(target)||"Portals".equals(target))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        if(!"Activation".equals(target)&&!"Portals".equals(target))IntelligenceLab.event("app","screen","screen="+target);
+        if(!"Activation".equals(target)&&!"Portals".equals(target)){IntelligenceLab.event("app","screen","screen="+target);if(IntelligenceLab.active()&&root!=null)root.postDelayed(()->{if(target.equals(screen)&&foreground&&IntelligenceLab.active())auditPlayerUi();},650); }
         startupPending=false;
         if("Shows".equals(screen)){showRequest++;showBack=null;if(movieDialog!=null)movieDialog.dismiss();}
         boolean wasMovie="Movies".equals(screen);
@@ -632,7 +632,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.8.7 Player QA",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.8.8 Autonomous QA",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -688,11 +688,11 @@ public class MainActivity extends Activity {
         PlayerLabBridgeService.Slot active=PlayerLabBridgeService.peek();
         if(!PlayerLabBridgeService.finished(active)){showPlayerQaCode(active);return;}
         LinearLayout body=column();body.setPadding(dp(20),dp(12),dp(20),dp(12));
-        TextView info=text("Authorize one private, sanitized snapshot or one playback request. While the session is active, use the normal player. Any playback action requires your confirmation. Expires in five minutes. No portal credentials, titles, stream URLs or device-wide access.",14);info.setTextColor(FG);add(body,info);
+        TextView info=text("Authorize one autonomous player QA session for up to 15 minutes or 30 tests. ChatGPT can navigate the player, browse authorized Tamil and sports catalogues, start playback, switch channels, pause, seek, and inspect sanitized UI and playback metrics without asking again. Only JB Stream Pro, while visible. Stop anytime in Settings or the QA notification. No credentials, other apps, downloads, account changes or server-private data.",14);info.setTextColor(FG);add(body,info);
         if(active!=null){TextView previous=text(active.detail,13);previous.setTextColor(MUTED);add(body,previous);}
         EditText issueNumber=new EditText(this);issueNumber.setHint("Private issue number");issueNumber.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);issueNumber.setText("1");issueNumber.setSingleLine(true);issueNumber.setSaveEnabled(false);add(body,issueNumber);
         EditText secret=new EditText(this);secret.setHint("Fine-grained GitHub token (not saved)");secret.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);secret.setSingleLine(true);secret.setSaveEnabled(false);add(body,secret);
-        android.app.AlertDialog d=new android.app.AlertDialog.Builder(this).setTitle("Player QA / ChatGPT").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Authorize & start",(dialog,which)->{
+        android.app.AlertDialog d=new android.app.AlertDialog.Builder(this).setTitle("Player QA / ChatGPT").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Authorize autonomous QA",(dialog,which)->{
             String token=secret.getText().toString().trim();secret.setText("");
             try{int number=Integer.parseInt(issueNumber.getText().toString().trim());if(number<1||!token.startsWith("github_pat_")||token.length()>512)throw new IllegalArgumentException();
                 PlayerLabBridgeService.Slot slot=PlayerLabBridgeService.launch(this,number,token);
@@ -704,44 +704,115 @@ public class MainActivity extends Activity {
         d.show();if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private void showPlayerQaCode(PlayerLabBridgeService.Slot slot){
-        String message="Session code: "+slot.key+"\nPrivate issue #"+slot.issue+"\n"+slot.detail+"\n\nCopy the code. Return to the player and reproduce the issue. Share only the code with ChatGPT. You can stop this session at any time.";
+        String message="Session code: "+slot.key+"\nPrivate issue #"+slot.issue+"\n"+slot.detail+"\n\nCopy the code and share it with ChatGPT. Keep JB Stream Pro visible (ChatGPT pop-up works). Authorized controls run automatically within the player. Stop QA at any time.";
         new android.app.AlertDialog.Builder(this).setTitle("Player QA connection").setMessage(message)
             .setPositiveButton("Copy code",(d,w)->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Player QA session",slot.key));Toast.makeText(this,"QA code copied. Use the player normally.",Toast.LENGTH_LONG).show();})
             .setNeutralButton("Stop QA",(d,w)->{PlayerLabBridgeService.cancel(this);status.setText("Player QA stopped.");}).setNegativeButton("Close",null).show();
     }
+
     private void observePlayerQa(){
         PlayerLabBridgeService.Slot slot=PlayerLabBridgeService.peek();
         if(!foreground||isFinishing()||isDestroyed()||PlayerLabBridgeService.finished(slot))return;
-        if("REQUESTED".equals(slot.phase)&&playerQaApproval==null&&!"Activation".equals(screen)&&!"Portals".equals(screen)){
-            String action=slot.command.replace('_',' ').toLowerCase(Locale.ROOT);
-            playerQaApproval=new android.app.AlertDialog.Builder(this).setTitle("Approve player QA action?")
-                .setMessage("ChatGPT requests: "+action+". This affects only the current authorized stream or next selected channel. One action, then a sanitized report.")
-                .setPositiveButton("Approve",(d,w)->runPlayerQaAction(slot))
-                .setNegativeButton("Decline",(d,w)->PlayerLabBridgeService.decline(slot)).create();
-            playerQaApproval.setOnDismissListener(d->playerQaApproval=null);playerQaApproval.show();
-        }
+        if("REQUESTED".equals(slot.phase)&&!"Activation".equals(screen)&&!"Portals".equals(screen))runPlayerQaAction(slot);
         playerQaUi.postDelayed(playerQaTick,600);
+    }
+    private void finishPlayerQa(PlayerLabBridgeService.Slot slot,String result,long delay){
+        IntelligenceLab.event("app","approved_action","command="+slot.command+";result="+result);
+        PlayerLabBridgeService.complete(slot,result,delay);
     }
     private void runPlayerQaAction(PlayerLabBridgeService.Slot slot){
         if(!foreground||!PlayerLabBridgeService.approve(slot))return;
         String command=slot.command,result="not_available";long delay=1000;
         try{
-            if(player!=null&&player.getMediaItemCount()>0&&client!=null){
+            if("UI_AUDIT".equals(command)){auditPlayerUi();result="accepted";}
+            else if("HOME".equals(command)){showPage("Home");result="accepted";delay=1800;}
+            else if("CONNECT".equals(command)){
+                if(requestBusy)result="busy";
+                else if(validMac(getPreferences(MODE_PRIVATE).getString(SAVED_MAC,""))&&httpPlaybackAccepted){reloadSavedPortal();result="accepted";delay=12000;}
+            }else if("OPEN_TAMIL_LIVE".equals(command)||"OPEN_SPORTS_LIVE".equals(command)){
+                if(requestBusy)result="busy";else if(client!=null){showPage("TV");openTvBrowse("OPEN_TAMIL_LIVE".equals(command)?"@pkg:tamil":"@pkg:sports");
+                    if(!filtered.isEmpty()){
+                        PortalClient.Channel c=filtered.get(0);if("OPEN_SPORTS_LIVE".equals(command)){for(PortalClient.Channel x:filtered)if(packageMatch(x,"tamil")){c=x;break;}}
+                        resolve(c,false);result="accepted";delay=10000;
+                    }}
+            }else if(Arrays.asList("OPEN_TAMIL_MOVIES","OPEN_TAMIL_4K","OPEN_SPORTS_VOD","OPEN_TAMIL_SHOWS","OPEN_TAMIL_SERIALS").contains(command)){
+                if(requestBusy){finishPlayerQa(slot,"busy",0);return;}
+                if(client==null){finishPlayerQa(slot,"not_available",0);return;}
+                openQaCategory(slot);return;
+            }else if("NEXT_MOVIE_PAGE".equals(command)){
+                MovieBrowse b=movieBrowse;if(b!=null&&activeBrowse(b)&&!b.ended&&movieDialog==null){if(b.loading||requestBusy)result="busy";else{loadMoreMovies(b);result="accepted";delay=8000;}}
+            }else if("PLAY_FIRST_MOVIE".equals(command)){
+                MovieBrowse b=movieBrowse;if(requestBusy||(b!=null&&b.loading))result="busy";else if(b!=null&&activeBrowse(b)&&movieDialog==null){for(PortalClient.Movie movie:b.shown){if(movie.command==null||movie.command.isEmpty()||"null".equals(movie.command))continue;openMovie(b.active,movie);result="accepted";delay=10000;break;}}
+            }else if(player!=null&&player.getMediaItemCount()>0&&client!=null){
                 if("PAUSE".equals(command)){player.pause();result="accepted";}
                 else if("RESUME".equals(command)){player.play();result="accepted";}
+                else if("STOP_PLAYBACK".equals(command)){player.stop();player.clearMediaItems();result="accepted";}
                 else if("SEEK_FORWARD_30".equals(command)||"SEEK_BACK_10".equals(command)){
                     if(player.isCurrentMediaItemSeekable()&&!player.isCurrentMediaItemLive()){
                         long before=player.getCurrentPosition(),target=Math.max(0,before+("SEEK_FORWARD_30".equals(command)?30_000:-10_000));long duration=player.getDuration();if(duration>0)target=Math.min(target,Math.max(0,duration-1));
-                        player.seekTo(target);IntelligenceLab.event("playback","position_discontinuity","before_ms="+before+";seek_target_ms="+target);result="accepted";delay=4000;
+                        player.seekTo(target);IntelligenceLab.event("playback","position_discontinuity","before_ms="+before+";seek_target_ms="+target);result="accepted";delay=5000;
                     }else result="not_seekable";
-                }else if("NEXT_CHANNEL".equals(command)){
+                }else if("NEXT_CHANNEL".equals(command)||"PREVIOUS_CHANNEL".equals(command)){
                     if(requestBusy)result="busy";
-                    else if(tvBrowsing&&selected!=null&&filtered.size()>1&&("TV".equals(screen)||"Favorite".equals(screen))){switchChannel(1);result="accepted";delay=8000;}
+                    else if(tvBrowsing&&selected!=null&&filtered.size()>1&&("TV".equals(screen)||"Favorite".equals(screen))){switchChannel("NEXT_CHANNEL".equals(command)?1:-1);result="accepted";delay=10000;}
                 }
             }
         }catch(RuntimeException e){result="failed";}
-        IntelligenceLab.event("app","approved_action","command="+command+";result="+result);
-        PlayerLabBridgeService.complete(slot,result,delay);
+        finishPlayerQa(slot,result,delay);
+    }
+    private void openQaCategory(PlayerLabBridgeService.Slot slot){
+        final PortalClient active=client;final String command=slot.command;final boolean shows="OPEN_TAMIL_SHOWS".equals(command)||"OPEN_TAMIL_SERIALS".equals(command);
+        final boolean sports="OPEN_SPORTS_VOD".equals(command);
+        final String origin=shows?("OPEN_TAMIL_SERIALS".equals(command)?"Serials":"ShowsHub"):sports?"SportsHub":"MovieHub";
+        showPage(origin);
+        worker.execute(()->{try{
+            Map<String,String> cats=browseVodCategories(active);
+            List<Map.Entry<String,String>> matches=new ArrayList<>();
+            for(Map.Entry<String,String> e:cats.entrySet()){
+                if("*".equals(e.getKey()))continue;
+                String label=e.getValue(),l=label.toLowerCase(Locale.ROOT);
+                if(sports){if(!seriesCategory(label)&&sportsLabel(label)&&TamilPackages.permittedVodCategory(label))matches.add(e);}
+                else if(shows){boolean serial=l.contains("serial")||l.contains("தொடர்");if(showCategory(label)&&("OPEN_TAMIL_SERIALS".equals(command)==serial))matches.add(e);}
+                else if(movieGroupMatches(label,"tamil")&&(!"OPEN_TAMIL_4K".equals(command)||"4k_tamil".equals(pearlMovieKey(label))))matches.add(e);
+            }
+            if(!shows&&!sports)matches.sort(Comparator.comparingInt(e->movieCategoryRank(e.getValue())));
+            runOnUiThread(()->{
+                if(isDestroyed()||!PlayerLabBridgeService.executing(slot))return;
+                if(!foreground||client!=active||!origin.equals(screen)||matches.isEmpty()){finishPlayerQa(slot,"not_available",0);return;}
+                Map.Entry<String,String> e=matches.get(0);
+                if(shows){requestedShowCategory=e.getKey();pearlShowOrigin=origin;showPage("Shows");}
+                else openPearlMovies(active,cats,e.getKey(),e.getValue(),origin,sports);
+                finishPlayerQa(slot,"accepted",8000);
+            });
+        }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&PlayerLabBridgeService.executing(slot))finishPlayerQa(slot,"failed",0);});}});
+    }
+    /** Audits geometry only. Never captures pixels, text strings, media IDs or account screens. */
+    private void auditPlayerUi(){
+        if(!foreground||!IntelligenceLab.active()||"Activation".equals(screen)||"Portals".equals(screen)||root==null)return;
+        View base=root;
+        android.app.Dialog dialog=movieDialog!=null&&movieDialog.isShowing()?movieDialog:liveFullscreenDialog!=null&&liveFullscreenDialog.isShowing()?liveFullscreenDialog:startupDialog!=null&&startupDialog.isShowing()?startupDialog:null;
+        if(dialog!=null&&dialog.getWindow()!=null)base=dialog.getWindow().getDecorView();
+        final int[] c=new int[8];final int[] issues={0};
+        java.util.ArrayDeque<View> queue=new java.util.ArrayDeque<>();queue.add(base);
+        while(!queue.isEmpty()&&c[0]<350){
+            View v=queue.removeFirst();if(!v.isShown()||v.getWidth()<=0||v.getHeight()<=0)continue;
+            android.graphics.Rect rect=new android.graphics.Rect();if(!v.getGlobalVisibleRect(rect))continue;c[0]++;
+            if(v instanceof TextView){TextView t=(TextView)v;if(t.getText()!=null&&t.getText().length()>0){c[1]++;if(t instanceof Button)c[2]++;android.text.Layout layout=t.getLayout();boolean ellipsis=false;if(layout!=null)for(int i=0;i<layout.getLineCount();i++)if(layout.getEllipsisCount(i)>0){ellipsis=true;break;}if(ellipsis){c[5]++;auditUiProblem("ellipsized",rect,issues);}}}
+            if(v instanceof ImageView){ImageView image=(ImageView)v;c[3]++;android.graphics.drawable.Drawable art=image.getDrawable();
+                if(art==null){c[4]++;auditUiProblem("empty_artwork",rect,issues);}
+                else if(art instanceof android.graphics.drawable.BitmapDrawable){android.graphics.Bitmap bitmap=((android.graphics.drawable.BitmapDrawable)art).getBitmap();if(bitmap!=null&&bitmap.getWidth()>0&&bitmap.getHeight()>0&&v.getWidth()>bitmap.getWidth()*2L&&v.getHeight()>bitmap.getHeight()*2L){c[6]++;auditUiProblem("undersized_artwork",rect,issues);}}
+            }
+            if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;
+                if(v instanceof LinearLayout){ArrayList<android.graphics.Rect> children=new ArrayList<>();for(int i=0;i<Math.min(64,group.getChildCount());i++){View child=group.getChildAt(i);android.graphics.Rect r=new android.graphics.Rect();if(!child.isShown()||!child.getGlobalVisibleRect(r)||r.width()<dp(8)||r.height()<dp(8))continue;
+                    for(android.graphics.Rect prior:children){android.graphics.Rect overlap=new android.graphics.Rect(r);if(overlap.intersect(prior)){long area=(long)overlap.width()*overlap.height();long smaller=Math.min((long)r.width()*r.height(),(long)prior.width()*prior.height());if(area>smaller/4){c[7]++;auditUiProblem("linear_overlap",overlap,issues);}}}children.add(r);}}
+                for(int i=0;i<Math.min(350,group.getChildCount())&&queue.size()<350;i++)queue.add(group.getChildAt(i));
+            }
+        }
+        IntelligenceLab.event("app","ui_audit","screen="+screen+";viewport_w="+base.getWidth()+";viewport_h="+base.getHeight()+";density_dpi="+getResources().getDisplayMetrics().densityDpi+";view_count="+c[0]+";text_count="+c[1]+";button_count="+c[2]+";image_count="+c[3]+";empty_images="+c[4]+";ellipsis_count="+c[5]+";small_images="+c[6]+";linear_overlaps="+c[7]);
+    }
+    private void auditUiProblem(String kind,android.graphics.Rect r,int[] issues){
+        if(issues[0]++>=12)return;
+        IntelligenceLab.event("app","ui_problem","screen="+screen+";kind="+kind+";x="+r.left+";y="+r.top+";w="+r.width()+";h="+r.height());
     }
     private void showLab(){
         if(!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek())){showPlayerQa();return;}
@@ -1466,6 +1537,6 @@ public class MainActivity extends Activity {
             resumeSavedStartup();if(welcomeIntro!=null&&!requestBusy)welcomeIntro.welcomeOnly();
         }else resumeSavedStartup();
     }
-    @Override protected void onStop(){foreground=false;playerQaUi.removeCallbacks(playerQaTick);if(playerQaApproval!=null)playerQaApproval.dismiss();startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
-    @Override protected void onDestroy(){playerQaUi.removeCallbacksAndMessages(null);if(playerQaApproval!=null)playerQaApproval.dismiss();if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
+    @Override protected void onStop(){foreground=false;playerQaUi.removeCallbacks(playerQaTick);startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
+    @Override protected void onDestroy(){playerQaUi.removeCallbacksAndMessages(null);if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
 }
