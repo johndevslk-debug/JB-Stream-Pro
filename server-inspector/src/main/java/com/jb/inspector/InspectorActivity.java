@@ -21,7 +21,7 @@ public class InspectorActivity extends Activity {
     final Runnable refresh=new Runnable(){public void run(){status.setText(AuditService.status);start.setEnabled(!AuditService.running);resume.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.state").exists());stop.setEnabled(AuditService.running);export.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.jsonl").exists());handler.postDelayed(this,750);}};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);int p=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);scroll.addView(root);setContentView(scroll);
-        TextView t=new TextView(this);t.setText("JB Phone Diag 6.0");t.setTextSize(26);root.addView(t);
+        TextView t=new TextView(this);t.setText("JB Phone Diag 6.1");t.setTextSize(26);root.addView(t);
         TextView info=new TextView(this);info.setText("Authorized MAG/Stalker client configuration audit. CONFIG ONLY is selected by default: handshake and profile only. Exports allowlisted client settings; no account secrets or stream URLs. Other Tamil catalog modes remain optional.");root.addView(info);
         endpoint=edit(root,"Exact approved portal API URL (HTTPS preferred)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);mac=edit(root,"Assigned MAC (XX:XX:XX:XX:XX:XX)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         budget=edit(root,"Requests per session (10–20000)",InputType.TYPE_CLASS_NUMBER);budget.setText("100");
@@ -38,10 +38,18 @@ public class InspectorActivity extends Activity {
     EditText edit(LinearLayout r,String hint,int type){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setInputType(type);r.addView(e);return e;}
     CheckBox check(LinearLayout r,String text,boolean checked){CheckBox c=new CheckBox(this);c.setText(text);c.setChecked(checked);r.addView(c);return c;}
     void launch(boolean again){try{
-        String url=endpoint.getText().toString().trim(),m=mac.getText().toString().trim().toUpperCase(Locale.ROOT);int b=Integer.parseInt(budget.getText().toString());new Collector(url,m,b,http.isChecked(),new AtomicBoolean(),s->{});
+        String url=endpoint.getText().toString().trim(),m=mac.getText().toString().trim().toUpperCase(Locale.ROOT);
+        if(url.isEmpty()){AuditService.status="Enter the provider-approved portal API URL.";status.setText(AuditService.status);return;}
+        URI parsed;try{parsed=new URI(url);}catch(Exception ex){AuditService.status="Portal URL format is invalid.";status.setText(AuditService.status);return;}
+        if(parsed.getHost()==null||parsed.getRawQuery()!=null||parsed.getFragment()!=null||parsed.getUserInfo()!=null){AuditService.status="Use the exact approved API URL with host, no query or embedded login.";status.setText(AuditService.status);return;}
+        if("http".equalsIgnoreCase(parsed.getScheme())&&!http.isChecked()){AuditService.status="This URL uses HTTP. Prefer HTTPS; if your provider only supports HTTP, review the risk notice and explicitly enable HTTP.";status.setText(AuditService.status);return;}
+        if(!"http".equalsIgnoreCase(parsed.getScheme())&&!"https".equalsIgnoreCase(parsed.getScheme())){AuditService.status="Portal URL must use HTTPS or explicitly allowed HTTP.";status.setText(AuditService.status);return;}
+        if(!m.matches("([0-9A-F]{2}:){5}[0-9A-F]{2}")){AuditService.status="Enter the provider-assigned MAC in XX:XX:XX:XX:XX:XX format.";status.setText(AuditService.status);return;}
+        int b;try{b=Integer.parseInt(budget.getText().toString());if(b<10||b>20000)throw new Exception();}catch(Exception ex){AuditService.status="Request budget must be 10–20000.";status.setText(AuditService.status);return;}
+        new Collector(url,m,b,http.isChecked(),new AtomicBoolean(),s->{});
         Intent i=new Intent(this,AuditService.class).setAction("SCAN").putExtra("url",url).putExtra("mac",m).putExtra("budget",b).putExtra("http",http.isChecked()).putExtra("deep",deep.isChecked()).putExtra("detail",details.isChecked()).putExtra("epg",epg.isChecked()).putExtra("wifi",wifi.isChecked()).putExtra("mode",mode.getSelectedItemPosition()).putExtra("resume",again);
         if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
-    }catch(Exception e){status.setText("Invalid portal URL, assigned MAC or request budget.");}}
+    }catch(Exception e){AuditService.status="Unable to start scan. Check the approved portal configuration and device permissions.";status.setText(AuditService.status);}}
     @Override protected void onStart(){super.onStart();handler.post(refresh);}
     @Override protected void onStop(){handler.removeCallbacks(refresh);super.onStop();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=100||result!=RESULT_OK||data==null||data.getData()==null)return;if(AuditService.running)return;try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"w")){if(out==null)throw new IOException();AuditService.export(getFilesDir(),out);AuditService.status="ZIP exported. Review and attach to ChatGPT.";}catch(Exception e){AuditService.status="Export failed. Retry.";}}
