@@ -1,7 +1,7 @@
-name: Build player health and artwork
+name: Build channel identity audit
 on:
   push:
-    branches: [player-health-artwork-v089]
+    branches: [channel-identity-audit-v090]
     paths: ['app/**', '.github/workflows/compat-candidate.yml']
   workflow_dispatch:
 permissions:
@@ -31,9 +31,9 @@ jobs:
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > manifest.txt
           if grep -E 'PhoneDiagnosticActivity|QaPairingService' manifest.txt; then exit 1; fi
           grep -F 'PlayerLabBridgeService' manifest.txt
-      - run: cp app/build/outputs/apk/debug/app-debug.apk JB-Stream-Pro-0.8.9-health-artwork.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk JB-Stream-Pro-0.9.0-channel-audit.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-Stream-Pro-0.8.9-health-artwork
-          path: JB-Stream-Pro-0.8.9-health-artwork.apk
+          name: JB-Stream-Pro-0.9.0-channel-audit
+          path: JB-Stream-Pro-0.9.0-channel-audit.apk
           if-no-files-found: error
