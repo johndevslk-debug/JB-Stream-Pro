@@ -1,7 +1,7 @@
-name: Build JB Universal Stream Inspector
+name: Build JB Phone Diag
 on:
   push:
-    branches: [mpv-inspector-v51]
+    branches: [phone-diag-remote-v6]
     paths: ['server-inspector/**', '.github/workflows/server-inspector.yml']
   workflow_dispatch:
 permissions:
@@ -24,9 +24,9 @@ jobs:
       - name: Build standalone collector
         run: gradle -p server-inspector assembleDebug --no-daemon
       - name: Name APK
-        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-MPV-Stream-Inspector-5.1.apk
+        run: cp "$(find server-inspector/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)" JB-Phone-Diag-6.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JB-MPV-Stream-Inspector-5.1
-          path: JB-MPV-Stream-Inspector-5.1.apk
+          name: JB-Phone-Diag-6.0
+          path: JB-Phone-Diag-6.0.apk
           if-no-files-found: error
