@@ -39,7 +39,7 @@ final class PhoneDiagBridge {
         this.a=a;
         TextView heading=new TextView(a);heading.setText("JB Phone Diag • ChatGPT test bridge");heading.setTextSize(20);root.addView(heading);
         TextView hint=new TextView(a);hint.setText("Optional: connect a dedicated PRIVATE GitHub repository. ChatGPT can request an authorized Media3 test, inspect technical state, pause, resume, seek, switch audio or stop; each request needs your approval. No remote access to other apps, account details or files. Keep this screen open. Use a fine-grained token limited to that repository with Contents read/write. Do not share the token in chat.");root.addView(hint);
-        repo=new EditText(a);repo.setSingleLine(true);repo.setHint("Private repo: owner/repository");repo.setText("johndevslk-debug/JB-Stream-Pro-Diagnostics");root.addView(repo);
+        repo=new EditText(a);repo.setSingleLine(true);repo.setHint("Private repo: owner/repository");root.addView(repo);
         branch=new EditText(a);branch.setSingleLine(true);branch.setText("main");branch.setHint("Branch");root.addView(branch);
         secret=new EditText(a);secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);secret.setSaveEnabled(false);secret.setHint("Fine-grained GitHub token (not saved)");root.addView(secret);
         enable=a.button(root,"ENABLE PRIVATE TEST BRIDGE");
@@ -109,6 +109,7 @@ final class PhoneDiagBridge {
                     case "next_audio": a.switchAudio();break;
                     case "inspect_state": operation="snapshot";break;
                 }
+                if(a.player==null||testId.isEmpty())return;
                 JSONObject o=base(s,id,operation);put(o,"action",action);put(o,"test_command_id",testId);
                 put(o,"is_playing",a.player.isPlaying());put(o,"playback_state",a.player.getPlaybackState());put(o,"position_ms",a.player.getCurrentPosition());put(o,"buffered_position_ms",a.player.getBufferedPosition());put(o,"seekable",a.player.isCurrentMediaItemSeekable());put(o,"live",a.player.isCurrentMediaItemLive());put(o,"test_elapsed_ms",Math.max(0,android.os.SystemClock.elapsedRealtime()-a.started));put(o,"buffer_events",a.stalls);put(o,"buffer_ms",a.bufferMs);put(o,"dropped_frames",a.drops);put(o,"load_bytes",a.bytes);publish(s,o);return;
             }
