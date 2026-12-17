@@ -37,7 +37,7 @@ final class TamilPackages {
     static boolean sportLabel(String value){String v=normalized(value);return any(v,"sport","sports","cricket","football","soccer","tennis","basketball","rugby","hockey","boxing","wrestling","ufc","mma","motorsport","motorsports","formula 1","f1","nba","nfl","highlights","விளையாட்டு");}
     static boolean englishLabel(String v){return any(normalized(v),"english","eng","en");}
     static boolean permittedSport(String name,String category,String language){if(!sportLabel(name)&&!sportLabel(category))return false;String l=normalized(language);if(tamilLabel(l)||englishLabel(language))return true;if(foreignLanguage(l))return false;return tamilLabel(normalized(name))||tamilLabel(normalized(category))||englishLabel(name)||englishLabel(category);}
-    static boolean permittedVodCategory(String title){return tamilLabel(normalized(title))||sportLabel(title);}
+    static boolean permittedVodCategory(String title){String n=normalized(title);return tamilLabel(n)||(sportLabel(title)&&(!foreignLanguage(n)||englishLabel(title)));}
     static int mask(PortalClient.Channel c,String category){String n=normalized(c.name),g=normalized(category),l=normalized(c.language);boolean isTamil=tamil(n,g,l),sport=permittedSport(c.name,category,c.language);if(!isTamil&&!sport)return 0;boolean continuous=nonstop(n,g);int result=0;for(int i=0;i<IDS.length;i++)if((isTamil&&matchesNormalized(IDS[i],n,continuous))||("sports".equals(IDS[i])&&sport))result|=1<<i;return result;}
     static boolean has(int mask,String id){for(int i=0;i<IDS.length;i++)if(IDS[i].equals(id))return (mask&(1<<i))!=0;return false;}
     static boolean matches(String id,PortalClient.Channel c,String category){return has(mask(c,category),id);}
