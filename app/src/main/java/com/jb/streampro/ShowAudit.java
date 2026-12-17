@@ -56,9 +56,9 @@ final class ShowAudit {
     }
     private static boolean present(String id){return !id.isEmpty()&&!"0".equals(id);}
     static int ordinal(ShowItem item,boolean season){
-        if(NUMBER.matcher(item.number).matches())return Integer.parseInt(item.number);
         Matcher m=(season?SEASON:EPISODE).matcher(item.name);
         if(m.find())return Integer.parseInt(m.group(1));
+        if(NUMBER.matcher(item.number).matches())return Integer.parseInt(item.number);
         if(NUMBER.matcher(item.name.trim()).matches())return Integer.parseInt(item.name.trim());
         return -1;
     }
@@ -174,9 +174,10 @@ final class ShowAudit {
             categoryCount++;
             out.announce("Finding shows",0,0,label);
             for(ShowItem root:pages(id,"0","0",label,"")){
-                if(TamilPackages.excludedFromTamil(root.name,label,root.metadata.language)){
-                    issue(root.name,"","LANGUAGE_FILTER");continue;
-                }
+                if(!MainActivity.tamilShowItem(root)||TamilPackages.excludedFromTamil(root.name,label,root.metadata.language))continue;
+                // Some TV categories also contain feature films. Require episode evidence for standalone entries.
+                if(!root.series&&root.episodeNumbers.isEmpty()&&(!root.command.isEmpty()||root.standalone)
+                        &&!present(root.episodeId)&&!EPISODE.matcher(root.name).find())continue;
                 if(!present(root.id)){issue(root.name,"","MISSING_SHOW_ID");continue;}
                 if(ids.add(id+"\u001f"+root.id))shows.add(new Programme(id,root));
             }

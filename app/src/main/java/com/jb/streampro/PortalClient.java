@@ -11,6 +11,7 @@ final class PortalClient {
     private String endpoint;
     final String mac;
     private volatile String token;
+    int lastHttpStatus;
     private final Map<String,String> vodScope=new LinkedHashMap<>();
     private File catalogueDir;
     private boolean refreshCatalogue;
@@ -99,6 +100,7 @@ final class PortalClient {
     private static boolean allowedPortal(URI u) { return "https".equalsIgnoreCase(u.getScheme()) || ("http".equalsIgnoreCase(u.getScheme()) && "new.gprod.co".equalsIgnoreCase(u.getHost())); }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s,"UTF-8"); }
     private Object call(String type,String action,String extra) throws Exception {
+        lastHttpStatus=0;
         long traceStart=android.os.SystemClock.elapsedRealtime();
         URI original=new URI(endpoint+"?type="+enc(type)+"&action="+enc(action)+"&JsHttpRequest=1-xml"+extra);
         URI current=original;
@@ -110,7 +112,7 @@ final class PortalClient {
         c.setRequestProperty("Cookie","mac="+enc(mac)+"; stb_lang=en; timezone=America%2FToronto");
         if(token!=null) c.setRequestProperty("Authorization","Bearer "+token);
         try {
-            int status=c.getResponseCode();IntelligenceLab.http(type,action,status,android.os.SystemClock.elapsedRealtime()-traceStart);
+            int status=c.getResponseCode();lastHttpStatus=status;IntelligenceLab.http(type,action,status,android.os.SystemClock.elapsedRealtime()-traceStart);
             if(status==401||status==403){token=null;throw new IOException("Portal denied access. Reconnect with your authorized profile or contact your provider.");}
             if(status==429)throw new IOException("Portal rate limit. Wait before retrying.");
             if(status==404) throw new IOException("HTTP 404 during "+action+". Ask provider for its supported subscriber API endpoint.");
@@ -283,7 +285,7 @@ final class PortalClient {
         return new MoviePage(result,more,dates,total,rows.length(),pageSize,lastPage,pageKey);
     }
     static final class ShowItem {
-        final String id,name,command,number,episodeId;final Movie metadata;final long added;final boolean series;final List<String> episodeNumbers;
+        final String id,name,command,number,episodeId;final Movie metadata;final long added;final boolean series,standalone;final List<String> episodeNumbers;
         ShowItem(JSONObject o){
             metadata=new Movie(o);
             id=Movie.field(o,"id","movie_id","season_id","episode_id");
@@ -292,10 +294,11 @@ final class PortalClient {
             String title=Movie.field(o,"name","title");name=title.isEmpty()?(number.isEmpty()?"Untitled":number):title;
             command=validEpisodeCommand(Movie.field(o,"cmd","command"));added=Movie.addedTime(o);
             series=o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series",""));
+            standalone=o.optInt("is_series",-1)==0||"false".equalsIgnoreCase(o.optString("is_series",""));
             episodeNumbers=new ArrayList<>();JSONArray a=o.optJSONArray("series");
             if(a!=null)for(int i=0;i<a.length();i++){String n=a.optString(i,"");if(n.matches("[0-9]{1,8}"))episodeNumbers.add(n);}
         }
-        ShowItem(ShowItem season,String n){metadata=season.metadata;id=season.id;episodeId="";name="Episode "+n;command=season.command;number=n;added=0;series=false;episodeNumbers=Collections.emptyList();}
+        ShowItem(ShowItem season,String n){metadata=season.metadata;id=season.id;episodeId="";name="Episode "+n;command=season.command;number=n;added=0;series=false;standalone=false;episodeNumbers=Collections.emptyList();}
     }
     static final class ShowPage {
         final List<ShowItem> rows;final int total,rawCount,lastPage;final String key;
@@ -334,6 +337,7 @@ final class PortalClient {
         }
     }
     String resolveShow(String category,String movieId,String seasonId,ShowItem item,String episodeNumber,boolean leaf)throws Exception{
+        lastHttpStatus=0;
         requireSession();
         IntelligenceLab.event("playback","episode_request","category="+IntelligenceLab.numberId(category)+";show="+IntelligenceLab.numberId(movieId)+";season="+IntelligenceLab.numberId(seasonId)+";episode="+IntelligenceLab.numberId(item.id)+";number="+IntelligenceLab.numberId(episodeNumber)+";has_command="+!item.command.isEmpty());
         if(!episodeNumber.isEmpty()&&!episodeNumber.matches("[0-9]{1,8}"))throw new IOException("Unsupported episode number.");

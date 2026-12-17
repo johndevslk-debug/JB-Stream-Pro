@@ -1054,7 +1054,7 @@ public class MainActivity extends Activity {
         for(Map.Entry<String,String> e:cats.entrySet()){final String id=e.getKey(),label=e.getValue();action(body,label,()->showList(body,active,cats,id,"0","0","",label,()->showHome(body,active,cats),0));}
         action(body,"Refresh categories",()->renderShows(body));focusFirstContent(body);
     }
-    private boolean tamilShowItem(PortalClient.ShowItem item){
+    static boolean tamilShowItem(PortalClient.ShowItem item){
         String language=item.metadata.language.toLowerCase(Locale.ROOT),name=item.name.toLowerCase(Locale.ROOT);
         String foreign="(?s).*\\b(?:telugu|malayalam|kannada|hindi|bengali|marathi|punjabi|sinhala|arabic|urdu|gujarati|odia)\\b.*";
         boolean tamilLanguage=language.matches("(?s).*\\b(?:tamil|tam|ta|tamizh)\\b.*")||language.contains("தமிழ்");

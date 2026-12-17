@@ -245,6 +245,7 @@ public final class ShowQaActivity extends Activity {
             }catch(Exception e){
                 check();
                 result=new Result("resolve",ShowReport.failure(e));
+                result.http=portal.lastHttpStatus;
                 if(e instanceof PortalClient.EpisodeLookupFailure)result.detail=(PortalClient.EpisodeLookupFailure)e;
             }
             if(link!=null){

@@ -56,14 +56,21 @@ public class ShowAuditTest implements ShowAudit.Feed,ShowAudit.Listener {
         ShowAudit.Feed feed=new ShowAudit.Feed(){
             public Map<String,String> categories(){return Collections.singletonMap("yes","Tamil TV Shows");}
             public ShowPage load(String cat,String parent,String season,int n)throws Exception{
-                if("0".equals(parent))return page(2,item("series","A series"),
-                    new ShowItem(new JSONObject().put("id","single").put("name","Holiday special").put("cmd","opaque")));
+                if("0".equals(parent))return page(5,item("series","A series"),
+                    new ShowItem(new JSONObject().put("id","single").put("name","E01 Holiday special").put("cmd","opaque")),
+                    new ShowItem(new JSONObject().put("id","film").put("name","Movie title").put("cmd","opaque")),
+                    new ShowItem(new JSONObject().put("id","film2").put("name","Movie two").put("is_series","0")),
+                    item("other","Game show Telugu"));
                 return page(2,new ShowItem(new JSONObject().put("id","early").put("name","S9E11").put("cmd","opaque")),
                     new ShowItem(new JSONObject().put("id","new").put("name","S10E01").put("cmd","opaque")));
             }
         };
         new ShowAudit(feed,this).run(true);
         assertEquals(Arrays.asList("series/0/new","single/0/single","series/0/early"),tried);
+    }
+    @Test public void captionWinsOverGenericSeasonNumber()throws Exception{
+        ShowItem ep=new ShowItem(new JSONObject().put("season_number","12").put("name","S12 E08"));
+        assertEquals(8,ShowAudit.ordinal(ep,false));assertEquals(12,ShowAudit.ordinal(ep,true));
     }
     @Test public void filtersMixedCategories(){
         assertTrue(ShowAudit.tvShows("TAMIL | TV SHOWS"));assertFalse(ShowAudit.tvShows("Movies"));
