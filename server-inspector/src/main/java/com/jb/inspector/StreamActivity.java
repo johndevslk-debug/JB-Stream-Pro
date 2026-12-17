@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class StreamActivity extends Activity {
     Handler h=new Handler(Looper.getMainLooper());
     EditText direct,keyword,index,page; Spinner sample,length; CheckBox clear,mpvMode; TextView status; Button start,seekBack,seekAhead,stop,save,nextAudio,saveAll,auto;
-    PlayerView video; ExoPlayer player;
+    PlayerView video; ExoPlayer player; PhoneDiagBridge bridge;
     JSONObject report=new JSONObject(); JSONArray history=new JSONArray(); int testSeconds=60; boolean stability=false; long resolveStarted;
     AtomicBoolean cancel=new AtomicBoolean(); boolean busy=false,closed=false;
     long started,readyAt,bufferAt,bufferMs,bytes,drops,seekAt,seekTarget; int stalls; boolean firstFrame; long seekBufferMs; int seekStalls; boolean bufferingForSeek;
@@ -42,7 +42,7 @@ public class StreamActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(24,24,24,24);scroll.addView(root);setContentView(scroll);
-        TextView title=new TextView(this);title.setText("JB MPV Stream Inspector 5.1");title.setTextSize(24);root.addView(title);
+        TextView title=new TextView(this);title.setText("JB Phone Diag 6.0");title.setTextSize(24);root.addView(title);
         TextView note=new TextView(this);note.setText("Test with ExoPlayer or official mpv-android installed separately. MPV runs outside this app; exit MPV to record its result. The inspector never exports stream URLs. Only use streams your provider allows in external players.");root.addView(note);
         sample=new Spinner(this);sample.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Tamil live channel sample","Tamil movie sample","Tamil episode sample","Direct authorized stream URL","Tamil 4K movie category","Uninterrupted Tamil live stability","Targeted Tamil movie (keyword)"}));root.addView(sample);
         mpvMode=new CheckBox(this);mpvMode.setText("Use external MPV player (installed separately)");mpvMode.setChecked(true);root.addView(mpvMode);
@@ -61,6 +61,7 @@ public class StreamActivity extends Activity {
         save.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_stream_intelligence_v51.json");startActivityForResult(i,77);});
         nextAudio.setOnClickListener(v->switchAudio());saveAll.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"jb_mpv_samples_v51.json");startActivityForResult(i,78);});
         try(FileInputStream in=new FileInputStream(new File(getFilesDir(),"stream-history.json"))){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);history=new JSONArray(b.toString("UTF-8"));}catch(Exception ignored){}
+        bridge=new PhoneDiagBridge(this,root);
         controls(false);
     }
     Button button(LinearLayout root,String text){Button b=new Button(this);b.setText(text);root.addView(b);return b;}
@@ -200,9 +201,9 @@ public class StreamActivity extends Activity {
         if(!external){put(report,"buffer_events_after_ready_excluding_seek",stalls);put(report,"buffer_ms_after_ready_excluding_seek",bufferMs);put(report,"seek_buffer_events",seekStalls);put(report,"seek_buffer_ms",seekBufferMs);put(report,"completed_load_bytes",bytes);put(report,"dropped_frames",drops);}put(report,"result",reason);
         try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"stream-report.json"))){out.write(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(Exception ignored){}
         history.put(report);if(history.length()>30){JSONArray trimmed=new JSONArray();for(int i=history.length()-30;i<history.length();i++)trimmed.put(history.opt(i));history=trimmed;}try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"stream-history.json"))){out.write(history.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(Exception ignored){}
-        status.setText(external?reason+" — export all samples.":reason+" — export report. Ready: "+report.optLong("ready_ms",-1)+" ms, stalls: "+stalls);controls(false);if(suite){suitePos++;h.postDelayed(()->nextSuite(),1500);}
+        status.setText(external?reason+" — export all samples.":reason+" — export report. Ready: "+report.optLong("ready_ms",-1)+" ms, stalls: "+stalls);if(bridge!=null)bridge.completed(report,reason);controls(false);if(suite){suitePos++;h.postDelayed(()->nextSuite(),1500);}
     }
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==79){if(!busy||!externalPending)return;externalPending=false;put(report,"mpv_activity_result_code",result);put(report,"external_activity_elapsed_ms",SystemClock.elapsedRealtime()-externalStarted);if(data!=null){if(data.hasExtra("position"))put(report,"reported_position_ms",data.getIntExtra("position",-1));if(data.hasExtra("duration"))put(report,"reported_duration_ms",data.getIntExtra("duration",-1));}finishTest(result==RESULT_OK?"MPV returned normally (user exit or playback end)":"MPV canceled or failed to start");return;}if((req!=77&&req!=78)||result!=RESULT_OK||data==null||data.getData()==null)return;try(OutputStream out=getContentResolver().openOutputStream(data.getData())){out.write((req==78?history.toString(2):report.toString(2)).getBytes(java.nio.charset.StandardCharsets.UTF_8));status.setText("Stream report exported.");}catch(Exception e){status.setText("Export failed.");}}
-    @Override protected void onStop(){if(!externalPending){suite=false;h.removeCallbacksAndMessages(null);finishTest("activity left foreground");controls(false);}super.onStop();}
-    @Override protected void onDestroy(){closed=true;h.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override protected void onStop(){if(bridge!=null)bridge.disconnect("Bridge off (screen left foreground)");if(!externalPending){suite=false;h.removeCallbacksAndMessages(null);finishTest("activity left foreground");controls(false);}super.onStop();}
+    @Override protected void onDestroy(){if(bridge!=null)bridge.destroy();closed=true;h.removeCallbacksAndMessages(null);super.onDestroy();}
 }
