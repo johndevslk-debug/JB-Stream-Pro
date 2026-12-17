@@ -47,7 +47,7 @@ final class IntelligenceLab {
         event("api",api+"."+action,detail+";field_types="+fields);
     }
     static void http(String api,String action,int code,long elapsed){
-        if(Arrays.asList("itv","vod").contains(api)&&Arrays.asList("get_genres","get_all_channels","get_ordered_list","get_categories","get_short_epg","create_link").contains(action))event("api",api+"."+action,"http="+code+";ms="+elapsed);
+        if((Arrays.asList("itv","vod").contains(api)&&Arrays.asList("get_genres","get_all_channels","get_ordered_list","get_categories","get_short_epg","create_link").contains(action))||("stb".equals(api)&&Arrays.asList("handshake","get_profile").contains(action)))event("api",api+"."+action,"http="+code+";ms="+elapsed);
     }
     static void failure(String group,Throwable error){event(group,"error","class="+atom(error.getClass().getSimpleName()));}
     static String codec(String v){return v!=null&&v.matches("[A-Za-z0-9.,_ /+\\-]{1,100}")?v:"unknown";}
@@ -68,4 +68,52 @@ final class IntelligenceLab {
             }
         }return out;
     }
+    /** Remote report: strict allowlist, no item identifiers or content metadata. */
+    private static final Set<String> SAFE_NUMBERS=new HashSet<>(Arrays.asList("http","ms","bytes","rows","total_items","max_page_items","last_page","code","width","height","bitrate","channels","sample_rate","startup_ms","duration_ms","value","key_code","java_used_bytes","java_max_bytes","native_allocated_bytes","process_cpu_ms","matches","candidate_count","exact_matches","position_ms","before_ms","after_ms","seek_target_ms","dropped_frames"));
+    private static boolean safeEvent(String group,String label){
+        if("api".equals(group))return label.matches("(stb|itv|vod)\\.(handshake|get_profile|get_genres|get_all_channels|get_ordered_list|get_categories|get_short_epg|create_link)");
+        if("playback".equals(group))return Arrays.asList("prepare","state","ready","buffer_end","selected_track","player_error","episode_request","exact_episode_command","missing_episode_command","session_reuse","position_discontinuity","play_when_ready","dropped_frames").contains(label);
+        if("performance".equals(group))return "memory".equals(label);
+        if("remote".equals(group))return "navigation".equals(label);
+        if("app".equals(group))return Arrays.asList("screen","approved_action").contains(label);
+        return "session".equals(group)&&Arrays.asList("started","stopped").contains(label);
+    }
+    private static String safeDetails(String d){
+        StringBuilder out=new StringBuilder();
+        for(String item:d.split(";")){
+            int i=item.indexOf('=');if(i<1)continue;String k=item.substring(0,i).trim(),v=item.substring(i+1).trim();
+            boolean ok=SAFE_NUMBERS.contains(k)&&v.matches("-?[0-9]{1,15}");
+            if("mime".equals(k))ok=v.matches("(audio|video|application)/[a-zA-Z0-9._+-]{1,45}");
+            if("codecs".equals(k))ok=v.matches("(?i)(avc1|avc3|hvc1|hev1|vp09|vp9|av01|mp4a|ac-3|ec-3|opus|vorbis|flac|dtsc|dtse|dtsx|dvhe|dvh1|mp3|mp2v)([.a-z0-9_-]{0,50})");
+            if("name".equals(k))ok=v.matches("ERROR_CODE_[A-Z0-9_]{1,70}");
+            if("type".equals(k))ok=Arrays.asList("object","array","number","boolean","string","null").contains(v);
+            if("kind".equals(k))ok=Arrays.asList("live","vod").contains(v);
+            if("has_command".equals(k))ok=Arrays.asList("true","false").contains(v);
+            if("screen".equals(k))ok=Arrays.asList("Home","TV","Favorite","Entertainment","Networks","MovieHub","Movies","ShowsHub","Shows","Serials","SportsHub","Settings","Appearance","Manage Categories","Application Info","Application Status Info").contains(v);
+            if("command".equals(k))ok=PlayerLabBridgeService.COMMANDS.contains(v);
+            if("result".equals(k))ok=Arrays.asList("accepted","not_available","not_seekable","busy","declined","failed").contains(v);
+            if("field_types".equals(k)&&v.length()<=1800&&v.startsWith("{")&&v.endsWith("}")){
+                ok=true;String inner=v.substring(1,v.length()-1);
+                if(!inner.isEmpty())for(String field:inner.split(", ")){
+                    if(field.matches("unknown_fields=[0-9]{1,9}"))continue;
+                    int colon=field.indexOf(':');
+                    if(colon<1||!FIELDS.contains(field.substring(0,colon))||!field.substring(colon+1).matches("(object|array|number|boolean|string|null)=[0-9]{1,9}")){ok=false;break;}
+                }
+            }
+            if(ok){if(out.length()>0)out.append(';');out.append(k).append('=').append(v);}
+        }
+        return out.toString();
+    }
+    static synchronized String remoteSnapshot(){
+        if(started==0)return "No player capture started.";
+        if(enabled)memory();
+        Map<String,Integer> counts=new TreeMap<>();ArrayList<String> observed=new ArrayList<>();
+        for(String[] e:events){if(!safeEvent(e[1],e[2]))continue;String key=e[1]+"."+e[2];counts.put(key,counts.getOrDefault(key,0)+1);
+            observed.add(e[0]+" ms | "+key+" | "+safeDetails(e[3]));}
+        StringBuilder out=new StringBuilder("Android API "+android.os.Build.VERSION.SDK_INT+"; capture events="+events.size()+"; dropped_oldest="+dropped+"; elapsed_ms="+Math.max(0,SystemClock.elapsedRealtime()-started)+"\nObserved event counts: "+counts+"\nRecent allowlisted observations (no item IDs or credentials):\n");
+        int start=Math.max(0,observed.size()-160);
+        for(int i=start;i<observed.size();i++){String line=observed.get(i);if(out.length()+line.length()+1>48_000)break;out.append(line).append('\n');}
+        return out.toString();
+    }
+
 }
