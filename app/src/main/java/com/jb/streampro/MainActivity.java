@@ -690,14 +690,20 @@ public class MainActivity extends Activity {
     }
 
     private java.io.File healthReportFile(){return new java.io.File(new java.io.File(getCacheDir(),"catalogue_share"),"jb_channel_health.csv");}
-    private static String healthCsv(String text){String safe=text==null?"":text.replace("\r"," ").replace("\n"," ");if(!safe.isEmpty()&&"=+-@\t".indexOf(safe.charAt(0))>=0)safe="'"+safe;return "\""+safe.replace("\"","\"\"")+"\"";}
+    private static String healthCsv(String text){
+        String safe=text==null?"":text.replace("\r"," ").replace("\n"," ").replaceAll("(?i)https?://\\S+","[redacted URL]").replaceAll("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}","[redacted MAC]");
+        if(!safe.isEmpty()&&"=+-@\t".indexOf(safe.charAt(0))>=0)safe="'"+safe;return "\""+safe.replace("\"","\"\"")+"\"";
+    }
     private void persistHealthReport(){
         java.io.File file=healthReportFile();java.io.File dir=file.getParentFile();if(dir==null||(!dir.isDirectory()&&!dir.mkdirs()))return;
         android.util.AtomicFile atomic=new android.util.AtomicFile(file);java.io.FileOutputStream out=null;
-        try{out=atomic.startWrite();StringBuilder csv=new StringBuilder("channel,stage,result,http_status,width,height,ready_ms,first_frame\n");
-            for(ChannelHealthCheck.Row row:healthRows){csv.append(healthCsv(row.name)).append(',').append(row.stage).append(',').append(row.result).append(',').append(row.http<0?"":Integer.toString(row.http)).append(',').append(row.width).append(',').append(row.height).append(',').append(row.readyMs<0?"":Long.toString(row.readyMs)).append(',').append(row.firstFrame).append('\n');}
+        try{out=atomic.startWrite();StringBuilder csv=new StringBuilder("provider_channel_id,listed_channel,provider_genre,provider_language,test_utc,stage,playback_result,http_status,width,height,ready_ms,first_frame,audio_language_tags,selected_audio_tag,audio_codec,video_codec,buffer_events_including_startup,buffer_ms_including_startup,possible_duplicate_of_id_or_name,manual_language_review,manual_channel_review,observed_language,observed_channel\n");
+            for(ChannelHealthCheck.Row row:healthRows){
+                String[] values={row.id,row.name,row.genre,row.declaredLanguage,row.testTime,row.stage,row.result,row.http<0?"":Integer.toString(row.http),Integer.toString(row.width),Integer.toString(row.height),row.readyMs<0?"":Long.toString(row.readyMs),Boolean.toString(row.firstFrame),row.audioTags,row.selectedAudio,row.audioCodec,row.videoCodec,Integer.toString(row.buffers),Long.toString(row.bufferMs),row.duplicateCandidate,row.languageReview,row.channelReview,row.observedLanguage,row.observedChannel};
+                for(int i=0;i<values.length;i++){if(i>0)csv.append(',');csv.append(healthCsv(values[i]));}csv.append('\n');
+            }
             out.write(csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));atomic.finishWrite(out);
-        }catch(Exception e){if(out!=null)atomic.failWrite(out);}
+        }catch(Exception e){if(out!=null)atomic.failWrite(out);status.setText("Could not save health report.");}
     }
     private void shareChannelHealth(){
         java.io.File file=healthReportFile();if(!file.isFile()){status.setText("Run a Channel Health Check first.");return;}
@@ -713,13 +719,33 @@ public class MainActivity extends Activity {
             String k=key(c);if(unique.add(k))out.add(c);
         }return out;
     }
+    private RadioGroup healthReviewChoice(LinearLayout parent,String label){
+        add(parent,text(label,14));RadioGroup group=new RadioGroup(this);group.setOrientation(RadioGroup.HORIZONTAL);
+        for(String name:new String[]{"Unknown","Match","Wrong"}){RadioButton choice=new RadioButton(this);choice.setId(View.generateViewId());choice.setText(name);choice.setTextColor(FG);choice.setButtonTintList(ColorStateList.valueOf(0xffb6d9f4));group.addView(choice,new RadioGroup.LayoutParams(0,-2,1));}
+        group.check(group.getChildAt(0).getId());parent.addView(group);return group;
+    }
+    private static String healthReviewValue(RadioGroup group){
+        if(group.getCheckedRadioButtonId()==group.getChildAt(1).getId())return "MATCH";
+        if(group.getCheckedRadioButtonId()==group.getChildAt(2).getId())return "MISMATCH";
+        return "UNVERIFIED";
+    }
     private void renderChannelHealth(LinearLayout body){
-        pageTitle.setText("Channel health");add(body,heading("Channel Health Check",20));
-        TextView description=text("Checks the selected, authorized Tamil and Tamil/English sports channels using real muted playback, not network ping. One at a time, at least 15 seconds apart. A failed check means unavailable during this test, not permanently dead.",14);add(body,description);
+        pageTitle.setText("Channel audit");add(body,heading("Channel Health & Identity Audit",20));
+        TextView description=text("Checks authorized Tamil and Tamil/English sports streams one at a time. Technical scan checks playback, audio-language tags and possible same-link duplicates. Language tags are not proof of the spoken language; review actual content yourself if needed.",14);add(body,description);
         List<PortalClient.Channel> all=healthSelected();TextView progress=text(all.size()+" selected channels • full scan approximately "+Math.round(all.size()*15/60f)+" minutes (or longer)",14);add(body,progress);TextView totals=text("No test running.",14);add(body,totals);
-        PlayerView preview=new PlayerView(this);preview.setUseController(false);preview.setVisibility(View.GONE);body.addView(preview,new LinearLayout.LayoutParams(-1,dp(150)));
+        CheckBox manual=new CheckBox(this);manual.setText("Review each playable channel (watch/listen, up to 45 sec each)");manual.setTextColor(FG);manual.setButtonTintList(ColorStateList.valueOf(0xffb6d9f4));add(body,manual);
+        PlayerView preview=new PlayerView(this);preview.setUseController(false);preview.setVisibility(View.GONE);body.addView(preview,new LinearLayout.LayoutParams(-1,dp(200)));
+        LinearLayout review=column();review.setPadding(dp(8),dp(8),dp(8),dp(8));review.setBackground(shape(SURFACE,BORDER,10));review.setVisibility(View.GONE);body.addView(review);
+        TextView evidence=text("",14);add(review,evidence);Button listen=button("Listen (unmute)");add(review,listen);
+        RadioGroup lang=healthReviewChoice(review,"Spoken language matches listing?");
+        RadioGroup identity=healthReviewChoice(review,"Broadcast matches channel name?");
+        EditText actualLanguage=input("Observed language (optional)");add(review,actualLanguage);EditText actualChannel=input("Observed channel name (optional)");add(review,actualChannel);
+        final int[] reviewToken={-1};final boolean[] audible={false};
+        Button next=button("Save review & continue");add(review,next);
+        listen.setOnClickListener(v->{if(healthScan!=null&&reviewToken[0]>=0){audible[0]=!audible[0];healthScan.listen(reviewToken[0],audible[0]);listen.setText(audible[0]?"Mute audio":"Listen (unmute)");}});
+        next.setOnClickListener(v->{if(healthScan!=null&&reviewToken[0]>=0)healthScan.submitReview(reviewToken[0],healthReviewValue(lang),healthReviewValue(identity),actualLanguage.getText().toString(),actualChannel.getText().toString());});
         LinearLayout actions=new LinearLayout(this);body.addView(actions);Button sample=button("Sample 7");Button full=button("Check all selected");Button stop=button("Stop");actions.addView(sample,new LinearLayout.LayoutParams(0,dp(52),1));actions.addView(full,new LinearLayout.LayoutParams(0,dp(52),1));actions.addView(stop,new LinearLayout.LayoutParams(0,dp(52),1));stop.setEnabled(false);
-        Button share=button("Share last health CSV");add(body,share);share.setEnabled(healthReportFile().isFile());share.setOnClickListener(v->shareChannelHealth());
+        Button share=button("Share server audit CSV");add(body,share);share.setEnabled(healthReportFile().isFile());share.setOnClickListener(v->shareChannelHealth());
         LinearLayout recent=column();body.addView(recent);action(body,"Back to Settings",()->showPage("Settings"));
         java.util.function.Consumer<Boolean> start=sampleOnly->{
             if(client==null||all.isEmpty()||requestBusy||!httpPlaybackAccepted){status.setText("Connect your authorized portal with network consent and wait for active requests.");return;}
@@ -727,20 +753,26 @@ public class MainActivity extends Activity {
             List<PortalClient.Channel> selected=new ArrayList<>();
             if(sampleOnly&&all.size()>7){for(int i=0;i<7;i++)selected.add(all.get((int)Math.round(i*(all.size()-1)/6d)));}else selected.addAll(all);
             if(healthScan!=null&&healthScan.running())return;
-            new android.app.AlertDialog.Builder(this).setTitle("Authorize channel availability check?")
-              .setMessage("Only continue if you are authorized to test these "+selected.size()+" subscriber streams and your provider permits bulk availability checks. The app uses its existing session, one muted playback at a time, no retries; stops for access denial or rate limiting. Keep this screen visible. Stop anytime. Report contains channel names and technical outcomes, never credentials or stream URLs.")
+            final boolean reviewEnabled=manual.isChecked();
+            new android.app.AlertDialog.Builder(this).setTitle("Authorize channel audit?")
+              .setMessage("Only continue if you are authorized to test these "+selected.size()+" subscriber streams and your provider permits bulk availability checks. The app uses its existing session, one playback at a time, no retries; stops for access denial or rate limiting. Keep this screen visible. Review only what you observe and do not enter credentials or URLs. Unknown matches stay unverified. No media recordings are exported.")
               .setNegativeButton("Cancel",null).setPositiveButton("Start authorized check",(d,w)->{
                  if(!"Channel Health".equals(screen)||client==null||!foreground)return;
-                 healthRows.clear();persistHealthReport();recent.removeAllViews();sample.setEnabled(false);full.setEnabled(false);stop.setEnabled(true);share.setEnabled(false);preview.setVisibility(View.VISIBLE);status.setText("");
-                 healthScan=new ChannelHealthCheck(this,client,selected,preview,new ChannelHealthCheck.Callback(){
+                 healthRows.clear();persistHealthReport();recent.removeAllViews();sample.setEnabled(false);full.setEnabled(false);manual.setEnabled(false);stop.setEnabled(true);share.setEnabled(false);preview.setVisibility(View.VISIBLE);status.setText("");
+                 healthScan=new ChannelHealthCheck(this,client,selected,preview,reviewEnabled,new ChannelHealthCheck.Callback(){
+                     @Override public void onReview(int token,String name,String declaredLanguage,String audioTags,String duplicateCandidate){
+                         reviewToken[0]=token;audible[0]=false;listen.setText("Listen (unmute)");lang.check(lang.getChildAt(0).getId());identity.check(identity.getChildAt(0).getId());actualLanguage.setText("");actualChannel.setText("");
+                         evidence.setText("Review "+name+" • up to 45 seconds\nProvider language: "+(declaredLanguage.isEmpty()?"not provided":declaredLanguage)+"\nAudio tags: "+(audioTags.isEmpty()?"not reported":audioTags)+(duplicateCandidate.isEmpty()?"":"\nPossible same resolved link as "+duplicateCandidate));
+                         review.setVisibility(View.VISIBLE);
+                     }
                      @Override public void onProgress(int index,int total,String name){progress.setText("Checking "+index+" / "+total+" • "+name);}
                      @Override public void onResult(ChannelHealthCheck.Row row,int completed,int total){
-                         healthRows.add(row);persistHealthReport();share.setEnabled(true);
-                         int good=0,unavailable=0,denied=0,other=0;for(ChannelHealthCheck.Row r:healthRows){if("PLAYABLE".equals(r.result))good++;else if("UNAVAILABLE".equals(r.result))unavailable++;else if("ACCESS_DENIED".equals(r.result)||"RATE_LIMIT".equals(r.result))denied++;else other++;}
-                         totals.setText("Tested "+completed+" / "+total+" | Playable "+good+" | Unavailable "+unavailable+" | Denied / limited "+denied+" | Other "+other);
-                         TextView result=text(row.name+" — "+row.result+(row.http>0?" (HTTP "+row.http+")":"")+(row.readyMs>=0?" · "+row.readyMs+" ms":""),13);result.setTextColor("PLAYABLE".equals(row.result)?0xff71e4aa:0xffffc98b);add(recent,result);if(recent.getChildCount()>8)recent.removeViewAt(0);
+                         reviewToken[0]=-1;review.setVisibility(View.GONE);healthRows.add(row);persistHealthReport();share.setEnabled(true);
+                         int good=0,unavailable=0,denied=0,other=0,wrong=0,dupes=0,confirmed=0;for(ChannelHealthCheck.Row r:healthRows){if("MISMATCH".equals(r.languageReview)||"MISMATCH".equals(r.channelReview))wrong++;if(!r.duplicateCandidate.isEmpty())dupes++;if("MATCH".equals(r.languageReview)&&"MATCH".equals(r.channelReview))confirmed++;if("PLAYABLE".equals(r.result))good++;else if("UNAVAILABLE".equals(r.result))unavailable++;else if("ACCESS_DENIED".equals(r.result)||"RATE_LIMIT".equals(r.result))denied++;else other++;}
+                         totals.setText("Tested "+completed+" / "+total+" | Playable "+good+" | Unavailable "+unavailable+" | Denied / limited "+denied+" | Other "+other+"\nReviewed matches "+confirmed+" | Reported mismatches "+wrong+" | Possible duplicate links "+dupes);
+                         TextView result=text(row.name+" — "+row.result+(row.http>0?" (HTTP "+row.http+")":"")+(row.readyMs>=0?" · "+row.readyMs+" ms":"")+(row.duplicateCandidate.isEmpty()?"":" • possible same link")+(("MISMATCH".equals(row.languageReview)||"MISMATCH".equals(row.channelReview))?" • content mismatch":""),13);result.setTextColor("PLAYABLE".equals(row.result)?0xff71e4aa:0xffffc98b);add(recent,result);if(recent.getChildCount()>8)recent.removeViewAt(0);
                      }
-                     @Override public void onFinish(String message){progress.setText(message);preview.setVisibility(View.GONE);sample.setEnabled(true);full.setEnabled(true);stop.setEnabled(false);share.setEnabled(healthReportFile().isFile());}
+                     @Override public void onFinish(String message){progress.setText(message);reviewToken[0]=-1;review.setVisibility(View.GONE);preview.setVisibility(View.GONE);sample.setEnabled(true);full.setEnabled(true);manual.setEnabled(true);stop.setEnabled(false);share.setEnabled(healthReportFile().isFile());}
                  });healthScan.start();
               }).show();
         };
