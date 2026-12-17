@@ -10,7 +10,8 @@ import java.util.*;
 final class PortalClient {
     private String endpoint;
     final String mac;
-    private String token;
+    private volatile String token;
+    private final Map<String,String> vodScope=new LinkedHashMap<>();
     private File catalogueDir;
     private boolean refreshCatalogue;
     private static final long CATALOGUE_TTL=6L*60*60*1000;
@@ -56,15 +57,18 @@ final class PortalClient {
         Arrays.sort(files,Comparator.comparingLong(File::lastModified));
         for(File f:files){if(total<=CATALOGUE_LIMIT)break;if(f.equals(keep))continue;long size=f.length();if(f.delete())total-=size;}
     }
-    private Object catalogueCall(String type,String action,String extra) throws Exception {
-        if(catalogueDir==null)return call(type,action,extra);
+    private Object catalogueCall(String type,String action,String extra) throws Exception {return catalogueCall(type,action,extra,genres);}
+    private Object catalogueCall(String type,String action,String extra,Map<String,String> filterGenres) throws Exception {
+        boolean live="itv".equals(type)&&"get_all_channels".equals(action);
+        boolean vodCategories="vod".equals(type)&&"get_categories".equals(action);
+        if(catalogueDir==null){Object v=call(type,action,extra);return live?scopedLive(v,filterGenres):vodCategories?scopedVodCategories(v):v;}
         File file=new File(catalogueDir,digest(type+"|"+action+"|"+extra)+".json");
         long age=System.currentTimeMillis()-file.lastModified();
         if(!refreshCatalogue&&age>=0&&age<CATALOGUE_TTL){try{return readCatalogue(file);}catch(Exception ignored){}}
         Object value;
-        try{value=call(type,action,extra);}catch(Exception error){
+        try{value=call(type,action,extra);if(live)value=scopedLive(value,filterGenres);else if(vodCategories)value=scopedVodCategories(value);}catch(Exception error){
             String msg=error.getMessage();
-            if(refreshCatalogue||(msg!=null&&msg.startsWith("Portal denied")))throw error;
+            if(refreshCatalogue||(msg!=null&&(msg.startsWith("Portal denied")||msg.startsWith("Portal rate limit"))))throw error;
             try{return readCatalogue(file);}catch(Exception ignored){throw error;}
         }
         JSONArray rows=value instanceof JSONArray?(JSONArray)value:value instanceof JSONObject?((JSONObject)value).optJSONArray("data"):null;
@@ -73,6 +77,8 @@ final class PortalClient {
             if(!refreshCatalogue){try{return readCatalogue(file);}catch(Exception ignored){}}
             return value;
         }
+        // Sports VOD pages with uncertain per-item language are not persisted as raw catalogue pages.
+        if("vod".equals(type)&&"get_ordered_list".equals(action)){String cat=categoryFromExtra(extra);if(TamilPackages.sportLabel(vodScope.getOrDefault(cat,"")))return value;}
         try{
             if(catalogueDir.isDirectory()||catalogueDir.mkdirs()){
                 byte[] bytes=new JSONObject().put("data",value).toString().getBytes(StandardCharsets.UTF_8);
@@ -86,6 +92,10 @@ final class PortalClient {
         }catch(Exception ignored){} // Storage failures must not prevent online browsing.
         return value;
     }
+    private static String categoryFromExtra(String extra){for(String part:extra.split("&"))if(part.startsWith("category="))try{return java.net.URLDecoder.decode(part.substring(9),"UTF-8");}catch(Exception ignored){}return "";}
+    private static JSONArray rows(Object v)throws IOException{JSONArray a=v instanceof JSONArray?(JSONArray)v:v instanceof JSONObject?((JSONObject)v).optJSONArray("data"):null;if(a==null)throw new IOException("Unsupported catalogue response.");return a;}
+    private static Object scopedLive(Object value,Map<String,String> labels)throws Exception{JSONArray a=rows(value),out=new JSONArray();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o==null)continue;String command=o.optString("cmd",""),name=o.optString("name",""),id=o.optString("id",""),genre=o.optString("tv_genre_id",o.optString("genre_id","")),lang=language(o);if(command.isEmpty()||"null".equals(command))continue;Channel c=new Channel(name,command,id,genre,lang);if(TamilPackages.mask(c,labels.getOrDefault(genre,""))!=0)out.put(new JSONObject().put("name",name).put("id",id).put("cmd",command).put("tv_genre_id",genre).put("language",lang));}return out;}
+    private static Object scopedVodCategories(Object value)throws Exception{JSONArray a=rows(value),out=new JSONArray();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o!=null&&TamilPackages.permittedVodCategory(o.optString("title",o.optString("name",""))))out.put(o);}return out;}
     private static boolean allowedPortal(URI u) { return "https".equalsIgnoreCase(u.getScheme()) || ("http".equalsIgnoreCase(u.getScheme()) && "new.gprod.co".equalsIgnoreCase(u.getHost())); }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s,"UTF-8"); }
     private Object call(String type,String action,String extra) throws Exception {
@@ -101,7 +111,8 @@ final class PortalClient {
         if(token!=null) c.setRequestProperty("Authorization","Bearer "+token);
         try {
             int status=c.getResponseCode();IntelligenceLab.http(type,action,status,android.os.SystemClock.elapsedRealtime()-traceStart);
-            if(status==401||status==403) throw new IOException("Portal denied access. Ask your provider to authorize this player.");
+            if(status==401||status==403){token=null;throw new IOException("Portal denied access. Reconnect with your authorized profile or contact your provider.");}
+            if(status==429)throw new IOException("Portal rate limit. Wait before retrying.");
             if(status==404) throw new IOException("HTTP 404 during "+action+". Ask provider for its supported subscriber API endpoint.");
             if(status==301||status==302||status==303||status==307||status==308) {
                 String location=c.getHeaderField("Location");
@@ -144,7 +155,7 @@ final class PortalClient {
         Object response=call("stb","handshake","&token=");
         if(!(response instanceof JSONObject)) throw new IOException("Unsupported handshake response.");
         token=((JSONObject)response).optString("token", "");
-        if(token.isEmpty()) throw new IOException("No authorized session received.");
+        if(token.isEmpty()||token.indexOf('\n')>=0||token.indexOf('\r')>=0){token=null;throw new IOException("No valid authorized session received.");}
         progress.stage("Connecting: checking provider profile…");
         Object profile=call("stb","get_profile", "");
         if(!(profile instanceof JSONObject)) throw new IOException("Provider profile not available.");
@@ -161,7 +172,7 @@ final class PortalClient {
         }catch(IOException e){
             if(e.getMessage()!=null&&e.getMessage().startsWith("Portal denied"))throw e;
         }catch(JSONException ignored){}
-        progress.stage("Connecting: downloading live channels…");return catalogueChannels();
+        progress.stage("Connecting: loading selected live catalogue…");return catalogueChannels();
     }
     Map<String,String> refreshGenreSnapshot() throws Exception {
         requireSession();Object obj=catalogueCall("itv","get_genres","");
@@ -176,9 +187,10 @@ final class PortalClient {
         requireSession();return call("vod","get_ordered_list","&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+"&sortby=added"+(query.isEmpty()?"":"&search="+enc(query)));
     }
     Object intelligenceEpg(String id)throws Exception{requireSession();return call("itv","get_short_epg","&ch_id="+enc(id)+"&size=5");}
-    List<Channel> catalogueChannels() throws Exception {
+    List<Channel> catalogueChannels() throws Exception {return catalogueChannels(genres);}
+    List<Channel> catalogueChannels(Map<String,String> labels) throws Exception {
         requireSession();
-        Object payload=catalogueCall("itv","get_all_channels", "");
+        Object payload=catalogueCall("itv","get_all_channels","",labels);
         JSONArray rows=payload instanceof JSONArray?(JSONArray)payload:payload instanceof JSONObject?((JSONObject)payload).optJSONArray("data"):null;
         if(rows==null) throw new IOException("Unsupported channel list format.");
         ArrayList<Channel> result=new ArrayList<>();
@@ -236,7 +248,7 @@ final class PortalClient {
         for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;
             String id=o.optString("id",""),name=o.optString("title",o.optString("name",""));
             if(!id.isEmpty()&&!name.isEmpty()&&!"*".equals(id))result.put(id,name);}
-        return result;
+        vodScope.clear();vodScope.putAll(result);return result;
     }
     String posterUrl(Movie movie){
         if(movie.poster.isEmpty())return "";
@@ -254,7 +266,7 @@ final class PortalClient {
         for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;
             String id=o.optString("id","");rawKeys.add(id.isEmpty()?o.optString("name",o.optString("title",""))+"|"+o.optString("cmd",""):id);
             if(o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series","")))continue;
-            result.add(new Movie(o));}
+            Movie m=new Movie(o);String label=vodScope.getOrDefault(category,"");if(TamilPackages.sportLabel(label)){if(!TamilPackages.permittedSport(m.name,label,m.language))continue;}else if(TamilPackages.excludedFromTamil(m.name,label,m.language))continue;result.add(m);}
         int total=envelope==null?-1:envelope.optInt("total_items",-1);
         int pageSize=positiveMetadata(envelope,"max_page_items","page_size","items_per_page","limit");
         int lastPage=positiveMetadata(envelope,"last_page","max_page");
@@ -334,7 +346,7 @@ final class PortalClient {
         return resolveLink("vod",movie.command);
     }
     String resolve(Channel channel) throws Exception {
-        requireSession();return resolveLink("itv",channel.command);
+        requireSession();IntelligenceLab.event("playback","session_reuse","kind=live");return resolveLink("itv",channel.command);
     }
     private String resolveLink(String type,String command) throws Exception {return resolveLink(type,command,"");}
     private String resolveLink(String type,String command,String episodeNumber) throws Exception {
