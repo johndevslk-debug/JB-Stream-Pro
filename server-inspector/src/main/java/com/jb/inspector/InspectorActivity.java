@@ -21,7 +21,7 @@ public class InspectorActivity extends Activity {
     final Runnable refresh=new Runnable(){public void run(){status.setText(AuditService.status);start.setEnabled(!AuditService.running);resume.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.state").exists());stop.setEnabled(AuditService.running);export.setEnabled(!AuditService.running&&new File(getFilesDir(),"audit.jsonl").exists());handler.postDelayed(this,750);}};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);int p=(int)(20*getResources().getDisplayMetrics().density);root.setPadding(p,p,p,p);scroll.addView(root);setContentView(scroll);
-        TextView t=new TextView(this);t.setText("JB MPV Stream Inspector 5.1");t.setTextSize(26);root.addView(t);
+        TextView t=new TextView(this);t.setText("JB Phone Diag 6.0");t.setTextSize(26);root.addView(t);
         TextView info=new TextView(this);info.setText("Authorized MAG/Stalker client configuration audit. CONFIG ONLY is selected by default: handshake and profile only. Exports allowlisted client settings; no account secrets or stream URLs. Other Tamil catalog modes remain optional.");root.addView(info);
         endpoint=edit(root,"Exact approved portal API URL (HTTPS preferred)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);mac=edit(root,"Assigned MAC (XX:XX:XX:XX:XX:XX)",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         budget=edit(root,"Requests per session (10–20000)",InputType.TYPE_CLASS_NUMBER);budget.setText("100");
