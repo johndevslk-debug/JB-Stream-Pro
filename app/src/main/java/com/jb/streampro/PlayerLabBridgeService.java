@@ -12,23 +12,24 @@ import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** User-started, one-request QA bridge. Only approved player controls; no remote UI or shell. */
+/** User-started autonomous QA session, limited to the player's allowlisted operations. */
 public final class PlayerLabBridgeService extends Service {
     private static final String REPO="johndevslk-debug/JB-Stream-Pro-Diagnostics";
     private static final String API="https://api.github.com/repos/"+REPO;
     private static final String CHANNEL="jb_player_lab";
     private static final String STOP="com.jb.streampro.PLAYER_LAB_STOP";
-    private static final long WAIT_MS=300_000;
+    private static final long WAIT_MS=900_000;
+    private static final int MAX_COMMANDS=30;
     private static volatile Slot current;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private Slot owned;
-    private boolean uploading;
-    static final Set<String> COMMANDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("SNAPSHOT","PAUSE","RESUME","SEEK_FORWARD_30","SEEK_BACK_10","NEXT_CHANNEL")));
+    private volatile boolean uploading;
+    static final Set<String> COMMANDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("SNAPSHOT","HOME","CONNECT","OPEN_TAMIL_LIVE","OPEN_SPORTS_LIVE","NEXT_CHANNEL","PREVIOUS_CHANNEL","OPEN_TAMIL_MOVIES","OPEN_TAMIL_4K","OPEN_SPORTS_VOD","OPEN_TAMIL_SHOWS","OPEN_TAMIL_SERIALS","NEXT_MOVIE_PAGE","PLAY_FIRST_MOVIE","PAUSE","RESUME","SEEK_FORWARD_30","SEEK_BACK_10","STOP_PLAYBACK","UI_AUDIT","END_SESSION")));
     static final class Slot {
         final String key;final int issue;final long expiry;
-        volatile String secret,phase="CHECKING",detail="Checking private mailbox…",command="",result="";
-        volatile long reportAt;
+        volatile String secret,phase="CHECKING",detail="Checking private mailbox…",command="",requestId="",result="";
+        final Set<String> seen=new HashSet<>(); volatile int completed; volatile long reportAt,claimedAt;
         Slot(String secret,int issue){byte[] bytes=new byte[12];new SecureRandom().nextBytes(bytes);StringBuilder b=new StringBuilder();
             for(byte x:bytes)b.append(String.format(Locale.ROOT,"%02x",x&255));key=b.toString();this.secret=secret;this.issue=issue;expiry=SystemClock.elapsedRealtime()+WAIT_MS;}
     }
@@ -42,15 +43,16 @@ public final class PlayerLabBridgeService extends Service {
     }
     static synchronized boolean approve(Slot s){
         if(current!=s||!"REQUESTED".equals(s.phase)||SystemClock.elapsedRealtime()>=s.expiry)return false;
-        s.phase="EXECUTING";return true;
+        s.claimedAt=SystemClock.elapsedRealtime();s.phase="EXECUTING";return true;
     }
     static synchronized void complete(Slot s,String result,long delay){
         if(current!=s||!"EXECUTING".equals(s.phase))return;
-        s.result=result;s.reportAt=SystemClock.elapsedRealtime()+Math.min(12_000,Math.max(0,delay));s.phase="REPORT";
+        s.result=result;s.reportAt=SystemClock.elapsedRealtime()+Math.min(18_000,Math.max(0,delay));s.phase="REPORT";
     }
     static synchronized void decline(Slot s){
         if(current==s&&"REQUESTED".equals(s.phase)){s.result="declined";s.reportAt=SystemClock.elapsedRealtime();s.phase="REPORT";}
     }
+    static boolean executing(Slot s){return current==s&&"EXECUTING".equals(s.phase)&&SystemClock.elapsedRealtime()<s.expiry;}
     static synchronized void cancel(Context c){
         Slot s=current;if(!finished(s))finish(s,false,"Player QA stopped locally.");
         c.stopService(new Intent(c,PlayerLabBridgeService.class));
@@ -70,7 +72,7 @@ public final class PlayerLabBridgeService extends Service {
         PendingIntent stop=PendingIntent.getService(this,8722,new Intent(this,PlayerLabBridgeService.class).setAction(STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
         Notification n=b.setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("JB Stream Pro Player QA")
-            .setContentText("One sanitized report or approved playback action • Stop anytime").setContentIntent(openApp)
+            .setContentText("Authorized player QA session • 15 min maximum • Stop anytime").setContentIntent(openApp)
             .setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop QA",stop).build();
         if(Build.VERSION.SDK_INT>=29)startForeground(8721,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);else startForeground(8721,n);
         if(owned!=s){owned=s;uploading=false;worker.submit(()->poll(s));main.post(watchdog);}
@@ -81,6 +83,7 @@ public final class PlayerLabBridgeService extends Service {
         if(current!=s||finished(s)){stopForeground(true);stopSelf();return;}
         long now=SystemClock.elapsedRealtime();
         if(now>=s.expiry+(uploading?15_000:0)){finish(s,false,"QA session expired. Start a new one.");stopForeground(true);stopSelf();return;}
+        if("EXECUTING".equals(s.phase)&&now-s.claimedAt>30_000){complete(s,"timeout",0);}
         if("REPORT".equals(s.phase)&&!uploading&&now>=s.reportAt){uploading=true;worker.submit(()->upload(s));}
         main.postDelayed(this,400);
     }};
@@ -88,39 +91,50 @@ public final class PlayerLabBridgeService extends Service {
         try{
             verifyPrivate(s);JSONObject initial=api(s,"/issues/"+s.issue,null);
             if(initial.has("pull_request")||!"open".equals(initial.optString("state")))throw new IOException("issue");
-            synchronized(PlayerLabBridgeService.class){if(current!=s||finished(s))return;s.phase="WAITING";s.detail="Capture active. Use the player, then share the session code.";}
+            synchronized(PlayerLabBridgeService.class){if(current!=s||finished(s))return;s.phase="WAITING";s.detail="Autonomous QA active. Keep the player visible for controls.";}
             int retries=0;
             while(current==s&&"WAITING".equals(s.phase)&&SystemClock.elapsedRealtime()<s.expiry&&!Thread.currentThread().isInterrupted()){
                 try{
                     verifyPrivate(s);JSONObject item=api(s,"/issues/"+s.issue,null);JSONObject author=item.optJSONObject("user");String body=item.optString("body").trim();
                     String prefix="JB_PLAYER_LAB_REQUEST "+s.key+" ";
                     if(!item.has("pull_request")&&"open".equals(item.optString("state"))&&author!=null&&"johndevslk-debug".equalsIgnoreCase(author.optString("login"))&&body.startsWith(prefix)){
-                        String command=body.substring(prefix.length());
-                        if(COMMANDS.contains(command)){
-                            synchronized(PlayerLabBridgeService.class){if(current!=s||!"WAITING".equals(s.phase)||SystemClock.elapsedRealtime()>=s.expiry)return;
-                                s.command=command;
-                                if("SNAPSHOT".equals(command)){s.result="snapshot";s.reportAt=SystemClock.elapsedRealtime();s.phase="REPORT";}
-                                else{s.detail="Playback request received. Return to the player to approve.";s.phase="REQUESTED";}
-                            }return;
+                        String[] parts=body.substring(prefix.length()).split(" ");
+                        if(parts.length==2&&parts[0].matches("[A-Za-z0-9_-]{1,24}")&&COMMANDS.contains(parts[1])){
+                            synchronized(PlayerLabBridgeService.class){
+                                if(current!=s||!"WAITING".equals(s.phase)||SystemClock.elapsedRealtime()>=s.expiry)return;
+                                if(s.seen.add(parts[0])){
+                                    s.requestId=parts[0];s.command=parts[1];s.result="";
+                                    if("SNAPSHOT".equals(s.command)||"END_SESSION".equals(s.command)){
+                                        s.result="SNAPSHOT".equals(s.command)?"snapshot":"session_ended";s.reportAt=SystemClock.elapsedRealtime();s.phase="REPORT";
+                                    }else{s.detail="Running authorized player test: "+s.command;s.phase="REQUESTED";}
+                                    return;
+                                }
+                            }
                         }
                     }
                     retries=0;
                 }catch(SocketTimeoutException|UnknownHostException e){if(++retries>=3)throw e;}
-                Thread.sleep(5000);
+                Thread.sleep(3000);
             }
-            if(current==s&&"WAITING".equals(s.phase))finish(s,false,"No request received before expiry.");
+            if(current==s&&"WAITING".equals(s.phase))finish(s,false,"QA session expired.");
         }catch(InterruptedException e){Thread.currentThread().interrupt();}
         catch(Exception e){finish(s,false,"Private mailbox unavailable. Check connection and token permissions.");}
     }
     private void upload(Slot s){
+        boolean more=false;
         try{
             if(current!=s||finished(s)||Thread.currentThread().isInterrupted())return;
             verifyPrivate(s);
-            String report="JB_PLAYER_LAB_REPORT "+s.key+"\nCommand: "+s.command+"\nResult: "+s.result+"\n"+IntelligenceLab.remoteSnapshot();
+            String report="JB_PLAYER_LAB_REPORT "+s.key+"\nRequest: "+s.requestId+"\nCommand: "+s.command+"\nResult: "+s.result+"\n"+IntelligenceLab.remoteSnapshot();
             if(current!=s||finished(s)||Thread.currentThread().isInterrupted())return;
             api(s,"/issues/"+s.issue+"/comments",new JSONObject().put("body",report));
-            finish(s,true,"Sanitized player QA report uploaded. Session ended.");
-        }catch(Exception e){finish(s,false,"Player QA report upload failed. Use JB Intelligence Lab to export locally.");}
+            synchronized(PlayerLabBridgeService.class){
+                if(current!=s||finished(s))return;s.completed++;
+                if("END_SESSION".equals(s.command)||s.completed>=MAX_COMMANDS||SystemClock.elapsedRealtime()>=s.expiry)finish(s,true,"QA session completed; "+s.completed+" report(s).");
+                else{s.detail="Report uploaded. Waiting for next test ("+s.completed+"/"+MAX_COMMANDS+").";s.phase="WAITING";more=true;}
+            }
+        }catch(Exception e){finish(s,false,"Player QA report upload failed. Export the local Intelligence Lab report.");}
+        finally{uploading=false;if(more&&current==s&&!finished(s))worker.submit(()->poll(s));}
     }
     private static void verifyPrivate(Slot s)throws Exception{JSONObject repo=api(s,"",null);if(!repo.optBoolean("private")||!REPO.equalsIgnoreCase(repo.optString("full_name")))throw new IOException("private repository required");}
     private static JSONObject api(Slot s,String path,JSONObject body)throws Exception{
