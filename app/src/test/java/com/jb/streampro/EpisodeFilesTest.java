@@ -20,7 +20,7 @@ public class EpisodeFilesTest {
     private static EpisodeFiles.Choice pick(JSONObject... files)throws Exception{
         JSONArray rows=new JSONArray();
         for(JSONObject f:files)rows.put(f);
-        return EpisodeFiles.select("50","60",episode(),new JSONObject().put("data",rows).put("total_items",files.length()));
+        return EpisodeFiles.select("50","60",episode(),new JSONObject().put("data",rows).put("total_items",files.length));
     }
     private static EpisodeLookupFailure rejected(JSONObject... files)throws Exception{
         try{pick(files);throw new AssertionError("accepted invalid episode");}
