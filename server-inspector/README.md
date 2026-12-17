@@ -7,3 +7,7 @@ Use only your provider-approved portal and assigned MAC. Open Stream diagnostics
 
 ## 6.3
 Explicitly labeled Tamil and English live sports samples (remote sample types 7 and 8). Filters ordinary portal-returned rows by sports category/name plus explicit language name or metadata; unknown-language candidates are not included. The report includes only an allowlisted test type and declared language if a recognized code is present, never the raw channel name. Pairing is paused while the screen is away, with an in-memory two-minute expiry and no background playback or polling. Return to the activity to resume; each test still requires local approval. Leaving stops an active test; opening external MPV disconnects. Audio language is declared metadata, not verified speech.
+
+
+## 6.4
+New sample 9: controlled Tamil channel switch, using two distinct authorized catalogue entries, 25 seconds per channel. A single on-device approval describes the entire test. First player is released before resolving the second link. A single ordinary portal session is retained in memory only until the second link resolution and is cleared on completion or cancellation. No simultaneous streams, no retries or attempts to bypass a denied session. Redacted result tracks first/second startup, reuse result, transition latency and HTTP request timings. Results describe short-session reuse, not the full session-expiry lifetime or network-reconnection policy. Configuration is validated before launching the stream screen.
