@@ -1,0 +1,53 @@
+name: Authorized IPTV live QA (Android TV)
+on:
+  push:
+    branches: ['fix/pearl-white-ui-dec16']
+    paths: ['.github/workflows/authorized-live-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: authorized-iptv-live-qa
+  cancel-in-progress: false
+jobs:
+  authorized-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test authorized subscription once
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          IPTV_PORTAL_URL: ${{ secrets.IPTV_PORTAL_URL }}
+          IPTV_MAC_ID: ${{ secrets.IPTV_MAC_ID }}
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash .github/scripts/authorized-live-qa.sh
+      - name: Upload sanitized results only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Authorized-IPTV-QA
+          path: live-qa-results/
+          if-no-files-found: warn
+          retention-days: 7

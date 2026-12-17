@@ -1,7 +1,7 @@
 name: Build Android prototype
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/pearl-white-ui-dec16']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,9 +20,71 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle --no-daemon assembleDebug
+      - run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: JB-Stream-Pro-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JB-Stream-Pro-instrumentation
+          path: app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+  auto-qa:
+    name: Auto QA - ${{ matrix.device }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: phone-portrait
+            api: 34
+            target: google_apis
+          - device: phone-landscape
+            api: 34
+            target: google_apis
+          - device: tv-1080p
+            api: 34
+            target: android-tv
+            arch: x86
+          - device: tv-4k
+            api: 34
+            target: android-tv
+            arch: x86
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: JB-Stream-Pro-debug
+          path: app/build/outputs/apk/debug
+      - uses: actions/download-artifact@v4
+        with:
+          name: JB-Stream-Pro-instrumentation
+          path: app/build/outputs/apk/androidTest/debug
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Ensure video fixture generator
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Start emulator and run UI checks
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch || 'x86_64' }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash .github/scripts/auto-qa.sh ${{ matrix.device }}
+      - name: Upload QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: QA-${{ matrix.device }}
+          path: qa-results/
+          if-no-files-found: warn
+          retention-days: 14
