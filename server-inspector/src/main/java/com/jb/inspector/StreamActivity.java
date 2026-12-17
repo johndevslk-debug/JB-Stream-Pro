@@ -42,7 +42,7 @@ public class StreamActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(24,24,24,24);scroll.addView(root);setContentView(scroll);
-        TextView title=new TextView(this);title.setText("JB Phone Diag 6.0");title.setTextSize(24);root.addView(title);
+        TextView title=new TextView(this);title.setText("JB Phone Diag 6.1");title.setTextSize(24);root.addView(title);
         TextView note=new TextView(this);note.setText("Test with ExoPlayer or official mpv-android installed separately. MPV runs outside this app; exit MPV to record its result. The inspector never exports stream URLs. Only use streams your provider allows in external players.");root.addView(note);
         sample=new Spinner(this);sample.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Tamil live channel sample","Tamil movie sample","Tamil episode sample","Direct authorized stream URL","Tamil 4K movie category","Uninterrupted Tamil live stability","Targeted Tamil movie (keyword)"}));root.addView(sample);
         mpvMode=new CheckBox(this);mpvMode.setText("Use external MPV player (installed separately)");mpvMode.setChecked(true);root.addView(mpvMode);
