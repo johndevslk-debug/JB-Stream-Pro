@@ -19,6 +19,7 @@ import java.util.concurrent.*;
 public class MainActivity extends Activity {
     private LinearLayout root; private EditText portal,mac,search,direct;
     private ChannelHealthCheck healthScan;
+    private PlayerLabBridgeService.Slot remoteHealthSlot;
     private final ArrayList<ChannelHealthCheck.Row> healthRows=new ArrayList<>();
     private final android.os.Handler playerQaUi=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable playerQaTick=new Runnable(){@Override public void run(){observePlayerQa();}};
@@ -694,15 +695,17 @@ public class MainActivity extends Activity {
         String safe=text==null?"":text.replace("\r"," ").replace("\n"," ").replaceAll("(?i)https?://\\S+","[redacted URL]").replaceAll("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}","[redacted MAC]");
         if(!safe.isEmpty()&&"=+-@\t".indexOf(safe.charAt(0))>=0)safe="'"+safe;return "\""+safe.replace("\"","\"\"")+"\"";
     }
-    private void persistHealthReport(){
-        java.io.File file=healthReportFile();java.io.File dir=file.getParentFile();if(dir==null||(!dir.isDirectory()&&!dir.mkdirs()))return;
-        android.util.AtomicFile atomic=new android.util.AtomicFile(file);java.io.FileOutputStream out=null;
-        try{out=atomic.startWrite();StringBuilder csv=new StringBuilder("provider_channel_id,listed_channel,provider_genre,provider_language,test_utc,stage,playback_result,http_status,width,height,ready_ms,first_frame,audio_language_tags,selected_audio_tag,audio_codec,video_codec,buffer_events_including_startup,buffer_ms_including_startup,possible_duplicate_of_id_or_name,manual_language_review,manual_channel_review,observed_language,observed_channel\n");
+    private String healthReportCsv(){StringBuilder csv=new StringBuilder("provider_channel_id,listed_channel,provider_genre,provider_language,test_utc,stage,playback_result,http_status,width,height,ready_ms,first_frame,audio_language_tags,selected_audio_tag,audio_codec,video_codec,buffer_events_including_startup,buffer_ms_including_startup,possible_duplicate_of_id_or_name,manual_language_review,manual_channel_review,observed_language,observed_channel\n");
             for(ChannelHealthCheck.Row row:healthRows){
                 String[] values={row.id,row.name,row.genre,row.declaredLanguage,row.testTime,row.stage,row.result,row.http<0?"":Integer.toString(row.http),Integer.toString(row.width),Integer.toString(row.height),row.readyMs<0?"":Long.toString(row.readyMs),Boolean.toString(row.firstFrame),row.audioTags,row.selectedAudio,row.audioCodec,row.videoCodec,Integer.toString(row.buffers),Long.toString(row.bufferMs),row.duplicateCandidate,row.languageReview,row.channelReview,row.observedLanguage,row.observedChannel};
                 for(int i=0;i<values.length;i++){if(i>0)csv.append(',');csv.append(healthCsv(values[i]));}csv.append('\n');
             }
-            out.write(csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));atomic.finishWrite(out);
+        return csv.toString();
+    }
+    private void persistHealthReport(){
+        java.io.File file=healthReportFile();java.io.File dir=file.getParentFile();if(dir==null||(!dir.isDirectory()&&!dir.mkdirs()))return;
+        android.util.AtomicFile atomic=new android.util.AtomicFile(file);java.io.FileOutputStream out=null;
+        try{out=atomic.startWrite();out.write(healthReportCsv().getBytes(java.nio.charset.StandardCharsets.UTF_8));atomic.finishWrite(out);
         }catch(Exception e){if(out!=null)atomic.failWrite(out);status.setText("Could not save health report.");}
     }
     private void shareChannelHealth(){
@@ -748,16 +751,16 @@ public class MainActivity extends Activity {
         Button share=button("Share server audit CSV");add(body,share);share.setEnabled(healthReportFile().isFile());share.setOnClickListener(v->shareChannelHealth());
         LinearLayout recent=column();body.addView(recent);action(body,"Back to Settings",()->showPage("Settings"));
         java.util.function.Consumer<Boolean> start=sampleOnly->{
-            if(client==null||all.isEmpty()||requestBusy||!httpPlaybackAccepted){status.setText("Connect your authorized portal with network consent and wait for active requests.");return;}
-            if(!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek())){status.setText("Stop autonomous Player QA before a health scan.");return;}
+            final PlayerLabBridgeService.Slot requested=remoteHealthSlot;
+            final boolean remote=requested!=null&&requested.auditOnly&&PlayerLabBridgeService.auditTimeRemaining(requested);
+            if(client==null||all.isEmpty()||requestBusy||!httpPlaybackAccepted){status.setText("Connect your authorized portal with network consent and wait for active requests.");if(remote){PlayerLabBridgeService.completeAudit(requested,"portal_not_ready","");remoteHealthSlot=null;}return;}
+            if(!remote&&!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek())){status.setText("Stop autonomous Player QA before a local health scan.");return;}
             List<PortalClient.Channel> selected=new ArrayList<>();
             if(sampleOnly&&all.size()>7){for(int i=0;i<7;i++)selected.add(all.get((int)Math.round(i*(all.size()-1)/6d)));}else selected.addAll(all);
             if(healthScan!=null&&healthScan.running())return;
-            final boolean reviewEnabled=manual.isChecked();
-            new android.app.AlertDialog.Builder(this).setTitle("Authorize channel audit?")
-              .setMessage("Only continue if you are authorized to test these "+selected.size()+" subscriber streams and your provider permits bulk availability checks. The app uses its existing session, one playback at a time, no retries; stops for access denial or rate limiting. Keep this screen visible. Review only what you observe and do not enter credentials or URLs. Unknown matches stay unverified. No media recordings are exported.")
-              .setNegativeButton("Cancel",null).setPositiveButton("Start authorized check",(d,w)->{
-                 if(!"Channel Health".equals(screen)||client==null||!foreground)return;
+            final boolean reviewEnabled=!remote&&manual.isChecked();
+            Runnable launchAudit=()->{
+                 if(!"Channel Health".equals(screen)||client==null||!foreground||(remote&&!PlayerLabBridgeService.auditTimeRemaining(requested))){if(remote){PlayerLabBridgeService.completeAudit(requested,"not_started","");remoteHealthSlot=null;}return;}
                  healthRows.clear();persistHealthReport();recent.removeAllViews();sample.setEnabled(false);full.setEnabled(false);manual.setEnabled(false);stop.setEnabled(true);share.setEnabled(false);preview.setVisibility(View.VISIBLE);status.setText("");
                  healthScan=new ChannelHealthCheck(this,client,selected,preview,reviewEnabled,new ChannelHealthCheck.Callback(){
                      @Override public void onReview(int token,String name,String declaredLanguage,String audioTags,String duplicateCandidate){
@@ -772,11 +775,18 @@ public class MainActivity extends Activity {
                          totals.setText("Tested "+completed+" / "+total+" | Playable "+good+" | Unavailable "+unavailable+" | Denied / limited "+denied+" | Other "+other+"\nReviewed matches "+confirmed+" | Reported mismatches "+wrong+" | Possible duplicate links "+dupes);
                          TextView result=text(row.name+" — "+row.result+(row.http>0?" (HTTP "+row.http+")":"")+(row.readyMs>=0?" · "+row.readyMs+" ms":"")+(row.duplicateCandidate.isEmpty()?"":" • possible same link")+(("MISMATCH".equals(row.languageReview)||"MISMATCH".equals(row.channelReview))?" • content mismatch":""),13);result.setTextColor("PLAYABLE".equals(row.result)?0xff71e4aa:0xffffc98b);add(recent,result);if(recent.getChildCount()>8)recent.removeViewAt(0);
                      }
-                     @Override public void onFinish(String message){progress.setText(message);reviewToken[0]=-1;review.setVisibility(View.GONE);preview.setVisibility(View.GONE);sample.setEnabled(true);full.setEnabled(true);manual.setEnabled(true);stop.setEnabled(false);share.setEnabled(healthReportFile().isFile());}
+                     @Override public void onFinish(String message){progress.setText(message);reviewToken[0]=-1;review.setVisibility(View.GONE);preview.setVisibility(View.GONE);sample.setEnabled(true);full.setEnabled(true);manual.setEnabled(true);stop.setEnabled(false);share.setEnabled(healthReportFile().isFile());
+                         if(remote&&remoteHealthSlot==requested){remoteHealthSlot=null;String summary="tested="+healthRows.size()+"/"+selected.size()+"; "+(healthRows.size()==selected.size()?"all_selected_tested":"partial")+"; "+message;PlayerLabBridgeService.completeAudit(requested,summary,healthReportCsv());}
+                     }
                  });healthScan.start();
-              }).show();
+            };
+            if(remote){progress.setText("Authorized remote channel audit starting…");launchAudit.run();}
+            else new android.app.AlertDialog.Builder(this).setTitle("Authorize channel audit?")
+              .setMessage("Only continue if authorized to test these "+selected.size()+" subscriber streams and your provider permits bulk availability checks. One playback at a time, no retries; stops for access denial or rate limiting. Keep screen visible. Unknown matches stay unverified. No media recordings are exported.")
+              .setNegativeButton("Cancel",null).setPositiveButton("Start authorized check",(d,w)->launchAudit.run()).show();
         };
         sample.setOnClickListener(v->start.accept(true));full.setOnClickListener(v->start.accept(false));stop.setOnClickListener(v->{if(healthScan!=null)healthScan.stop();});
+        if(remoteHealthSlot!=null&&PlayerLabBridgeService.auditTimeRemaining(remoteHealthSlot))start.accept("START_AUDIT_SAMPLE".equals(remoteHealthSlot.command));
     }
     private void showPlayerQa(){
         PlayerLabBridgeService.Slot active=PlayerLabBridgeService.peek();
@@ -786,10 +796,12 @@ public class MainActivity extends Activity {
         if(active!=null){TextView previous=text(active.detail,13);previous.setTextColor(MUTED);add(body,previous);}
         EditText issueNumber=new EditText(this);issueNumber.setHint("Private issue number");issueNumber.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);issueNumber.setText("1");issueNumber.setSingleLine(true);issueNumber.setSaveEnabled(false);add(body,issueNumber);
         EditText secret=new EditText(this);secret.setHint("Fine-grained GitHub token (not saved)");secret.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);secret.setSingleLine(true);secret.setSaveEnabled(false);add(body,secret);
-        android.app.AlertDialog d=new android.app.AlertDialog.Builder(this).setTitle("Player QA / ChatGPT").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Authorize autonomous QA",(dialog,which)->{
+        CheckBox audit=new CheckBox(this);audit.setText("Authorize one remote channel audit instead (up to 55 minutes). I have provider permission for paced checks of my selected Tamil and sports streams. Send sanitized channel IDs and technical outcomes to the private QA issue. No audio/video recordings.");audit.setTextColor(FG);audit.setButtonTintList(ColorStateList.valueOf(0xffb6d9f4));add(body,audit);
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        android.app.AlertDialog d=new android.app.AlertDialog.Builder(this).setTitle("Player QA / ChatGPT").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Authorize session",(dialog,which)->{
             String token=secret.getText().toString().trim();secret.setText("");
             try{int number=Integer.parseInt(issueNumber.getText().toString().trim());if(number<1||!token.startsWith("github_pat_")||token.length()>512)throw new IllegalArgumentException();
-                PlayerLabBridgeService.Slot slot=PlayerLabBridgeService.launch(this,number,token);
+                PlayerLabBridgeService.Slot slot=PlayerLabBridgeService.launch(this,number,token,audit.isChecked());
                 playerQaUi.removeCallbacks(playerQaTick);playerQaUi.post(playerQaTick);showPlayerQaCode(slot);
             }catch(IllegalArgumentException e){Toast.makeText(this,"Enter a private issue number and fine-grained token.",Toast.LENGTH_LONG).show();}
             catch(RuntimeException e){Toast.makeText(this,"Could not start player QA.",Toast.LENGTH_LONG).show();}
@@ -798,7 +810,7 @@ public class MainActivity extends Activity {
         d.show();if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     private void showPlayerQaCode(PlayerLabBridgeService.Slot slot){
-        String message="Session code: "+slot.key+"\nPrivate issue #"+slot.issue+"\n"+slot.detail+"\n\nCopy the code and share it with ChatGPT. Keep JB Stream Pro visible (ChatGPT pop-up works). Authorized controls run automatically within the player. Stop QA at any time.";
+        String message="Session code: "+slot.key+"\nPrivate issue #"+slot.issue+"\n"+slot.detail+"\n\n"+(slot.auditOnly?"Share this code within five minutes. One authorized technical scan; up to 55 minutes. Keep the player visible until the private issue receives the report. Stop anytime.":"Copy the code and share it with ChatGPT. Keep JB Stream Pro visible (ChatGPT pop-up works). Authorized controls run automatically within the player. Stop QA at any time.");
         new android.app.AlertDialog.Builder(this).setTitle("Player QA connection").setMessage(message)
             .setPositiveButton("Copy code",(d,w)->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Player QA session",slot.key));Toast.makeText(this,"QA code copied. Use the player normally.",Toast.LENGTH_LONG).show();})
             .setNeutralButton("Stop QA",(d,w)->{PlayerLabBridgeService.cancel(this);status.setText("Player QA stopped.");}).setNegativeButton("Close",null).show();
@@ -806,6 +818,7 @@ public class MainActivity extends Activity {
 
     private void observePlayerQa(){
         PlayerLabBridgeService.Slot slot=PlayerLabBridgeService.peek();
+        if(remoteHealthSlot!=null&&!PlayerLabBridgeService.auditTimeRemaining(remoteHealthSlot)){if(healthScan!=null&&healthScan.running())healthScan.stop();else remoteHealthSlot=null;}
         if(!foreground||isFinishing()||isDestroyed()||PlayerLabBridgeService.finished(slot))return;
         if("REQUESTED".equals(slot.phase)&&!"Activation".equals(screen)&&!"Portals".equals(screen))runPlayerQaAction(slot);
         playerQaUi.postDelayed(playerQaTick,600);
@@ -818,7 +831,10 @@ public class MainActivity extends Activity {
         if(!foreground||!PlayerLabBridgeService.approve(slot))return;
         String command=slot.command,result="not_available";long delay=1000;
         try{
-            if("UI_AUDIT".equals(command)){auditPlayerUi();result="accepted";}
+            if(slot.auditOnly&&("START_CHANNEL_AUDIT".equals(command)||"START_AUDIT_SAMPLE".equals(command))){
+                if(client==null||requestBusy||!httpPlaybackAccepted||healthSelected().isEmpty()||(healthScan!=null&&healthScan.running())){PlayerLabBridgeService.completeAudit(slot,"portal_not_ready_or_busy","");return;}
+                remoteHealthSlot=slot;showPage("Channel Health");return;
+            }else if("UI_AUDIT".equals(command)){auditPlayerUi();result="accepted";}
             else if("HOME".equals(command)){showPage("Home");result="accepted";delay=1800;}
             else if("CONNECT".equals(command)){
                 if(requestBusy)result="busy";
@@ -851,7 +867,7 @@ public class MainActivity extends Activity {
                     else if(tvBrowsing&&selected!=null&&filtered.size()>1&&("TV".equals(screen)||"Favorite".equals(screen))){switchChannel("NEXT_CHANNEL".equals(command)?1:-1);result="accepted";delay=10000;}
                 }
             }
-        }catch(RuntimeException e){result="failed";}
+        }catch(RuntimeException e){result="failed";if(slot.auditOnly){remoteHealthSlot=null;PlayerLabBridgeService.completeAudit(slot,"start_failed","");return;}}
         finishPlayerQa(slot,result,delay);
     }
     private void openQaCategory(PlayerLabBridgeService.Slot slot){
