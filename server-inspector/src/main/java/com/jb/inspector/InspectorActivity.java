@@ -57,6 +57,8 @@ public class InspectorActivity extends Activity {
     /** Reusable, independent read-only API collector; no media playback or access-control workarounds. */
     static final class Collector {
         interface Progress {void update(String s);}
+        interface RequestTiming {void record(String type,String action,int status,long elapsed,long bytes,Object data);}
+        RequestTiming timing;
         static final Set<String> VALUES=new HashSet<>(Arrays.asList("id","movie_id","season_id","episode_id","episode_number","season_number","number","name","title","category","category_id","genre_id","tv_genre_id","genre","genres_str","is_series","year","language","languages","audio_language","audio_languages","lang","language_name","country","hd","archive","tv_archive_duration","added","added_at","date_added","created_at","time","duration","runtime","director","directors","actors","cast","release_date","age_rating","rating","rating_imdb","start_timestamp","stop_timestamp","total_items","max_page_items","page_size","items_per_page","limit","last_page","max_page","series","description","plot"));
         static final Set<String> STRUCT=new HashSet<>(Arrays.asList("data","items","episodes","seasons","results","result","episode","season","series"));
         final URI uri; final String mac; final int max; final AtomicBoolean stop; final Progress progress;
@@ -86,17 +88,19 @@ public class InspectorActivity extends Activity {
             c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","JB-Stream-Pro/0.1");
             c.setRequestProperty("Cookie","mac="+enc(mac)+"; stb_lang=en; timezone=America%2FToronto");
             if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);
+            int observedStatus=0;long observedBytes=0;Object observedData=null;
             try{
-                int code=c.getResponseCode();
+                int code=c.getResponseCode();observedStatus=code;
                 if(code!=200){errors++;if(report)line(obj("kind","http_error","type",type,"action",action,"status",code));
                     if(code==401||code==403||code==429||code>=500||(code>=300&&code<400))throw new End("HTTP "+code+" during "+type+"."+action+"; "+(code==401||code==403?"verify assigned profile with provider":code==429?"rate limit; stop and retry later":code>=500?"portal server error":"portal redirected; verify the exact approved API URL"));
                     throw new End("HTTP "+code+" during "+type+"."+action+"; verify the approved portal endpoint");}
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                try(InputStream in=c.getInputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(stop.get())throw new End("Cancelled");bytes.write(b,0,n);if(bytes.size()>20_000_000)throw new End("Response limit reached");}}
+                try(InputStream in=c.getInputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(stop.get())throw new End("Cancelled");bytes.write(b,0,n);observedBytes=bytes.size();if(bytes.size()>20_000_000)throw new End("Response limit reached");}}
                 Object data;try{data=new JSONObject(bytes.toString("UTF-8")).get("js");}catch(JSONException ex){throw new End("Invalid portal JSON during "+type+"."+action+"; verify API URL");}
+                observedData=data;
                 if(report)line(obj("kind","response","type",type,"action",action,"status",code,"ms",android.os.SystemClock.elapsedRealtime()-t,"bytes",bytes.size(),"shape",shape(data,0)));
                 return data;
-            }catch(End e){throw e;}catch(java.net.UnknownHostException e){throw new End("DNS lookup failed during "+type+"."+action);}catch(java.net.SocketTimeoutException e){throw new End("Network timeout during "+type+"."+action);}catch(javax.net.ssl.SSLException e){throw new End("TLS certificate or handshake failed during "+type+"."+action);}catch(java.net.ConnectException e){throw new End("Connection refused or unreachable during "+type+"."+action);}catch(IOException e){throw new End("Network I/O failure during "+type+"."+action+" ("+e.getClass().getSimpleName()+")");}finally{c.disconnect();}
+            }catch(End e){throw e;}catch(java.net.UnknownHostException e){throw new End("DNS lookup failed during "+type+"."+action);}catch(java.net.SocketTimeoutException e){throw new End("Network timeout during "+type+"."+action);}catch(javax.net.ssl.SSLException e){throw new End("TLS certificate or handshake failed during "+type+"."+action);}catch(java.net.ConnectException e){throw new End("Connection refused or unreachable during "+type+"."+action);}catch(IOException e){throw new End("Network I/O failure during "+type+"."+action+" ("+e.getClass().getSimpleName()+")");}finally{c.disconnect();if(timing!=null)try{timing.record(type,action,observedStatus,android.os.SystemClock.elapsedRealtime()-t,observedBytes,observedData);}catch(RuntimeException ignored){}}
         }
         // Only explicitly approved, non-secret client settings are exported.
         static JSONObject publicCapabilities(Object p)throws JSONException{
