@@ -37,14 +37,16 @@ public class StreamActivity extends Activity {
     final int[][] plan={{5,1,2},{5,2,2},{4,1,3},{4,2,3},{4,3,3},{1,2,3},{2,2,3}};
     String suiteId="";
     final Runnable tick=new Runnable(){public void run(){if(!busy||!playingWindow)return;long elapsed=(SystemClock.elapsedRealtime()-started)/1000;status.setText((suite?"Auto "+(suitePos+1)+"/"+plan.length+" · ":"")+"Playback "+elapsed+" / "+testSeconds+" s · non-seek stalls "+stalls);h.postDelayed(this,1000);}};
-    final Runnable timeout=()->finishTest("sample time limit reached");
+    static final class SwitchPlan {volatile InspectorActivity.Collector collector;volatile String nextCommand="";int phase=1;long switchStarted;boolean allow;SwitchPlan(boolean allow){this.allow=allow;}void clear(){if(collector!=null)collector.token=null;collector=null;nextCommand="";}}
+    SwitchPlan switchPlan;
+    final Runnable timeout=()->{if(switchPlan!=null&&switchPlan.phase==1&&firstFrame&&readyAt>0)advanceSwitch();else finishTest("sample time limit reached");};
     static void put(JSONObject o,String k,Object v){try{o.put(k,v);}catch(JSONException ignored){}}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(24,24,24,24);scroll.addView(root);setContentView(scroll);
-        TextView title=new TextView(this);title.setText("JB Phone Diag 6.3");title.setTextSize(24);root.addView(title);
+        TextView title=new TextView(this);title.setText("JB Phone Diag 6.4");title.setTextSize(24);root.addView(title);
         TextView note=new TextView(this);note.setText("Test with ExoPlayer or official mpv-android installed separately. MPV runs outside this app; exit MPV to record its result. The inspector never exports stream URLs. Only use streams your provider allows in external players.");root.addView(note);
-        sample=new Spinner(this);sample.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Tamil live channel sample","Tamil movie sample","Tamil episode sample","Direct authorized stream URL","Tamil 4K movie category","Uninterrupted Tamil live stability","Targeted Tamil movie (keyword)","Tamil sports live","English sports live"}));root.addView(sample);
+        sample=new Spinner(this);sample.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Tamil live channel sample","Tamil movie sample","Tamil episode sample","Direct authorized stream URL","Tamil 4K movie category","Uninterrupted Tamil live stability","Targeted Tamil movie (keyword)","Tamil sports live","English sports live","Tamil channel switch (same session)"}));root.addView(sample);
         mpvMode=new CheckBox(this);mpvMode.setText("Use external MPV player (installed separately)");mpvMode.setChecked(true);root.addView(mpvMode);
         Button getMpv=button(root,"GET OFFICIAL MPV ANDROID");getMpv.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/mpv-android/mpv-android/releases")));}catch(Exception e){status.setText("Open github.com/mpv-android/mpv-android/releases in your browser.");}});
         keyword=new EditText(this);keyword.setSingleLine(true);keyword.setHint("Optional channel/title/category keyword; required for targeted movie");root.addView(keyword);
@@ -69,14 +71,14 @@ public class StreamActivity extends Activity {
     void nextSuite(){if(!suite||closed)return;if(suitePos>=plan.length){suite=false;status.setText("Automatic suite complete. Export all stream samples.");controls(false);return;}int[] p=plan[suitePos];sample.setSelection(p[0]);index.setText(String.valueOf(p[1]));page.setText("1");keyword.setText("");length.setSelection(p[2]);begin();}
     void begin(){
         if(busy||AuditService.running){status.setText("Stop the catalog scan first.");return;}
-        external=!suite&&mpvMode.isChecked();externalPending=false;final int kind=sample.getSelectedItemPosition();final String entered=direct.getText().toString().trim();final boolean allow=clear.isChecked();final String query=keyword.getText().toString().trim().toLowerCase(Locale.ROOT);final int pick,p;try{pick=Integer.parseInt(index.getText().toString());p=Integer.parseInt(page.getText().toString());if(pick<1||pick>100||p<1||p>100)throw new Exception();}catch(Exception e){status.setText("Enter sample number and VOD page between 1 and 100.");return;}if(kind==6&&query.isEmpty()){status.setText("Enter a title or format keyword, for example HEVC, Atmos, HDR or Dolby.");return;}stability=kind==5;testSeconds=new int[]{60,120,180,30}[length.getSelectedItemPosition()];if(stability&&testSeconds<120)testSeconds=120;resolveStarted=SystemClock.elapsedRealtime();
-        final AtomicBoolean job=new AtomicBoolean();cancel=job;busy=true;report=new JSONObject();put(report,"format_version",63);if(suite){put(report,"suite_id",suiteId);put(report,"suite_sample_number",suitePos+1);put(report,"suite_total",plan.length);}put(report,"timestamp_ms",System.currentTimeMillis());put(report,"sample_type",new String[]{"live","movie","episode","direct","4k_category","live_stability","targeted_movie","tamil_sports","english_sports"}[kind]);put(report,"engine",external?"mpv-android external":"Media3 1.5.1");put(report,"mag_model_mode","reported_assigned_profile");put(report,"android_sdk",android.os.Build.VERSION.SDK_INT);if(!external)put(report,"test_seconds",testSeconds);else put(report,"metric_note","MPV activity result and reported position/duration only; no automatic first-frame, buffer or codec metrics.");put(report,"sample_index",pick);put(report,"vod_page",p);put(report,"uninterrupted_test",stability);
+        external=!suite&&mpvMode.isChecked();externalPending=false;final int kind=sample.getSelectedItemPosition();final String entered=direct.getText().toString().trim();final boolean allow=clear.isChecked();final String query=keyword.getText().toString().trim().toLowerCase(Locale.ROOT);final int pick,p;try{pick=Integer.parseInt(index.getText().toString());p=Integer.parseInt(page.getText().toString());if(pick<1||pick>100||p<1||p>100)throw new Exception();}catch(Exception e){status.setText("Enter sample number and VOD page between 1 and 100.");return;}if(kind==6&&query.isEmpty()){status.setText("Enter a title or format keyword, for example HEVC, Atmos, HDR or Dolby.");return;}if(kind==9&&external){status.setText("Uncheck external MPV for the controlled channel-switch test.");return;}stability=kind==5||kind==9;testSeconds=new int[]{60,120,180,30}[length.getSelectedItemPosition()];if(kind==5&&testSeconds<120)testSeconds=120;if(kind==9)testSeconds=25;resolveStarted=SystemClock.elapsedRealtime();
+        final AtomicBoolean job=new AtomicBoolean();final SwitchPlan sw=kind==9?new SwitchPlan(allow):null;switchPlan=sw;cancel=job;busy=true;report=new JSONObject();put(report,"format_version",64);if(suite){put(report,"suite_id",suiteId);put(report,"suite_sample_number",suitePos+1);put(report,"suite_total",plan.length);}put(report,"timestamp_ms",System.currentTimeMillis());put(report,"sample_type",new String[]{"live","movie","episode","direct","4k_category","live_stability","targeted_movie","tamil_sports","english_sports","channel_switch"}[kind]);put(report,"engine",external?"mpv-android external":"Media3 1.5.1");put(report,"mag_model_mode","reported_assigned_profile");put(report,"android_sdk",android.os.Build.VERSION.SDK_INT);if(!external)put(report,"test_seconds",kind==9?50:testSeconds);else put(report,"metric_note","MPV activity result and reported position/duration only; no automatic first-frame, buffer or codec metrics.");put(report,"sample_index",pick);put(report,"vod_page",p);put(report,"uninterrupted_test",stability);if(sw!=null)put(report,"channel_window_seconds",25);
         lastHttpStatus=0;playingWindow=false;readyAt=bufferAt=bufferMs=bytes=drops=seekAt=seekTarget=0;stalls=0;seekStalls=0;seekBufferMs=0;bufferingForSeek=false;firstFrame=false;
         controls(true);status.setText((suite?"Auto "+(suitePos+1)+"/"+plan.length+" · ":"")+"Resolving authorized sample…");
         new Thread(()->{
             final JSONArray timings=new JSONArray();final JSONObject portal=new JSONObject();
             try{
-                JSONObject selected=new JSONObject();String url=kind==3?entered:resolveSample(kind,allow,job,query,pick,p,selected,timings,portal);
+                JSONObject selected=new JSONObject();String url=kind==3?entered:resolveSample(kind,allow,job,query,pick,p,selected,timings,portal,sw);
                 URI u=new URI(url);String scheme=u.getScheme();
                 if(u.getHost()==null||u.getUserInfo()!=null||!("https".equalsIgnoreCase(scheme)||(allow&&"http".equalsIgnoreCase(scheme))))throw new IOException("Unsupported stream");
                 String path=u.getPath()==null?"":u.getPath().toLowerCase(Locale.ROOT);
@@ -87,7 +89,7 @@ public class StreamActivity extends Activity {
             }catch(Exception ex){h.post(()->{if(!closed&&busy&&cancel==job&&!job.get()){put(report,"resolve_ms",SystemClock.elapsedRealtime()-resolveStarted);put(report,"request_timings",timings);put(report,"portal_capabilities",portal);put(report,"resolve_error_type",ex.getClass().getSimpleName());if(ex instanceof InspectorActivity.Collector.End){String msg=ex.getMessage();if(msg!=null&&(msg.contains("HTTP 401")||msg.contains("HTTP 403")||msg.contains("HTTP 429")))suite=false;}finishTest(ex instanceof InspectorActivity.Collector.End?ex.getMessage():"No matching authorized sample or resolution failed. Change keyword/sample/page or use direct URL.");}});}
         },"jb-resolve").start();
     }
-    String resolveSample(int kind,boolean allow,AtomicBoolean job,String query,int pick,int pageNumber,JSONObject selected,JSONArray timings,JSONObject portal)throws Exception{
+    String resolveSample(int kind,boolean allow,AtomicBoolean job,String query,int pick,int pageNumber,JSONObject selected,JSONArray timings,JSONObject portal,SwitchPlan sw)throws Exception{
         String endpoint=getIntent().getStringExtra("url"),mac=getIntent().getStringExtra("mac");
         InspectorActivity.Collector c=new InspectorActivity.Collector(endpoint,mac,40,allow,job,s->{});
         c.wifiOnly=getIntent().getBooleanExtra("wifi",true);c.context=this;
@@ -97,12 +99,12 @@ public class StreamActivity extends Activity {
         c.token=((JSONObject)hs).optString("token","");if(c.token.isEmpty()||c.token.indexOf('\n')>=0||c.token.indexOf('\r')>=0)throw new IOException();
         try{
             Object profile=c.request("stb","get_profile","",false);JSONObject caps=InspectorActivity.Collector.publicCapabilities(profile);for(String key:new String[]{"hd","enable_tv_archive","enable_timeshift","enable_vod","enable_epg","max_page_items","page_size","hls_fast_start","playback_buffer_size","playback_buffer_bytes","enable_buffering_indication","tv_playback_retry_limit","fading_tv_retry_timeout","keep_alive","playback_limit","ts_enabled","ts_buffer_use"}){Object value=caps.opt(key);if(value instanceof Number||value instanceof Boolean)put(portal,key,value);else if(value instanceof String){String v=((String)value).toLowerCase(Locale.ROOT);if(v.matches("[0-9]{1,12}"))put(portal,key,Long.parseLong(v));else if(Arrays.asList("true","yes","on","enabled","false","no","off","disabled").contains(v))put(portal,key,Arrays.asList("true","yes","on","enabled").contains(v));}}String model="unknown";if(profile instanceof JSONObject){JSONObject p=(JSONObject)profile;for(String key:new String[]{"stb_type","stb_model","model","device_model"}){String v=p.optString(key,"").trim().toUpperCase(Locale.ROOT);if(v.matches("MAG[0-9]{3,4}[A-Z0-9._-]{0,12}")){model=v;break;}}}put(selected,"reported_mag_model",model);
-            boolean sports=kind==7||kind==8;boolean live=kind==0||kind==5||sports;String command="",type=live?"itv":"vod";int matches=0;
+            boolean sports=kind==7||kind==8;boolean live=kind==0||kind==5||sports||kind==9;String command="",type=live?"itv":"vod";int matches=0;String secondCommand="";
             if(live){
                 HashSet<String> ids=new HashSet<>(),sportsIds=new HashSet<>();JSONArray g=InspectorActivity.Collector.rows(c.request("itv","get_genres","",false));
                 for(int i=0;g!=null&&i<g.length();i++){JSONObject x=g.optJSONObject(i);if(x!=null){String gid=InspectorActivity.Collector.id(x,"id");if(InspectorActivity.Collector.tamil(x))ids.add(gid);if(sportLabel(x.optString("title",x.optString("name",""))))sportsIds.add(gid);}}
                 JSONArray a=InspectorActivity.Collector.rows(c.request("itv","get_all_channels","",false));
-                for(int i=0;a!=null&&i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x==null)continue;String gid=InspectorActivity.Collector.id(x,"tv_genre_id","genre_id");if(sports?((!gid.isEmpty()&&sportsIds.contains(gid)||sportLabel(x.optString("name",x.optString("title",""))))&&explicitLanguage(x,kind==7)):((!gid.isEmpty()&&ids.contains(gid))||InspectorActivity.Collector.tamil(x)||x.optString("language","").matches("(?i)ta|tam|tamil|தமிழ்"))){if(!matchesKeyword(x,"",query)||cmd(x).isEmpty())continue;if(++matches==pick){command=cmd(x);describe(selected,x,"");break;}}}
+                for(int i=0;a!=null&&i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x==null)continue;String gid=InspectorActivity.Collector.id(x,"tv_genre_id","genre_id");if(sports?((!gid.isEmpty()&&sportsIds.contains(gid)||sportLabel(x.optString("name",x.optString("title",""))))&&explicitLanguage(x,kind==7)):((!gid.isEmpty()&&ids.contains(gid))||InspectorActivity.Collector.tamil(x)||x.optString("language","").matches("(?i)ta|tam|tamil|தமிழ்"))){if(!matchesKeyword(x,"",query)||cmd(x).isEmpty())continue;if(++matches==pick){command=cmd(x);describe(selected,x,"");if(sw==null)break;}else if(sw!=null&&matches>pick&&!command.isEmpty()&&!cmd(x).equals(command)&&!InspectorActivity.Collector.id(x,"id").equals(selected.optString("id"))){secondCommand=cmd(x);break;}}}
             }else{
                 JSONArray cats=InspectorActivity.Collector.rows(c.request("vod","get_categories","",false));
                 for(int i=0;cats!=null&&i<cats.length()&&command.isEmpty();i++){
@@ -133,11 +135,12 @@ public class StreamActivity extends Activity {
                 }
             }
             if(command.isEmpty())throw new InspectorActivity.Collector.End(sports?"No explicitly labeled authorized sports sample found at that index.":"No matching authorized sample found.");
+            if(sw!=null&&secondCommand.isEmpty())throw new InspectorActivity.Collector.End("No second distinct authorized Tamil live entry found.");
             Object link=c.request(type,"create_link","&cmd="+InspectorActivity.Collector.enc(command),false);
             if(!(link instanceof JSONObject))throw new IOException();String url=cmd((JSONObject)link);
             if(url.startsWith("ffmpeg "))url=url.substring(7).trim();else if(url.startsWith("ffrt "))url=url.substring(5).trim();
-            if(url.isEmpty())throw new IOException();return url;
-        }finally{c.token=null;}
+            if(url.isEmpty())throw new IOException();if(sw!=null&&!job.get()){sw.nextCommand=secondCommand;sw.collector=c;}return url;
+        }finally{if(sw==null||sw.collector!=c||job.get())c.token=null;}
     }
     static boolean sportLabel(String raw){String n=raw.toLowerCase(Locale.ROOT);return n.contains("sport")||n.contains("cricket")||n.contains("football")||n.contains("soccer")||n.contains("basketball")||n.contains("tennis")||n.contains("rugby")||n.contains("hockey")||n.contains("மட்டைப்பந்து")||n.contains("விளையாட்டு");}
     static boolean explicitLanguage(JSONObject row,boolean tamil){String name=row.optString("name",row.optString("title","")).toLowerCase(Locale.ROOT);if(tamil?(name.contains("tamil")||name.contains("தமிழ்")):name.contains("english"))return true;for(String key:new String[]{"language","audio_language","lang"}){String v=row.optString(key,"").trim().toLowerCase(Locale.ROOT);if(tamil?v.matches("ta|tam|tamil|தமிழ்"):v.matches("en|eng|english"))return true;}return false;}
@@ -145,6 +148,28 @@ public class StreamActivity extends Activity {
     static void describe(JSONObject selected,JSONObject row,String cid){put(selected,"id",InspectorActivity.Collector.id(row,"id","movie_id"));put(selected,"category_id",cid);put(selected,"title_hint",InspectorActivity.Collector.clean(row.optString("name",row.optString("title",""))));}
     static String params(String c,String m,String s,String e){return "&category="+c+"&movie_id="+m+"&season_id="+s+"&episode_id="+e+"&fav=0&hd=0&not_ended=0&sortby=added"+(!m.equals("0")?"&p=1":"");}
     static String cmd(JSONObject o){String s=o.optString("cmd",o.optString("command","")).trim();return s.equals("null")||s.equals("false")||s.equals("0")?"":s;}
+    void appendSwitchTimings(JSONArray extra){JSONArray all=report.optJSONArray("request_timings");if(all==null)all=new JSONArray();for(int i=0;i<extra.length();i++)all.put(extra.opt(i));put(report,"request_timings",all);}
+    void advanceSwitch(){
+        final SwitchPlan sw=switchPlan;final AtomicBoolean job=cancel;if(sw==null||sw.collector==null||sw.nextCommand.isEmpty()||!busy||job.get()){finishTest("Second channel unavailable");return;}
+        final InspectorActivity.Collector c=sw.collector;final String second=sw.nextCommand;
+        put(report,"first_channel_completed",true);put(report,"first_channel_ready_ms",report.optLong("ready_ms",-1));put(report,"first_channel_frame_ms",report.optLong("first_video_frame_ms",-1));put(report,"first_channel_elapsed_ms",SystemClock.elapsedRealtime()-started);
+        sw.phase=2;sw.switchStarted=SystemClock.elapsedRealtime();playingWindow=false;h.removeCallbacksAndMessages(null);snapshot();if(bufferAt>0)bufferMs+=SystemClock.elapsedRealtime()-bufferAt;
+        if(player!=null){video.setPlayer(null);player.release();player=null;}
+        readyAt=bufferAt=seekAt=seekTarget=0;firstFrame=false;bufferingForSeek=false;report.remove("ready_ms");report.remove("first_video_frame_ms");report.remove("tracks");report.remove("duration_ms");report.remove("live");report.remove("seekable");
+        put(report,"same_session_reuse_attempted",true);status.setText("Switching to another Tamil channel using the same authorized session…");
+        new Thread(()->{
+            JSONArray t=new JSONArray();c.timing=(type,action,code,elapsed,size,data)->{JSONObject row=new JSONObject();put(row,"phase",type+"."+action);put(row,"http_status",code);put(row,"elapsed_ms",elapsed);put(row,"response_bytes",size);put(row,"parsed",data!=null);t.put(row);};
+            try{
+                if(job.get()||c.token==null)throw new IOException();
+                Object link=c.request("itv","create_link","&cmd="+InspectorActivity.Collector.enc(second),false);
+                if(!(link instanceof JSONObject))throw new IOException();String raw=cmd((JSONObject)link);if(raw.startsWith("ffmpeg "))raw=raw.substring(7).trim();else if(raw.startsWith("ffrt "))raw=raw.substring(5).trim();final String url=raw;
+                URI u=new URI(url);String scheme=u.getScheme();if(u.getHost()==null||u.getUserInfo()!=null||!("https".equalsIgnoreCase(scheme)||(sw.allow&&"http".equalsIgnoreCase(scheme))))throw new IOException();
+                String path=u.getPath()==null?"":u.getPath().toLowerCase(Locale.ROOT);String hint=path.endsWith(".m3u8")?"HLS":path.endsWith(".mpd")?"DASH":path.endsWith(".ts")?"MPEG-TS":"unknown";
+                h.post(()->{if(!closed&&busy&&cancel==job&&!job.get()&&switchPlan==sw){appendSwitchTimings(t);put(report,"same_session_reuse_accepted",true);put(report,"second_resolve_ms",SystemClock.elapsedRealtime()-sw.switchStarted);put(report,"transport_scheme",scheme);put(report,"url_extension_hint",hint);play(url);}});
+            }catch(Exception ex){h.post(()->{if(!closed&&busy&&cancel==job&&!job.get()&&switchPlan==sw){appendSwitchTimings(t);put(report,"same_session_reuse_accepted",false);put(report,"second_resolve_ms",SystemClock.elapsedRealtime()-sw.switchStarted);finishTest(ex instanceof InspectorActivity.Collector.End?ex.getMessage():"Second authorized channel resolution failed");}});}
+            finally{c.token=null;sw.nextCommand="";}
+        },"jb-channel-switch").start();
+    }
     void play(String url){
         if(external){launchMpv(url);return;}
         started=SystemClock.elapsedRealtime();playingWindow=true;player=new ExoPlayer.Builder(this).build();video.setPlayer(player);
@@ -155,7 +180,7 @@ public class StreamActivity extends Activity {
                 if(state==Player.STATE_READY){if(readyAt==0){readyAt=now;put(report,"ready_ms",now-started);}if(bufferAt>0){if(bufferingForSeek)seekBufferMs+=now-bufferAt;else bufferMs+=now-bufferAt;bufferAt=0;}checkSeek();snapshot();status.setText(stability?"Uninterrupted stability test running; let it finish.":"Playing — use seek or audio buttons, then Stop & Save.");}
                 if(state==Player.STATE_ENDED)finishTest("stream ended");
             }
-            @Override public void onRenderedFirstFrame(){if(!firstFrame){firstFrame=true;put(report,"first_video_frame_ms",SystemClock.elapsedRealtime()-started);}}
+            @Override public void onRenderedFirstFrame(){if(!firstFrame){firstFrame=true;put(report,"first_video_frame_ms",SystemClock.elapsedRealtime()-started);if(switchPlan!=null&&switchPlan.phase==2)put(report,"channel_switch_to_frame_ms",SystemClock.elapsedRealtime()-switchPlan.switchStarted);}}
             @Override public void onTracksChanged(Tracks tracks){snapshot();}
             @Override public void onPlayerError(PlaybackException e){put(report,"playback_error_code",e.errorCode);put(report,"playback_error_name",e.getErrorCodeName());int code=httpCode(e);if(code>0){lastHttpStatus=code;put(report,"fatal_http_status",code);}if(code==401||code==403||code==429)suite=false;finishTest("playback failed");}
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPos,Player.PositionInfo newPos,int reason){if(seekAt>0)h.postDelayed(()->checkSeek(),1000);}
@@ -200,7 +225,7 @@ public class StreamActivity extends Activity {
         if(!ok&&elapsed<4500)return;JSONArray list=report.optJSONArray("seek_tests");if(list==null)list=new JSONArray();JSONObject row=new JSONObject();put(row,"target_ms",seekTarget);put(row,"observed_ms",player.getCurrentPosition());put(row,"elapsed_ms",elapsed);put(row,"position_reached",ok);list.put(row);put(report,"seek_tests",list);seekAt=0;status.setText(ok?"Seek position reached (player-reported).":"Seek not confirmed.");
     }
     void finishTest(String reason){
-        if(!busy)return;busy=false;cancel.set(true);h.removeCallbacksAndMessages(null);playingWindow=false;if(!external)put(report,"completed_requested_window",reason.equals("sample time limit reached")&&readyAt>0&&firstFrame);if(lastHttpStatus>0)put(report,"last_observed_http_status",lastHttpStatus);
+        if(!busy)return;busy=false;cancel.set(true);if(switchPlan!=null){put(report,"second_channel_completed",switchPlan.phase==2&&firstFrame&&reason.equals("sample time limit reached"));switchPlan.clear();switchPlan=null;}h.removeCallbacksAndMessages(null);playingWindow=false;if(!external)put(report,"completed_requested_window",reason.equals("sample time limit reached")&&readyAt>0&&firstFrame);if(lastHttpStatus>0)put(report,"last_observed_http_status",lastHttpStatus);
         if(player!=null){snapshot();if(seekAt>0){put(report,"seek_pending_at_stop",true);seekAt=0;}if(bufferAt>0){if(bufferingForSeek)seekBufferMs+=SystemClock.elapsedRealtime()-bufferAt;else bufferMs+=SystemClock.elapsedRealtime()-bufferAt;}put(report,"sample_elapsed_ms",SystemClock.elapsedRealtime()-started);video.setPlayer(null);player.release();player=null;}
         if(!external){put(report,"buffer_events_after_ready_excluding_seek",stalls);put(report,"buffer_ms_after_ready_excluding_seek",bufferMs);put(report,"seek_buffer_events",seekStalls);put(report,"seek_buffer_ms",seekBufferMs);put(report,"completed_load_bytes",bytes);put(report,"dropped_frames",drops);}put(report,"result",reason);
         try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"stream-report.json"))){out.write(report.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));}catch(Exception ignored){}
