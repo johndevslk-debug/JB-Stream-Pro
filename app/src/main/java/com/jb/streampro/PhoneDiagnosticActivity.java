@@ -57,33 +57,33 @@ public final class PhoneDiagnosticActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView scroll=new ScrollView(this);
-        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(0xff101820); scroll.setFillViewport(true);
         int pad=(int)(20*getResources().getDisplayMetrics().density);
         root.setPadding(pad,pad*2,pad,pad); scroll.addView(root); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("JB Stream Pro • Device QA"); title.setTextSize(25); root.addView(title);
-        TextView info=new TextView(this); info.setText("Test your authorized subscription. Remote QA accepts only one fixed 30-second playback test during a five-minute session. Keep this screen open or tap Stop."); root.addView(info);
+        TextView title=new TextView(this); title.setText("JB Stream Pro • Device QA"); title.setTextSize(26); title.setTextColor(0xffffffff); root.addView(title);
+        TextView info=new TextView(this); info.setText("Test your authorized subscription. Remote QA accepts only one fixed 30-second playback test during a five-minute session. Keep this screen open or tap Stop."); info.setTextColor(0xffe4edf5); info.setTextSize(17); root.addView(info);
         SharedPreferences prefs=getSharedPreferences("MainActivity",MODE_PRIVATE);
         url=field(root,"Authorized portal URL",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
         url.setText(prefs.getString("portal_url",""));
         mac=field(root,"Provider-assigned MAC",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         mac.setText(prefs.getString("portal_mac",""));
         local=button(root,"Run local playback test");
-        TextView pairInfo=new TextView(this);pairInfo.setText("Private QA mailbox: "+REPO+"\nEnter the issue number and a fine-grained token restricted to that repository (Issues read/write only). Token stays in memory for this session.");root.addView(pairInfo);
+        TextView pairInfo=new TextView(this);pairInfo.setText("Private QA mailbox: "+REPO+"\nEnter the issue number and a fine-grained token restricted to that repository (Issues read/write only). Token stays in memory for this session.");pairInfo.setTextColor(0xffe4edf5); pairInfo.setTextSize(17); root.addView(pairInfo);
         issue=field(root,"Private issue number",InputType.TYPE_CLASS_NUMBER);
-        token=field(root,"GitHub fine-grained token",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        issue.setText("1"); token=field(root,"GitHub fine-grained token",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         remote=button(root,"Start remote QA session"); stop=button(root,"Stop session");share=button(root,"Share sanitized report");
         stop.setEnabled(false);share.setEnabled(false);
         video=new PlayerView(this); root.addView(video,new LinearLayout.LayoutParams(-1,(int)(210*getResources().getDisplayMetrics().density)));
-        status=new TextView(this);status.setTextIsSelectable(true);status.setText("Not connected.");root.addView(status);
+        status=new TextView(this);status.setTextIsSelectable(true); status.setTextColor(0xffffffff); status.setTextSize(19); status.setPadding(12,16,12,16); status.setBackgroundColor(0xff263849);status.setText("Not connected.");root.addView(status,root.indexOfChild(video));
         local.setOnClickListener(v->confirm(false));remote.setOnClickListener(v->confirm(true));stop.setOnClickListener(v->cancel("Session stopped."));
         share.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,report.toString());startActivity(Intent.createChooser(i,"Share diagnostic report"));});
     }
-    private EditText field(LinearLayout root,String hint,int kind){EditText e=new EditText(this);e.setHint(hint);e.setInputType(kind);e.setSingleLine(true);e.setSaveEnabled(false);root.addView(e);return e;}
-    private Button button(LinearLayout root,String title){Button b=new Button(this);b.setText(title);root.addView(b);return b;}
+    private EditText field(LinearLayout root,String hint,int kind){EditText e=new EditText(this);TextView label=new TextView(this); label.setText(hint); label.setTextColor(0xffffffff); label.setTextSize(17); root.addView(label); e.setHint(hint); e.setTextColor(0xff101820); e.setHintTextColor(0xff52606d); e.setBackgroundColor(0xfff5f8fb); e.setTextSize(18); e.setPadding(16,12,16,12); e.setMinHeight((int)(56*getResources().getDisplayMetrics().density));e.setInputType(kind);e.setSingleLine(true);e.setSaveEnabled(false);root.addView(e);return e;}
+    private Button button(LinearLayout root,String title){Button b=new Button(this);b.setText(title); b.setTextColor(0xff101820); b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffb9e5ff)); b.setTextSize(16); b.setMinHeight((int)(56*getResources().getDisplayMetrics().density));root.addView(b);return b;}
     private void confirm(boolean useRemote) {
         if(active)return;
         String u=url.getText().toString().trim(),m=mac.getText().toString().trim();
-        if(u.isEmpty()||!m.matches("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")){status.setText("Configure an authorized portal and assigned MAC first.");return;}
+        if(u.isEmpty()||!m.matches("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")){status.setText("Configure an authorized portal and assigned MAC first."); Toast.makeText(this,"Enter portal URL and assigned MAC first",Toast.LENGTH_LONG).show();return;}
         new AlertDialog.Builder(this).setTitle(useRemote?"Authorize one remote playback test?":"Run local test?")
           .setMessage("Only test an account you are authorized to use. The app connects using your local profile. The report contains only timing, playback, error categories and memory metrics. No portal address, MAC, token, channel name or stream URL is shared. "+(useRemote?"Remote QA ends after one test, five minutes waiting, or leaving this screen.":""))
           .setNegativeButton("Cancel",null).setPositiveButton("Authorize",(d,w)->{if(useRemote)pair(u,m);else{begin();startTest(generation,u,m);}}).show();
@@ -91,9 +91,9 @@ public final class PhoneDiagnosticActivity extends Activity {
     private void begin(){generation++;active=true;testing=false;report=new StringBuilder();local.setEnabled(false);remote.setEnabled(false);stop.setEnabled(true);share.setEnabled(false);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     private void pair(String u,String m){
         final int number;
-        try{number=Integer.parseInt(issue.getText().toString());if(number<=0)throw new NumberFormatException();}catch(Exception e){status.setText("Enter the private issue number.");return;}
+        try{number=Integer.parseInt(issue.getText().toString());if(number<=0)throw new NumberFormatException();}catch(Exception e){status.setText("Enter the private issue number."); Toast.makeText(this,"Enter issue number",Toast.LENGTH_LONG).show();return;}
         String secret=token.getText().toString().trim();
-        if(!secret.startsWith("github_pat_")||secret.length()>512){status.setText("Enter a fine-grained GitHub token, not a classic token.");return;}
+        if(!secret.startsWith("github_pat_")||secret.length()>512){status.setText("Enter a fine-grained GitHub token, not a classic token."); Toast.makeText(this,"Paste your fine-grained token",Toast.LENGTH_LONG).show();return;}
         token.setText("");
         byte[] bytes=new byte[12];new SecureRandom().nextBytes(bytes);
         StringBuilder nonce=new StringBuilder();for(byte b:bytes)nonce.append(String.format(Locale.ROOT,"%02x",b&255));
