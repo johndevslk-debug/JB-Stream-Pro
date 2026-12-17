@@ -547,7 +547,7 @@ public class MainActivity extends Activity {
     private void pearlLive(){pearlMenu(tvLanding,"02_Live_TV","Live TV / நேரலை",key->showPage("popular_networks".equals(key)?"Networks":"Entertainment"));}
     private void pearlNetworks(){pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);add(body,pearlTitle("Popular TV networks / தொலைக்காட்சிகள்",25));
         String[] names={"sun","vijay","zee","colors","jaya","raj","kalaignar","ibc"};for(int i=0;i<names.length;i+=4){LinearLayout line=new LinearLayout(this);body.addView(line);for(int j=i;j<i+4;j++){String id=names[j];View tile=j<5?pearlTile("06_Serials/"+id,TamilPackages.title(id),()->pearlLiveBrowse("@pkg:"+id)):button(TamilPackages.title(id));tile.setOnClickListener(v->pearlLiveBrowse("@pkg:"+id));line.addView(tile,new LinearLayout.LayoutParams(0,dp(128),1));}}
-        action(body,"English TV",()->pearlLiveBrowse("English"));action(body,"All channels",()->pearlLiveBrowse(""));focusFirstContent(body);
+        action(body,"Tamil & English Sports",()->pearlLiveBrowse("@pkg:sports"));action(body,"All selected channels",()->pearlLiveBrowse(""));focusFirstContent(body);
     }
     private String pearlLiveOrigin="TV";
     private void pearlLiveBrowse(String group){pearlLiveOrigin=screen;showPage("TV");openTvBrowse(group);if(television){root.setBackgroundColor(BG);pageTitle.setTextColor(FG);nav.setVisibility(View.VISIBLE);}}
