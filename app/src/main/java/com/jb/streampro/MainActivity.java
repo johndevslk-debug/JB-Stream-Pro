@@ -640,7 +640,7 @@ public class MainActivity extends Activity {
                         buildingDirectory=new AutoCatalogue(labels);notifyDirectory();syncHandler.post(autoStep);
                     });
                 }else{
-                    final PortalClient.ShowPage page=active.syncShowPage(cursor.id,"0","0",cursor.page);
+                    final PortalClient.ShowPage page=active.shows(cursor.id,"0","0","",cursor.page);
                     final List<String> routes=index.prepare(cursor,page);
                     runOnUiThread(()->{
                         if(isDestroyed()||client!=active||ticket!=autoEpoch)return;
@@ -781,6 +781,21 @@ public class MainActivity extends Activity {
                 if(logoChannel!=null||banner.getDrawable()!=null){
                     tile.addView(banner,new LinearLayout.LayoutParams(-1,dp(widePearl()?74:68)));
                     if(logoChannel!=null&&banner.getDrawable()==null)loadArtworkUrl(active.artworkUrl(logoChannel.logo),banner,dp(widePearl()?260:170),dp(74));
+                }else{
+                    // Custom text banner, not a fabricated official logo.
+                    LinearLayout artwork=column();artwork.setGravity(Gravity.CENTER);
+                    int color="raj".equals(id)?0xfff7c7c3:"kalaignar".equals(id)?0xffeac6d8:0xffc3e3e8;
+                    android.graphics.drawable.GradientDrawable gradient=new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xffffffff,0xfff3f7fb,color});
+                    gradient.setCornerRadius(dp(9));artwork.setBackground(gradient);
+                    String network="raj".equals(id)?"Raj TV":"kalaignar".equals(id)?"Kalaignar TV":"IBC Tamil";
+                    String tamilNetwork="raj".equals(id)?"ராஜ் டிவி":"kalaignar".equals(id)?"கலைஞர் தொலைக்காட்சி":"ஐபிசி தமிழ்";
+                    TextView name=text(network,widePearl()?18:19);name.setTextColor(NAVY);name.setTypeface(null,Typeface.BOLD);name.setGravity(Gravity.CENTER);name.setSingleLine(true);
+                    artwork.addView(name,new LinearLayout.LayoutParams(-1,-2));
+                    TextView tamilName=text(tamilNetwork,13);tamilName.setTextColor(NAVY);tamilName.setGravity(Gravity.CENTER);tamilName.setSingleLine(true);
+                    if(android.os.Build.VERSION.SDK_INT>=26)tamilName.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                    artwork.addView(tamilName,new LinearLayout.LayoutParams(-1,dp(24)));
+                    tile.addView(artwork,new LinearLayout.LayoutParams(-1,dp(widePearl()?74:68)));
                 }
                 TextView title=text(TamilPackages.title(id),16);title.setTextColor(NAVY);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setGravity(Gravity.CENTER);title.setSingleLine(true);
                 if(android.os.Build.VERSION.SDK_INT>=26)title.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
@@ -788,7 +803,12 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(widePearl()?112:104),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));line.addView(tile,lp);
             }
         }
-        action(body,"Tamil & English Sports",()->pearlLiveBrowse("@pkg:sports"));action(body,"All selected channels",()->pearlLiveBrowse(""));focusFirstContent(body);
+        for(String label:new String[]{"Tamil & English Sports","All selected channels"}){
+            Button shortcut=button(label);shortcut.setTextColor(NAVY);
+            StateListDrawable bg=new StateListDrawable();bg.addState(new int[]{android.R.attr.state_focused},shape(0xffd9efff,0xff009cff,12));bg.addState(new int[]{},shape(0xffffffff,0xffd1dceb,12));shortcut.setBackground(bg);
+            shortcut.setOnClickListener(v->pearlLiveBrowse(label.startsWith("Tamil")?"@pkg:sports":""));add(body,shortcut);
+        }
+        focusFirstContent(body);
     }
     private String pearlLiveOrigin="TV";
     private void pearlLiveBrowse(String group){pearlLiveOrigin=screen;showPage("TV");openTvBrowse(group);if(television){root.setBackgroundColor(BG);pageTitle.setTextColor(FG);nav.setVisibility(View.VISIBLE);}}

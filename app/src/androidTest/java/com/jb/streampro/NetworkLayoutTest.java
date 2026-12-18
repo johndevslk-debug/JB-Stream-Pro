@@ -29,6 +29,7 @@ public class NetworkLayoutTest {
                     TextView t=label(root,TamilPackages.title(id));assertNotNull(id,t);assertEquals(1,t.getMaxLines());
                     assertTrue(id,((View)t.getParent()).isClickable());
                 }
+                for(String name:new String[]{"Raj TV","Kalaignar TV","IBC Tamil"})assertNotNull(name,label(root,name));
             }catch(Exception failure){throw new AssertionError(failure);}});
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
             Bitmap screenshot=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();assertNotNull(screenshot);
