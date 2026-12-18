@@ -1499,7 +1499,7 @@ public class MainActivity extends Activity {
             android.graphics.Rect rect=new android.graphics.Rect();if(!v.getGlobalVisibleRect(rect))continue;c[0]++;
             if(v instanceof TextView){TextView t=(TextView)v;if(t.getText()!=null&&t.getText().length()>0){c[1]++;if(t instanceof Button)c[2]++;android.text.Layout layout=t.getLayout();boolean ellipsis=false;if(layout!=null)for(int i=0;i<layout.getLineCount();i++)if(layout.getEllipsisCount(i)>0){ellipsis=true;break;}if(ellipsis){c[5]++;auditUiProblem("ellipsized",rect,issues);}}}
             if(v instanceof ImageView){ImageView image=(ImageView)v;c[3]++;android.graphics.drawable.Drawable art=image.getDrawable();
-                if(art==null){c[4]++;auditUiProblem("empty_artwork",rect,issues);}
+                if(art==null||art instanceof ArtworkPlaceholder){c[4]++;auditUiProblem("empty_artwork",rect,issues);}
                 else if(art instanceof android.graphics.drawable.BitmapDrawable){android.graphics.Bitmap bitmap=((android.graphics.drawable.BitmapDrawable)art).getBitmap();if(bitmap!=null&&bitmap.getWidth()>0&&bitmap.getHeight()>0&&v.getWidth()>bitmap.getWidth()*2L&&v.getHeight()>bitmap.getHeight()*2L){c[6]++;auditUiProblem("undersized_artwork",rect,issues);}}
             }
             if(v instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)v;
@@ -1938,6 +1938,7 @@ public class MainActivity extends Activity {
         if(!key.equals(image.getTag())){
             image.setTag(key);
             image.setImageDrawable(placeholder?new ArtworkPlaceholder(urls.isEmpty()?"Poster unavailable":"Loading poster…"):null);
+            if(placeholder&&urls.isEmpty())artworkFailures++;
         }
         if(urls.isEmpty())return;
         if(artworkStore==null)artworkStore=new ArtworkStore(new java.io.File(getFilesDir(),"poster-cache-v2"));
