@@ -341,6 +341,10 @@ public class MainActivity extends Activity {
     private Map<PortalClient.Channel,Integer> packageIndex=Collections.emptyMap();
     private Button organizeButton;
     private Map<String,String> organizedVod=Collections.emptyMap();
+    private static final String AUTO_SYNC="catalogue_hourly_sync";
+    private final android.os.Handler syncHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean syncInFlight; private long syncAttempt; private TextView syncInfo;
+    private final Runnable syncTick=new Runnable(){public void run(){if(!foreground||isDestroyed())return;long now=System.currentTimeMillis();if((syncAttempt==0||now-syncAttempt>=300000||now<syncAttempt)&&CatalogueSyncPolicy.eligible(getPreferences(MODE_PRIVATE).getBoolean(AUTO_SYNC,false),foreground,client!=null,requestBusy||catalogueCancel!=null,syncInFlight,player!=null&&player.getPlayWhenReady(),now,lastCatalogueSync()))syncCatalogue(false);syncHandler.postDelayed(this,60000);}};
     private PortalClient organizedClient;
     private long organizedAt;
     private void addPackageRow(LinearLayout parent,String[] ids,int[] colors){
@@ -626,8 +630,10 @@ public class MainActivity extends Activity {
             action(c,"Back to Settings",()->showPage("Settings"));
         }else if("Channel Health".equals(target)){
             renderChannelHealth(body);
+        }else if("Catalogue Sync".equals(target)){
+            renderCatalogueSync(body);
         }else if("Settings".equals(target)){
-            LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Smart Organize / தானாக ஒழுங்குபடுத்து",()->smartOrganize());action(c,"Channel Health Check",()->showPage("Channel Health"));action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));action(c,"Pull Server Intelligence (JSON)",()->startIntelligence());action(c,"Share last intelligence JSON",()->shareIntelligence());action(c,"JB Intelligence Lab",()->showLab());action(c,"Player QA / ChatGPT",()->showPlayerQa());
+            LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Smart Organize / தானாக ஒழுங்குபடுத்து",()->smartOrganize());action(c,"Catalogue Sync / பட்டியல் ஒத்திசைவு",()->showPage("Catalogue Sync"));action(c,"Channel Health Check",()->showPage("Channel Health"));action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));action(c,"Pull Server Intelligence (JSON)",()->startIntelligence());action(c,"Share last intelligence JSON",()->shareIntelligence());action(c,"JB Intelligence Lab",()->showLab());action(c,"Player QA / ChatGPT",()->showPlayerQa());
             Switch auto=new Switch(this);auto.setText("Auto-play Tamil TV in fullscreen");auto.setTextColor(FG);auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false));add(c,auto);
             TextView explain=text("On launch, play the last opened Tamil channel, or the first matching Tamil channel. Back returns to the main menu.",13);explain.setTextColor(MUTED);add(c,explain);
             Switch autoMovies=new Switch(this);autoMovies.setText("Open தமிழ் Movies on startup");autoMovies.setTextColor(FG);autoMovies.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false));add(c,autoMovies);
@@ -638,7 +644,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.8.9 Player Health",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.9.4 Catalogue Sync",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -657,39 +663,53 @@ public class MainActivity extends Activity {
             throw e;
         }
     }
-    private void smartOrganize(){
-        if(requestBusy||catalogueCancel!=null){status.setText("Finish the current portal request first.");return;}
-        final PortalClient active=client;
-        if(active==null){status.setText("Connect your saved portal first, then use Smart Organize.");return;}
-        final String originalScreen=screen;final Map<String,String> oldGenres=new LinkedHashMap<>(active.genres);
-        startupPending=false;busy(true);status.setText("Smart Organize: refreshing provider catalogue…");
-        worker.execute(()->{try{
-            Map<String,String> genres=oldGenres;boolean freshGenres=true;
-            List<PortalClient.Channel> fresh;Map<String,String> vod;
-            active.setCatalogueRefresh(true);
-            try{try{genres=active.refreshGenreSnapshot();}catch(Exception e){freshGenres=false;}
-                fresh=active.catalogueChannels(genres);vod=active.movieCategories();
-            }finally{active.setCatalogueRefresh(false);}
-            if(fresh.isEmpty()&&!channels.isEmpty())throw new java.io.IOException("Provider returned an empty live list; current catalogue kept.");
-            Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();
-            int tamil=0;for(PortalClient.Channel item:fresh){if(Thread.currentThread().isInterrupted())return;int mask=TamilPackages.mask(item,genres.getOrDefault(item.genre,""));if(mask!=0){index.put(item,mask);if(TamilPackages.has(mask,"tamil"))tamil++;}}
-            int movies=0,shows=0;for(Map.Entry<String,String> entry:vod.entrySet()){if("*".equals(entry.getKey()))continue;if(showCategory(entry.getValue()))shows++;else if(movieGroupMatches(entry.getValue(),"tamil"))movies++;}
-            final int tc=tamil,mc=movies,sc=shows;final boolean genreOK=freshGenres;final Map<String,String> snapshot=genres;
-            runOnUiThread(()->{
-                if(isDestroyed()||client!=active)return;
-                try{
-                    if(player!=null)player.stop();tvRequest++;movieRequest++;showRequest++;movieBrowse=null;selected=null;
-                    active.genres.clear();active.genres.putAll(snapshot);channels.clear();channels.addAll(fresh);packageIndex=index;
-                    organizedClient=active;organizedVod=new LinkedHashMap<>(vod);organizedAt=System.currentTimeMillis();
-                    rebuildCategories();filter();busy(false);
-                    if("Movies".equals(screen))showPage("Movies");else if("Shows".equals(screen))showPage("Shows");else if("TV".equals(screen))showPage("TV");
-                    status.setText("Organized: "+tc+" Tamil channels • "+mc+" movie categories • "+sc+" show categories"+(genreOK?"":" • Used previous TV genres"));
-                    if(foreground&&originalScreen.equals(screen))new android.app.AlertDialog.Builder(this).setTitle("Smart Organize complete").setMessage(tc+" Tamil channels organized into network and theme packages.\n"+mc+" Tamil movie categories.\n"+sc+" Tamil show and series categories.\n\nFavourites and saved MAC retained. Provider content unchanged."+(genreOK?"":"\nTV genre refresh failed; previous labels retained.")).setPositiveButton("OK",null).show();
-                }catch(RuntimeException e){busy(false);status.setText("Smart Organize: dashboard update failed. Reload saved portal.");}
-            });
-        }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&client==active){busy(false);status.setText("Smart Organize could not refresh; previous catalogue kept. Check your connection.");}});}});
+    private long lastCatalogueSync(){return favouriteScope.isEmpty()?0:getPreferences(MODE_PRIVATE).getLong("catalogue_sync_"+favouriteScope,0);}
+    private void updateSyncInfo(String message){if(syncInfo!=null&&"Catalogue Sync".equals(screen))syncInfo.setText(message);}
+    private void renderCatalogueSync(LinearLayout body){
+        LinearLayout c=card(body);add(c,heading("Catalogue Sync / பட்டியல் ஒத்திசைவு",22));
+        Switch hourly=new Switch(this);hourly.setTextColor(FG);hourly.setText("Automatic hourly sync (while app is open)");hourly.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_SYNC,false));add(c,hourly);
+        hourly.setOnCheckedChangeListener((v,on)->{getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_SYNC,on).apply();syncHandler.removeCallbacks(syncTick);if(foreground)syncHandler.post(syncTick);});
+        long last=lastCatalogueSync();syncInfo=text(syncInFlight?"Refreshing…":last==0?"No successful sync yet":"Last successful sync: "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(last)),15);add(c,syncInfo);
+        action(c,"Sync Now / புதுப்பிக்க",()->syncCatalogue(true));
+        add(c,heading("Authorized provider directory",18));add(c,text("↓  Original provider identifiers",14));
+        add(c,heading("Private persistent catalogue cache",18));add(c,text("↓  Refresh categories; revalidate movie and episode pages when opened",14));
+        LinearLayout row=new LinearLayout(this);c.addView(row);
+        for(String name:new String[]{"Live TV","Movies","Shows","Serials"}){TextView tile=text(name,14);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(4),dp(12),dp(4),dp(12));tile.setBackground(shape(SURFACE,BORDER,8));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),0);row.addView(tile,lp);}
+        add(c,text("Live channels: "+channels.size()+"  •  Original IDs retained. Playback is not stopped by a refresh.",13));
+        add(c,text("Automatic sync waits until playback is idle. A complete provider-wide episode crawl is not performed.",13));
+        action(c,"‹ Settings",()->showPage("Settings"));
     }
-
+    private void smartOrganize(){syncCatalogue(true);}
+    private void syncCatalogue(boolean manual){
+        if(requestBusy||catalogueCancel!=null||syncInFlight){if(manual){status.setText("Finish the current catalogue request first.");updateSyncInfo("Another request is running.");}return;}
+        final PortalClient active=client;if(active==null){if(manual){status.setText("Connect your authorized portal first.");updateSyncInfo("Not connected.");}return;}
+        if(player!=null&&player.getPlayWhenReady()){if(manual){status.setText("Pause playback before syncing.");updateSyncInfo("Pause playback before syncing to avoid interruption.");}return;}
+        final String scopeAtStart=favouriteScope;final int previousCount=channels.size();
+        syncAttempt=System.currentTimeMillis();syncInFlight=true;updateSyncInfo("Refreshing provider directory…");if(manual)status.setText("Refreshing catalogue…");
+        worker.execute(()->{try{
+            Map<String,String> genres;List<PortalClient.Channel> fresh;Map<String,String> vod;
+            active.setCatalogueRefresh(true);
+            try{genres=active.refreshGenreSnapshot();fresh=active.catalogueChannels(genres);vod=active.movieCategories();}
+            finally{active.setCatalogueRefresh(false);}
+            if((fresh.isEmpty()&&previousCount>0)||vod.size()<=1)throw new java.io.IOException("Incomplete directory refresh.");
+            active.markVodForRevalidation();
+            final Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();
+            for(PortalClient.Channel item:fresh){int mask=TamilPackages.mask(item,genres.getOrDefault(item.genre,""));if(mask!=0)index.put(item,mask);}
+            final Map<String,String> snapshot=genres;final List<PortalClient.Channel> incoming=fresh;final Map<String,String> vodSnapshot=vod;
+            runOnUiThread(()->{
+                syncInFlight=false;if(isDestroyed()||client!=active||!scopeAtStart.equals(favouriteScope))return;
+                String focusId=selected==null?"":key(selected);
+                active.genres.clear();active.genres.putAll(snapshot);channels.clear();channels.addAll(incoming);packageIndex=index;
+                organizedClient=active;organizedVod=new LinkedHashMap<>(vodSnapshot);organizedAt=System.currentTimeMillis();
+                getPreferences(MODE_PRIVATE).edit().putLong("catalogue_sync_"+scopeAtStart,organizedAt).apply();
+                int pos=categories.getSelectedItemPosition();String genre=pos>=0&&pos<categoryIds.size()?categoryIds.get(pos):"";
+                rebuildCategories();int newPos=categoryIds.indexOf(genre);if(newPos>0)categories.setSelection(newPos);filter();
+                if(!focusId.isEmpty())for(int i=0;i<filtered.size();i++)if(focusId.equals(key(filtered.get(i)))){list.setSelection(i);break;}
+                String result="Catalogue synced: "+incoming.size()+" channels, "+(vodSnapshot.size()-1)+" VOD categories. Movie/episode pages refresh on next open.";
+                updateSyncInfo(result);if(manual)status.setText(result);
+            });
+        }catch(Exception e){runOnUiThread(()->{syncInFlight=false;if(!isDestroyed()&&client==active){String message="Sync failed; previous catalogue view retained. Retry when connected.";updateSyncInfo(message);if(manual)status.setText(message);}});}});
+    }
     private java.io.File healthReportFile(){return new java.io.File(new java.io.File(getCacheDir(),"catalogue_share"),"jb_channel_health.csv");}
     private static String healthCsv(String text){
         String safe=text==null?"":text.replace("\r"," ").replace("\n"," ").replaceAll("(?i)https?://\\S+","[redacted URL]").replaceAll("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}","[redacted MAC]");
@@ -1676,7 +1696,7 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onStart(){
-        super.onStart();foreground=true;if(!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek())){playerQaUi.removeCallbacks(playerQaTick);playerQaUi.post(playerQaTick);}
+        super.onStart();foreground=true;syncHandler.removeCallbacks(syncTick);syncHandler.postDelayed(syncTick,60000);if(!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek())){playerQaUi.removeCallbacks(playerQaTick);playerQaUi.post(playerQaTick);}
         if(introPending){
             introPending=false;
             welcomeIntro=new WelcomeIntro(this);
@@ -1685,6 +1705,6 @@ public class MainActivity extends Activity {
             resumeSavedStartup();if(welcomeIntro!=null&&!requestBusy)welcomeIntro.welcomeOnly();
         }else resumeSavedStartup();
     }
-    @Override protected void onStop(){if(healthScan!=null&&healthScan.running())healthScan.stop();foreground=false;playerQaUi.removeCallbacks(playerQaTick);startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
-    @Override protected void onDestroy(){if(healthScan!=null&&healthScan.running())healthScan.stop();playerQaUi.removeCallbacksAndMessages(null);if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
+    @Override protected void onStop(){if(healthScan!=null&&healthScan.running())healthScan.stop();foreground=false;syncHandler.removeCallbacks(syncTick);playerQaUi.removeCallbacks(playerQaTick);startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
+    @Override protected void onDestroy(){syncHandler.removeCallbacksAndMessages(null);if(healthScan!=null&&healthScan.running())healthScan.stop();playerQaUi.removeCallbacksAndMessages(null);if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
 }

@@ -11,10 +11,12 @@ final class PortalClient {
     private String endpoint;
     final String mac;
     private volatile String token;
+    int lastHttpStatus;
+    String lastLookupMode="",lastLookupStage="resolve";
     private final Map<String,String> vodScope=new LinkedHashMap<>();
     private File catalogueDir;
     private boolean refreshCatalogue;
-    private static final long CATALOGUE_TTL=6L*60*60*1000;
+    private static final long CATALOGUE_TTL=CatalogueSyncPolicy.HOUR_MS;
     private static final long CATALOGUE_LIMIT=96L*1024*1024;
     final Map<String,String> genres=new LinkedHashMap<>();
     static final class Channel {
@@ -45,12 +47,16 @@ final class PortalClient {
         StringBuilder result=new StringBuilder();for(byte b:hash)result.append(String.format(Locale.ROOT,"%02x",b&255));return result.toString();
     }
     void setCatalogueRefresh(boolean refresh){refreshCatalogue=refresh;}
+    private File vodMarker(){return catalogueDir==null?null:new File(catalogueDir,"vod-revalidate.marker");}
+    void markVodForRevalidation(){File marker=vodMarker();if(marker==null)return;try{if(catalogueDir.isDirectory()||catalogueDir.mkdirs()){try(FileOutputStream out=new FileOutputStream(marker)){out.write(1);}marker.setLastModified(System.currentTimeMillis());}}catch(IOException ignored){}}
+    private long vodRevalidationTime(){File marker=vodMarker();return marker==null?0:marker.lastModified();}
     private static Object readCatalogue(File file) throws Exception {
         if(!file.isFile()||file.length()>20_000_000)throw new IOException("No saved catalogue page.");
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         try(InputStream in=new FileInputStream(file)){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){out.write(buffer,0,n);if(out.size()>20_000_000)throw new IOException("Saved page exceeds limit.");}}
         return new JSONObject(out.toString(StandardCharsets.UTF_8.name())).get("data");
     }
+    private static boolean sameBytes(File file,byte[] bytes)throws IOException{try(InputStream in=new BufferedInputStream(new FileInputStream(file))){for(byte b:bytes)if(in.read()!=(b&255))return false;return in.read()==-1;}}
     private void trimCatalogue(File keep) {
         File[] files=catalogueDir.listFiles((dir,name)->name.endsWith(".json"));if(files==null)return;
         long total=0;for(File f:files)total+=f.length();
@@ -63,8 +69,8 @@ final class PortalClient {
         boolean vodCategories="vod".equals(type)&&"get_categories".equals(action);
         if(catalogueDir==null){Object v=call(type,action,extra);return live?scopedLive(v,filterGenres):vodCategories?scopedVodCategories(v):v;}
         File file=new File(catalogueDir,digest(type+"|"+action+"|"+extra)+".json");
-        long age=System.currentTimeMillis()-file.lastModified();
-        if(!refreshCatalogue&&age>=0&&age<CATALOGUE_TTL){try{return readCatalogue(file);}catch(Exception ignored){}}
+        long watermark="vod".equals(type)&&"get_ordered_list".equals(action)?vodRevalidationTime():0;
+        if(!refreshCatalogue&&CatalogueSyncPolicy.fresh(System.currentTimeMillis(),file.lastModified(),watermark)){try{return readCatalogue(file);}catch(Exception ignored){}}
         Object value;
         try{value=call(type,action,extra);if(live)value=scopedLive(value,filterGenres);else if(vodCategories)value=scopedVodCategories(value);}catch(Exception error){
             String msg=error.getMessage();
@@ -73,7 +79,7 @@ final class PortalClient {
         }
         JSONArray rows=value instanceof JSONArray?(JSONArray)value:value instanceof JSONObject?((JSONObject)value).optJSONArray("data"):null;
         // Preserve an existing nonempty snapshot when a provider unexpectedly returns an empty live list.
-        if(rows==null||("get_all_channels".equals(action)&&rows.length()==0)){
+        if(rows==null||(("get_all_channels".equals(action)||"get_categories".equals(action))&&rows.length()==0)){
             if(!refreshCatalogue){try{return readCatalogue(file);}catch(Exception ignored){}}
             return value;
         }
@@ -83,6 +89,7 @@ final class PortalClient {
             if(catalogueDir.isDirectory()||catalogueDir.mkdirs()){
                 byte[] bytes=new JSONObject().put("data",value).toString().getBytes(StandardCharsets.UTF_8);
                 if(bytes.length<=20_000_000){
+                    try{if(file.isFile()&&file.length()==bytes.length&&sameBytes(file,bytes)){file.setLastModified(System.currentTimeMillis());return value;}}catch(Exception ignored){}
                     android.util.AtomicFile atomic=new android.util.AtomicFile(file);
                     FileOutputStream stream=null;
                     try{stream=atomic.startWrite();stream.write(bytes);atomic.finishWrite(stream);stream=null;}catch(Exception failure){if(stream!=null)atomic.failWrite(stream);}
@@ -99,6 +106,7 @@ final class PortalClient {
     private static boolean allowedPortal(URI u) { return "https".equalsIgnoreCase(u.getScheme()) || ("http".equalsIgnoreCase(u.getScheme()) && "new.gprod.co".equalsIgnoreCase(u.getHost())); }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s,"UTF-8"); }
     private Object call(String type,String action,String extra) throws Exception {
+        lastHttpStatus=0;
         long traceStart=android.os.SystemClock.elapsedRealtime();
         URI original=new URI(endpoint+"?type="+enc(type)+"&action="+enc(action)+"&JsHttpRequest=1-xml"+extra);
         URI current=original;
@@ -110,7 +118,7 @@ final class PortalClient {
         c.setRequestProperty("Cookie","mac="+enc(mac)+"; stb_lang=en; timezone=America%2FToronto");
         if(token!=null) c.setRequestProperty("Authorization","Bearer "+token);
         try {
-            int status=c.getResponseCode();IntelligenceLab.http(type,action,status,android.os.SystemClock.elapsedRealtime()-traceStart);
+            int status=c.getResponseCode();lastHttpStatus=status;IntelligenceLab.http(type,action,status,android.os.SystemClock.elapsedRealtime()-traceStart);
             if(status==401||status==403){token=null;throw new IOException("Portal denied access. Reconnect with your authorized profile or contact your provider.");}
             if(status==429)throw new IOException("Portal rate limit. Wait before retrying.");
             if(status==404) throw new IOException("HTTP 404 during "+action+". Ask provider for its supported subscriber API endpoint.");
@@ -150,7 +158,7 @@ final class PortalClient {
     }
     interface ConnectProgress {void stage(String message);}
     List<Channel> connect() throws Exception {return connect(message->{});}
-    List<Channel> connect(ConnectProgress progress) throws Exception {
+    void connectShowsOnly(ConnectProgress progress) throws Exception {
         progress.stage("Connecting: requesting session…");token=null;
         Object response=call("stb","handshake","&token=");
         if(!(response instanceof JSONObject)) throw new IOException("Unsupported handshake response.");
@@ -159,6 +167,9 @@ final class PortalClient {
         progress.stage("Connecting: checking provider profile…");
         Object profile=call("stb","get_profile", "");
         if(!(profile instanceof JSONObject)) throw new IOException("Provider profile not available.");
+    }
+    List<Channel> connect(ConnectProgress progress) throws Exception {
+        connectShowsOnly(progress);
         progress.stage("Connecting: loading TV categories…");genres.clear();
         try {
             Object genrePayload=catalogueCall("itv","get_genres","");
@@ -280,19 +291,20 @@ final class PortalClient {
         return new MoviePage(result,more,dates,total,rows.length(),pageSize,lastPage,pageKey);
     }
     static final class ShowItem {
-        final String id,name,command,number,episodeId;final Movie metadata;final long added;final boolean series;final List<String> episodeNumbers;
+        final String id,name,command,number,episodeId;final Movie metadata;final long added;final boolean series,standalone;final List<String> episodeNumbers;
         ShowItem(JSONObject o){
             metadata=new Movie(o);
             id=Movie.field(o,"id","movie_id","season_id","episode_id");
             episodeId=Movie.field(o,"episode_id");
-            number=Movie.field(o,"episode_number","season_number","number");
+            number=Movie.field(o,"episode_number","series_number","number","season_number");
             String title=Movie.field(o,"name","title");name=title.isEmpty()?(number.isEmpty()?"Untitled":number):title;
             command=validEpisodeCommand(Movie.field(o,"cmd","command"));added=Movie.addedTime(o);
             series=o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series",""));
+            standalone=o.optInt("is_series",-1)==0||"false".equalsIgnoreCase(o.optString("is_series",""));
             episodeNumbers=new ArrayList<>();JSONArray a=o.optJSONArray("series");
             if(a!=null)for(int i=0;i<a.length();i++){String n=a.optString(i,"");if(n.matches("[0-9]{1,8}"))episodeNumbers.add(n);}
         }
-        ShowItem(ShowItem season,String n){metadata=season.metadata;id=season.id;episodeId="";name="Episode "+n;command=season.command;number=n;added=0;series=false;episodeNumbers=Collections.emptyList();}
+        ShowItem(ShowItem season,String n){metadata=season.metadata;id=season.id;episodeId="";name="Episode "+n;command=season.command;number=n;added=0;series=false;standalone=false;episodeNumbers=Collections.emptyList();}
     }
     static final class ShowPage {
         final List<ShowItem> rows;final int total,rawCount,lastPage;final String key;
@@ -310,35 +322,54 @@ final class PortalClient {
         Collections.sort(keys);
         return new ShowPage(items,env==null?-1:env.optInt("total_items",-1),rows.length(),positiveMetadata(env,"last_page","max_page"),keys.toString());
     }
+    /** Attach only structural evidence, never the command, URL or provider account. */
+    static final class EpisodeLookupFailure extends IOException {
+        String reason;
+        final int candidates, matches, commands;
+        final boolean parentId, seasonId, nameMatches;
+        int fileRecords,seriesReferences,episodeReferences,conflicts,blocked;
+        EpisodeLookupFailure(String show, String season, ShowItem requested,
+                             List<ShowItem> rows, int count) {
+            super("No matching playable episode was verified.");
+            candidates=rows.size(); matches=count;
+            int available=0; boolean parent=false, sameSeason=false, sameName=false;
+            for(ShowItem row:rows) {
+                if(!row.command.isEmpty())available++;
+                parent|=!show.isEmpty()&&!"0".equals(show)&&show.equals(row.id);
+                sameSeason|=!season.isEmpty()&&!"0".equals(season)&&season.equals(row.id);
+                sameName|=!"Untitled".equals(requested.name)&&requested.name.equalsIgnoreCase(row.name);
+            }
+            commands=available; parentId=parent; seasonId=sameSeason; nameMatches=sameName;
+            reason=candidates==0?"NO_EPISODE_ROWS":count==0?"EPISODE_ID_MISMATCH":"MATCH_WITHOUT_COMMAND";
+        }
+    }
     String resolveShow(String category,String movieId,String seasonId,ShowItem item,String episodeNumber,boolean leaf)throws Exception{
+        lastHttpStatus=0;lastLookupMode="";lastLookupStage="resolve";
         requireSession();
         IntelligenceLab.event("playback","episode_request","category="+IntelligenceLab.numberId(category)+";show="+IntelligenceLab.numberId(movieId)+";season="+IntelligenceLab.numberId(seasonId)+";episode="+IntelligenceLab.numberId(item.id)+";number="+IntelligenceLab.numberId(episodeNumber)+";has_command="+!item.command.isEmpty());
         if(!episodeNumber.isEmpty()&&!episodeNumber.matches("[0-9]{1,8}"))throw new IOException("Unsupported episode number.");
-        if(!item.command.isEmpty())return resolveLink("vod",item.command,episodeNumber);
+        if(!item.command.isEmpty()){
+            lastLookupMode=episodeNumber.isEmpty()?"DIRECT":"NUMBERED";
+            lastLookupStage="create_link";
+            return resolveLink("vod",item.command,episodeNumber);
+        }
         if(!leaf)throw new IOException("Provider did not supply a playable episode.");
-        String id=!item.episodeId.isEmpty()&&!"0".equals(item.episodeId)?item.episodeId:item.id;
+        String id=EpisodeFiles.episodeKey(item);
         if(id.isEmpty()||"0".equals(id))throw new IOException("Episode has no provider ID or playback command.");
         String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id="+enc(id)+"&fav=0&hd=0&not_ended=0&p=1&category="+enc(category);
         Object obj=call("vod","get_ordered_list",extra);
-        List<ShowItem> candidates=new ArrayList<>();collectEpisodeCandidates(obj,candidates,0);
-        int matches=0;
-        for(ShowItem candidate:candidates){
-            boolean same=id.equals(candidate.id)||id.equals(candidate.episodeId);
-            if(!same)continue;matches++;
-            if(!candidate.command.isEmpty()){IntelligenceLab.event("playback","exact_episode_command","matches="+matches);return resolveLink("vod",candidate.command,episodeNumber);}
+        EpisodeFiles.Choice file;
+        try{file=EpisodeFiles.select(movieId,seasonId,item,obj);}
+        catch(EpisodeLookupFailure e){
+            IntelligenceLab.event("playback","missing_episode_command","candidate_count="+e.candidates+";exact_matches="+e.matches);
+            throw e;
         }
-        IntelligenceLab.event("playback","missing_episode_command","candidate_count="+candidates.size()+";exact_matches="+matches);throw new IOException("Episode "+id+": "+matches+" matching records, no playable command. Provider must supply episode playback details.");
+        lastLookupMode=file.mode;lastLookupStage="create_link";
+        IntelligenceLab.event("playback","exact_episode_command","mode="+file.mode);
+        return resolveLink("vod",file.command,episodeNumber);
     }
     private static String validEpisodeCommand(String value){
         if(value==null)return "";String v=value.trim();return v.isEmpty()||"false".equalsIgnoreCase(v)||"null".equalsIgnoreCase(v)||"0".equals(v)?"":v;
-    }
-    private static void collectEpisodeCandidates(Object obj,List<ShowItem> out,int depth){
-        if(depth>5||out.size()>=500)return;
-        if(obj instanceof JSONArray){JSONArray arr=(JSONArray)obj;for(int i=0;i<arr.length()&&out.size()<500;i++)collectEpisodeCandidates(arr.opt(i),out,depth+1);}
-        else if(obj instanceof JSONObject){JSONObject o=(JSONObject)obj;
-            if(o.has("id")||o.has("episode_id"))out.add(new ShowItem(o));
-            for(String key:new String[]{"data","items","episodes","episode","result"}){Object nested=o.opt(key);if(nested instanceof JSONObject||nested instanceof JSONArray)collectEpisodeCandidates(nested,out,depth+1);}
-        }
     }
     String resolveMovie(Movie movie) throws Exception {
         requireSession();
