@@ -315,10 +315,11 @@ final class PortalClient {
         return new MoviePage(result,more,dates,total,rows.length(),pageSize,lastPage,pageKey);
     }
     static final class ShowItem {
-        final String id,name,command,number,episodeId;final Movie metadata;final long added;final boolean series,standalone;final List<String> episodeNumbers;
+        final String id,name,command,number,episodeId,sourceFolder;final Movie metadata;final long added;final boolean series,standalone;final List<String> episodeNumbers;
         ShowItem(JSONObject o){
             metadata=new Movie(o);
             id=Movie.field(o,"id","movie_id","season_id","episode_id");
+            sourceFolder=Movie.field(o,"category_id","categoryId");
             episodeId=Movie.field(o,"episode_id");
             number=Movie.field(o,"episode_number","series_number","number","season_number");
             String title=Movie.field(o,"name","title");name=title.isEmpty()?(number.isEmpty()?"Untitled":number):title;
@@ -328,7 +329,7 @@ final class PortalClient {
             episodeNumbers=new ArrayList<>();JSONArray a=o.optJSONArray("series");
             if(a!=null)for(int i=0;i<a.length();i++){String n=a.optString(i,"");if(n.matches("[0-9]{1,8}"))episodeNumbers.add(n);}
         }
-        ShowItem(ShowItem season,String n){metadata=season.metadata;id=season.id;episodeId="";name="Episode "+n;command=season.command;number=n;added=0;series=false;standalone=false;episodeNumbers=Collections.emptyList();}
+        ShowItem(ShowItem season,String n){metadata=season.metadata;sourceFolder=season.sourceFolder;id=season.id;episodeId="";name="Episode "+n;command=season.command;number=n;added=0;series=false;standalone=false;episodeNumbers=Collections.emptyList();}
     }
     static final class ShowPage {
         final List<ShowItem> rows;final int total,rawCount,lastPage;final String key;

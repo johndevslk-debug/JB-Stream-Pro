@@ -1,81 +1,84 @@
 package com.jb.streampro;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
 
-/**
- * A shortcut is a view over a current provider row. Never fabricate an ID, clone
- * a provider object or persist playback commands. User choices are profile-scoped.
- */
+/** Derive exactly one display group from a provider row without editing the row. */
 final class ShortcutDirectory {
-    static final String WEB="Shows/web_series", REVIEW="Shows/needs_review";
-    static final List<String> DESTINATIONS=Collections.unmodifiableList(Arrays.asList(
-        "Shows/singing","Shows/dance","Shows/comedy","Shows/reality","Shows/cooking","Shows/talk",
-        "Shows/game","Shows/kids",WEB,"Serials/sun","Serials/vijay","Serials/zee","Serials/colors",
-        "Serials/jaya","Serials/other",REVIEW));
+    static final String WEB="Shows/web_series", GENERAL="Shows/more_tv",
+            SPECIAL="Shows/specials", SINGLE="Shows/single_videos";
     static String destination(String type,String key){
-        if(!"show".equals(type)&&!"serial".equals(type))return "";
-        return ("show".equals(type)?"Shows/":"Serials/")+key;
+        return ("serial".equals(type)?"Serials/":"Shows/")+key;
     }
-    static String guard(String id,String title){
-        if(id==null||id.trim().isEmpty()||"0".equals(id)||"null".equalsIgnoreCase(id))return "";
-        if(title==null||title.trim().isEmpty()||"Untitled".equalsIgnoreCase(title))return "";
-        try{
-            String s=id.length()+":"+id+"|"+title.trim().toLowerCase(Locale.ROOT);
-            byte[] raw=MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
-            String digits="0123456789abcdef";
-            StringBuilder result=new StringBuilder(32);
-            for(int i=0;i<16;i++)result.append(digits.charAt((raw[i]>>>4)&15)).append(digits.charAt(raw[i]&15));
-            return result.toString();
-        }catch(Exception unavailable){return "";}
-    }
-    static String folderKey(String id,String label){
-        String key=guard(id,label);return key.isEmpty()?"":"folder_"+key;
-    }
-    static String itemKey(String id,String title){
-        String key=guard(id,title);return key.isEmpty()?"":"title_"+key;
+    static boolean valid(String id,String title) {
+        return id!=null&&!id.trim().isEmpty()&&!"0".equals(id)&&!"null".equalsIgnoreCase(id)&&
+          title!=null&&!title.trim().isEmpty()&&!"Untitled".equalsIgnoreCase(title);
     }
     static String identify(String cat,String id,String title) {
-        String key=itemKey(id,title);
-        return key.isEmpty()?cat+"\n"+id+"\n"+title:key;
+        String prefix=valid(id,title)?"id:":"folder:"+cat.length()+":"+cat+":";
+        return prefix+id.length()+":"+id+":"+title.trim().toLowerCase(Locale.ROOT);
     }
-    static String route(String folder,String id,String title,Map<String,String> choices){
-        String key=itemKey(id,title);
-        if(key.isEmpty())return REVIEW;
-        String choice=choices.get(key);
-        if(DESTINATIONS.contains(choice))return choice;
-        String f=CuratedRoute.words(folder),t=CuratedRoute.words(title);
-        // Distinct programme names trump loose provider tags such as Comedy.
-        if(CuratedRoute.any(t,"super singer","sun singer","sa re ga ma pa","saregamapa","சூப்பர் சிங்கர்","சன் சிங்கர்"))return "Shows/singing";
-        if(CuratedRoute.any(t,"dance jodi dance","jodi are you ready","bigg boss jodigal","maanada mayilaada","mannaada mayilaada","ஜோடி ஆர் யூ ரெடி"))return "Shows/dance";
-        if(CuratedRoute.any(t,"cooku with comali","cook with comali","masterchef","master chef","samayal express","top cooku","குக் வித் கோமாளி"))return "Shows/cooking";
-        if(CuratedRoute.any(t,"neeya naana","நீயா நானா","pattimandram","பட்டிமன்றம்"))return "Shows/talk";
-        if(CuratedRoute.any(t,"kalakka povathu yaaru","kpy champions","கலக்கப் போவது யாரு"))return "Shows/comedy";
-        if(CuratedRoute.any(t,"start music","நீங்களும் வெல்லலாம் ஒரு கோடி"))return "Shows/game";
-        if(CuratedRoute.any(t,"bigg boss","பிக் பாஸ்"))return "Shows/reality";
+    static String sourceLabel(String folder,PortalClient.ShowItem item,Map<String,String> labels){
+        // Use a category hint only for routing, and only within eligible show folders.
+        // Playback always retains the actual requested category and original item.
+        String main=labels.get(item.sourceFolder);
+        return main!=null&&AuditRouting.showCategory(main)?main:folder;
+    }
+    private static String named(String t){
+        if(CuratedRoute.any(t,"super singer","sun singer","sa re ga ma pa","saregamapa","tamil idol","சூப்பர் சிங்கர்","சன் சிங்கர்"))return "Shows/singing";
+        if(CuratedRoute.any(t,"dance jodi dance","jodi are you ready","bigg boss jodigal","bb jodigal","aada readiya","maanada mayilaada","mannaada mayilaada","ஜோடி ஆர் யூ ரெடி"))return "Shows/dance";
+        if(CuratedRoute.any(t,"cooku with comali","cook with comali","masterchef","master chef","samayal express","top cooku","kitchen galatta","குக் வித் கோமாளி"))return "Shows/cooking";
+        if(CuratedRoute.any(t,"neeya naana","நீயா நானா","pattimandram","பட்டிமன்றம்","tamizha tamizha","kelvi kalam","tamil pechu engal moochu"))return "Shows/talk";
+        if(CuratedRoute.any(t,"kalakka povathu yaaru","kalakka povadhu yaaru","kpy champions","கலக்கப் போவது யாரு"))return "Shows/comedy";
+        if(CuratedRoute.any(t,"start music","நீங்களும் வெல்லலாம் ஒரு கோடி","anda ka kasam","andakakasam","adhu idhu yedhu","ready steady po"))return "Shows/game";
+        if(CuratedRoute.any(t,"bigg boss","பிக் பாஸ்","mr mrs chinnathirai","super moms season","startup singam"))return "Shows/reality";
+        return "";
+    }
+    private static String format(String s){
+        Set<String> tags=new LinkedHashSet<>();
+        if(CuratedRoute.any(s,"singing competition","singing show","singing contest","பாடல் போட்டி"))tags.add("Shows/singing");
+        if(CuratedRoute.any(s,"dance competition","dance show","dance contest","நடனப் போட்டி"))tags.add("Shows/dance");
+        if(CuratedRoute.any(s,"cooking competition","cooking show","food cooking","சமையல் நிகழ்ச்சி"))tags.add("Shows/cooking");
+        if(CuratedRoute.any(s,"comedy show","stand up comedy","sketch comedy","காமெடி நிகழ்ச்சி"))tags.add("Shows/comedy");
+        if(CuratedRoute.any(s,"talk show","debate show","interview show","பட்டிமன்றம்"))tags.add("Shows/talk");
+        if(CuratedRoute.any(s,"quiz show","game show","வினாடி வினா"))tags.add("Shows/game");
+        if(CuratedRoute.any(s,"kids show","kids chat show","children s show","குழந்தைகள் நிகழ்ச்சி"))return "Shows/kids";
+        return tags.size()>1?GENERAL:tags.isEmpty()?"":tags.iterator().next();
+    }
+    static String route(String folder,PortalClient.ShowItem item){
+        if(!valid(item.id,item.name))return GENERAL;
+        if((item.standalone&&item.episodeNumbers.isEmpty())||!AuditRouting.showEligible(item))return SINGLE;
+        String f=CuratedRoute.words(folder),t=CuratedRoute.words(item.name);
+        if(CuratedRoute.any(t,"audio launch","awards","specials","star nite","சிறப்பு நிகழ்ச்சி"))return SPECIAL;
+        String family=named(t);
+        if(!family.isEmpty())return family;
+        if(CuratedRoute.any(f,"web series","வலை தொடர்","வலைத் தொடர்")||
+                (CuratedRoute.any(f,"series")&&CuratedRoute.any(f,"netflix","prime","hotstar","aha","ott","zee5","sony liv","sunnxt")))return WEB;
+        String genre=CuratedRoute.words(item.metadata.genre);
         boolean serial=CuratedRoute.any(f,"serial","serials","தொடர்கள்","தொடர்")||
-            CuratedRoute.any(t,"tamil serial","tv serial","serials","தொடர்");
+                CuratedRoute.any(t,"tamil serial","tv serial","serials","தொடர்")||
+                CuratedRoute.any(genre,"soap opera","daily soap","tv serial");
+        String network=CuratedRoute.network(f);
         if(serial){
-            String network=CuratedRoute.network(f);
-            if(network.isEmpty())network=CuratedRoute.network(t);
+            if(network.isEmpty()&&CuratedRoute.any(t,"sun tv","star vijay","vijay tv","zee tamil","jaya tv","colors tamil"))network=CuratedRoute.network(t);
+            if(network.isEmpty()&&item.series)network=TamilSchedules.lookup(item.name,item.metadata.year);
             return "Serials/"+(network.isEmpty()?"other":network);
         }
-        if(CuratedRoute.any(f,"web series","வலை தொடர்")||
-            (CuratedRoute.any(f,"series")&&CuratedRoute.any(f,"netflix","prime","hotstar","aha","ott","zee5","sony liv","sunnxt")))return WEB;
-        // Dedicated source folders can indicate format. A loose word in the title cannot.
         Set<String> matches=new LinkedHashSet<>();
         for(String k:new String[]{"singing","dance","comedy","reality","cooking","talk","game","kids"})
             if(CuratedRoute.matches("show",k,folder,"",""))matches.add("Shows/"+k);
-        return matches.size()==1?matches.iterator().next():REVIEW;
-    }
-    static LinkedHashMap<String,String> pinned(Map<String,String> directory,Map<String,String> choices){
-        LinkedHashMap<String,String> result=new LinkedHashMap<>();
-        for(Map.Entry<String,String> e:directory.entrySet()){
-            if("*".equals(e.getKey()))continue;
-            String key=folderKey(e.getKey(),e.getValue());
-            if(!key.isEmpty()&&"pinned".equals(choices.get(key)))result.put(e.getKey(),e.getValue());
+        if(matches.size()==1)return matches.iterator().next();
+        String description=item.metadata.description;
+        if(description.length()>500)description=description.substring(0,500);
+        String prose=CuratedRoute.words(description);
+        String format=format(genre+" / "+t+" / "+prose);
+        if(!format.isEmpty())return format;
+        if(CuratedRoute.any(genre,"reality","reality tv")||CuratedRoute.any(prose,"reality show","reality competition"))return "Shows/reality";
+        if(item.series){
+            String hint=TamilSchedules.lookup(item.name,item.metadata.year);
+            if(!hint.isEmpty()&&(network.isEmpty()||network.equals(hint)))return "Serials/"+hint;
+            if(CuratedRoute.any(prose,"daily soap","soap opera","daily serial"))return "Serials/"+(network.isEmpty()?"other":network);
         }
-        return result;
+        // Sparse or contradictory metadata belongs in a normal, playable collection.
+        return GENERAL;
     }
 }

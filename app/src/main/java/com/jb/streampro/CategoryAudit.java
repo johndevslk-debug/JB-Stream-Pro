@@ -12,7 +12,7 @@ import java.util.*;
  */
 final class CategoryAudit {
     static final int LIMIT=96;
-    static final String BUILD="0.9.8";
+    static final String BUILD="0.9.9";
     interface Feed {
         Object genres()throws Exception;
         Object live()throws Exception;
@@ -44,8 +44,8 @@ final class CategoryAudit {
         final Map<String,Set<String>> cards=new HashMap<>();
         // Local expectations are keyed by the profile's salted item reference.
         final Map<String,String> expected=new HashMap<>();
-        // Null retains the 0.9.7 control for paired regression tests. Installed menus always supply this map.
-        Map<String,String> shortcuts;
+        // Regression tests can compare the legacy projection to the installed automatic directory.
+        boolean automatic;
         int duplicateLive;
     }
     static final class Task {
@@ -234,15 +234,16 @@ final class CategoryAudit {
         if(t.depth==0&&o!=null){
             inc("root_rows");bump(detail,"root_rows",1);
             SortedSet<String> matches=ui.tiles.project(folder,o);
-            boolean directoryMode=ui.shortcuts!=null&&"series".equals(group);
+            boolean directoryMode=ui.automatic&&"series".equals(group);
             if(directoryMode){
                 row.put("prior_candidates",new JSONArray(matches));
                 if(matches.size()>1)inc("previously_ambiguous");
-                String shortcut=AuditRouting.shortcut(folder,new PortalClient.ShowItem(o),ui.shortcuts);
+                String shortcut=AuditRouting.shortcut(folder,new PortalClient.ShowItem(o),labels);
                 if(matches.isEmpty()&&!shortcut.isEmpty())inc("previously_unmapped_with_shortcut");
-                if(ShortcutDirectory.REVIEW.equals(shortcut)){
-                    inc("needs_review");f.add("needs_review");
-                }
+                if(ShortcutDirectory.GENERAL.equals(shortcut))inc("general_tv_rows");
+                if(ShortcutDirectory.SINGLE.equals(shortcut))inc("standalone_video_rows");
+                if(ShortcutDirectory.SPECIAL.equals(shortcut))inc("special_rows");
+                if(shortcut.startsWith("Serials/"))inc("serial_rows");
                 if(ShortcutDirectory.WEB.equals(shortcut))inc("web_series_rows");
                 matches.clear();
                 if(!shortcut.isEmpty())matches.add(shortcut);
@@ -399,7 +400,7 @@ final class CategoryAudit {
         for(String id:usedIds){
             if(sourceFolders.get(id).size()>1){
                 inc("shared_source_ids");
-                if(ui.shortcuts!=null&&types.get(id).contains("series")&&routes.get(id).size()>1){
+                if(ui.automatic&&types.get(id).contains("series")&&routes.get(id).size()>1){
                     inc("shortcut_conflicts");
                     JSONObject record=index.get(id);JSONArray warnings=record.getJSONArray("flags");
                     if(warnings.length()==0){
@@ -439,7 +440,7 @@ final class CategoryAudit {
             }
         }
         counts.put("unseen_expectations",ui.expected.size()-evidence.size());
-        counts.put("directory_mode",ui.shortcuts!=null);
+        counts.put("directory_mode",ui.automatic);
         counts.put("requests",requests).put("folders_sampled",folderIds.size()).put("distinct_root_ids",usedIds.size())
             .put("cross_type_ids",badIds.size()).put("cards_in_memory",ui.cards.size()).put("stopped_on_error",throttled)
             .put("pending_this_batch",heads.size()+tails.size()+seasons.size()+episodes.size());
@@ -459,8 +460,8 @@ final class CategoryAudit {
         state.put("trend",trend);
         String summary="Scan "+run+"   •   "+usedIds.size()+" unique VOD IDs   •   "+value("live_selected")+" live IDs\n"+
             value("season_rows")+" season rows   •   "+value("episode_rows")+" episode rows\n"+
-            value("needs_review")+" in Needs review   •   "+value("no_tile")+" without a tile   •   "+value("language_filtered")+" filtered by language\n"+
-            value("changed_paths")+" changed paths   •   "+value("review_rows")+" rows to review\n"+
+            value("general_tv_rows")+" in More TV   •   "+value("no_tile")+" without a tile   •   "+value("language_filtered")+" filtered by language\n"+
+            value("changed_paths")+" changed paths   •   "+value("review_rows")+" diagnostic flags by row\n"+
             (ui.expected.isEmpty()?"":value("checked_expectations")+" checked choices   •   "+(value("different_expectations")+value("extra_routes"))+" differences   •   "+value("unseen_expectations")+" outside sample\n")+
             value("shared_source_ids")+" shared IDs   •   "+value("shortcut_conflicts")+" shortcut conflicts   •   "+value("cards_compared")+" IDs seen in lists   •   "+value("page_errors")+" page errors\n"+
             (throttled?"Stopped early. ":"")+"Sample only. Missing data cannot confirm a deletion.";
@@ -476,7 +477,7 @@ final class CategoryAudit {
     static List<String> choices(AuditRouting.Tiles tiles){
         List<String> choices=new ArrayList<>();
         for(String key:tiles.shows)choices.add("Shows/"+key);
-        choices.add(ShortcutDirectory.WEB);choices.add(ShortcutDirectory.REVIEW);
+        Collections.addAll(choices,ShortcutDirectory.WEB,ShortcutDirectory.GENERAL,ShortcutDirectory.SINGLE,ShortcutDirectory.SPECIAL);
         for(String key:tiles.serials)choices.add("Serials/"+key);
         for(String key:tiles.movies)choices.add("Movies/"+key);
         for(String key:tiles.sports)if(!"live_sports".equals(key))choices.add("Sports/"+key);
