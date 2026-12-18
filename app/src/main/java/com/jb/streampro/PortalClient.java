@@ -247,7 +247,7 @@ final class PortalClient {
         }
         return result.length()==0?"No programme titles returned by provider.":result.toString();
     }
-    private static String language(JSONObject o){
+    static String language(JSONObject o){
         for(String key:new String[]{"language","languages","audio_language","audio_languages","lang","language_name"}){
             String v=o.optString(key,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;
         }return "";
@@ -300,8 +300,8 @@ final class PortalClient {
         List<String> rawKeys=new ArrayList<>();
         for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;
             String id=o.optString("id","");rawKeys.add(id.isEmpty()?o.optString("name",o.optString("title",""))+"|"+o.optString("cmd",""):id);
-            if(o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series","")))continue;
-            Movie m=new Movie(o);String label=vodScope.getOrDefault(category,"");if(TamilPackages.sportLabel(label)){if(!TamilPackages.permittedSport(m.name,label,m.language))continue;}else if(TamilPackages.excludedFromTamil(m.name,label,m.language))continue;result.add(m);}
+            Movie m=new Movie(o);String label=vodScope.getOrDefault(category,"");
+            if(AuditRouting.movieEligible(o,m,label))result.add(m);}
         int total=envelope==null?-1:envelope.optInt("total_items",-1);
         int pageSize=positiveMetadata(envelope,"max_page_items","page_size","items_per_page","limit");
         int lastPage=positiveMetadata(envelope,"last_page","max_page");

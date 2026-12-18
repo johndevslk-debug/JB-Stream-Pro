@@ -43,7 +43,7 @@ final class CatalogueInspector {
         Work(String c,String p,String s,int d,int n,Set<String> seen){cat=c;parent=p;season=s;depth=d;page=n;prior=seen;}
     }
     static Result run(PortalClient client,List<PortalClient.Channel> live,Map<String,String> organized,File folder,AtomicBoolean stop,Progress progress)throws Exception{
-        JSONObject report=new JSONObject().put("version","0.9.5").put("scope","Read-only: live in-memory IDs, provider categories, cached VOD pages (not rendered cards).").put("scan_limit",40);
+        JSONObject report=new JSONObject().put("version","0.9.7").put("scope","Read-only: live in-memory IDs, provider categories, cached VOD pages (not rendered cards).").put("scan_limit",40);
         JSONArray comparisons=new JSONArray(),directory=new JSONArray();report.put("comparisons",comparisons).put("category_directory",directory);
         JSONArray genres=rows(client.inspectorGenres());Map<String,String> labels=new LinkedHashMap<>();
         for(int i=0;i<genres.length();i++){JSONObject o=genres.optJSONObject(i);if(o!=null)labels.put(id(o),o.optString("title",o.optString("name","")));}
@@ -61,9 +61,10 @@ final class CatalogueInspector {
         if(!organized.isEmpty()){actualCats=new JSONArray();for(String key:organized.keySet())if(!"*".equals(key))actualCats.put(new JSONObject().put("id",key));}
         else actualCats=cachedCats;
         JSONArray selectedCats=new JSONArray();ArrayDeque<Work> queue=new ArrayDeque<>();Set<String> queued=new HashSet<>();
+        Map<String,String> labelsByCat=new HashMap<>();
         Set<String> playerCats=actualCats==null?Collections.emptySet():ids(actualCats);
         for(int i=0;i<rawCats.length();i++){JSONObject o=rawCats.optJSONObject(i);if(o==null)continue;String key=id(o),name=o.optString("title",o.optString("name",""));
-            boolean selected=TamilPackages.permittedVodCategory(name);
+            labelsByCat.put(key,name); boolean selected=TamilPackages.permittedVodCategory(name);
             String destination=!selected?"REVIEW_OUTSIDE_SELECTED_SCOPE":TamilPackages.sportLabel(name)?"Sports":MainActivity.serialCategory(name)?"Serials":MainActivity.showCategory(name)?"Shows":"Movies";
             directory.put(new JSONObject().put("id",key).put("name",safe(name)).put("destination",destination).put("in_player",actualCats==null?JSONObject.NULL:playerCats.contains(key)));
             if(selected&&!key.isEmpty()&&queued.add(key)){selectedCats.put(o);queue.add(new Work(key,"0","0",0,1,new HashSet<>()));}
@@ -86,7 +87,7 @@ final class CatalogueInspector {
                 if(fresh.length()>0){
                     queue.addLast(new Work(w.cat,w.parent,w.season,w.depth,w.page+1,w.prior));
                     if(w.depth<2)for(int i=0;i<fresh.length();i++){JSONObject o=fresh.optJSONObject(i);String key=id(o);if(o==null||key.isEmpty())continue;
-                        boolean series=o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series",""))||o.optJSONArray("series")!=null;
+                        boolean series=AuditRouting.hasChildren(labelsByCat.getOrDefault(w.cat,""),o);
                         if(w.depth==0&&!series)continue;
                         String parent=w.depth==0?key:w.parent,season=w.depth==1?key:"0";String q=w.cat+"|"+parent+"|"+season;
                         if(queued.add(q))queue.addLast(new Work(w.cat,parent,season,w.depth+1,1,new HashSet<>()));
