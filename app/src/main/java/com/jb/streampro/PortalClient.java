@@ -72,7 +72,11 @@ final class PortalClient {
         long watermark="vod".equals(type)&&"get_ordered_list".equals(action)?vodRevalidationTime():0;
         if(!refreshCatalogue&&CatalogueSyncPolicy.fresh(System.currentTimeMillis(),file.lastModified(),watermark)){try{return readCatalogue(file);}catch(Exception ignored){}}
         Object value;
-        try{value=call(type,action,extra);if(live)value=scopedLive(value,filterGenres);else if(vodCategories)value=scopedVodCategories(value);}catch(Exception error){
+        try{Object raw=call(type,action,extra);value=live?scopedLive(raw,filterGenres):vodCategories?scopedVodCategories(raw):raw;
+            if(live||vodCategories||("itv".equals(type)&&"get_genres".equals(action))){
+                try{value=retainAbsentDirectoryRows(raw,value,readCatalogue(file));}catch(Exception ignored){}
+            }
+        }catch(Exception error){
             String msg=error.getMessage();
             if(refreshCatalogue||(msg!=null&&(msg.startsWith("Portal denied")||msg.startsWith("Portal rate limit"))))throw error;
             try{return readCatalogue(file);}catch(Exception ignored){throw error;}
@@ -101,8 +105,28 @@ final class PortalClient {
     }
     private static String categoryFromExtra(String extra){for(String part:extra.split("&"))if(part.startsWith("category="))try{return java.net.URLDecoder.decode(part.substring(9),"UTF-8");}catch(Exception ignored){}return "";}
     private static JSONArray rows(Object v)throws IOException{JSONArray a=v instanceof JSONArray?(JSONArray)v:v instanceof JSONObject?((JSONObject)v).optJSONArray("data"):null;if(a==null)throw new IOException("Unsupported catalogue response.");return a;}
-    private static Object scopedLive(Object value,Map<String,String> labels)throws Exception{JSONArray a=rows(value),out=new JSONArray();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o==null)continue;String command=o.optString("cmd",""),name=o.optString("name",""),id=o.optString("id",""),genre=o.optString("tv_genre_id",o.optString("genre_id","")),lang=language(o);if(command.isEmpty()||"null".equals(command))continue;Channel c=new Channel(name,command,id,genre,lang);if(TamilPackages.mask(c,labels.getOrDefault(genre,""))!=0)out.put(new JSONObject().put("name",name).put("id",id).put("cmd",command).put("tv_genre_id",genre).put("language",lang));}return out;}
+    private static Object scopedLive(Object value,Map<String,String> labels)throws Exception{JSONArray a=rows(value),out=new JSONArray();Set<String> seen=new HashSet<>();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o==null)continue;String command=o.optString("cmd",""),name=o.optString("name",""),id=o.optString("id",""),genre=o.optString("tv_genre_id",o.optString("genre_id","")),lang=language(o);if(command.isEmpty()||"null".equals(command))continue;Channel c=new Channel(name,command,id,genre,lang);if(TamilPackages.mask(c,labels.getOrDefault(genre,""))!=0&&(id.isEmpty()||seen.add(id)))out.put(new JSONObject().put("name",name).put("id",id).put("cmd",command).put("tv_genre_id",genre).put("language",lang));}return out;}
     private static Object scopedVodCategories(Object value)throws Exception{JSONArray a=rows(value),out=new JSONArray();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o!=null&&TamilPackages.permittedVodCategory(o.optString("title",o.optString("name",""))))out.put(o);}return out;}
+    // Directory responses do not prove deletions. Keep previously verified IDs absent from the fresh response.
+    // An ID explicitly returned outside the selected scope is not retained.
+    static JSONArray retainAbsentDirectoryRows(Object raw,Object selected,Object previous)throws Exception{
+        Set<String> present=new HashSet<>(),seen=new HashSet<>();JSONArray out=new JSONArray();
+        JSONArray fresh=rows(raw),filtered=rows(selected),old=rows(previous);
+        for(int i=0;i<fresh.length();i++){JSONObject o=fresh.optJSONObject(i);if(o!=null&&!o.optString("id","").isEmpty())present.add(o.optString("id"));}
+        for(int i=0;i<filtered.length();i++){JSONObject o=filtered.optJSONObject(i);if(o==null)continue;String id=o.optString("id","");if(id.isEmpty()||seen.add(id))out.put(o);}
+        for(int i=0;i<old.length();i++){JSONObject o=old.optJSONObject(i);if(o==null)continue;String id=o.optString("id","");if(!id.isEmpty()&&!present.contains(id)&&seen.add(id))out.put(o);}
+        return out;
+    }
+    Object inspectorCategories()throws Exception{requireSession();return call("vod","get_categories","");}
+    Object inspectorGenres()throws Exception{requireSession();return call("itv","get_genres","");}
+    Object inspectorCached(String type,String action,String extra)throws Exception{
+        requireSession();if(catalogueDir==null)return null;
+        File file=new File(catalogueDir,digest(type+"|"+action+"|"+extra)+".json");
+        return file.isFile()?readCatalogue(file):null;
+    }
+    Object inspectorCachedVod(String category,String parent,String season,int page)throws Exception{
+        return inspectorCached("vod","get_ordered_list","&movie_id="+enc(parent)+"&season_id="+enc(season)+"&episode_id=0&fav=0&hd=0&not_ended=0&max_page_items=200&p="+page+"&category="+enc(category)+"&sortby=added");
+    }
     private static boolean allowedPortal(URI u) { return "https".equalsIgnoreCase(u.getScheme()) || ("http".equalsIgnoreCase(u.getScheme()) && "new.gprod.co".equalsIgnoreCase(u.getHost())); }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s,"UTF-8"); }
     private Object call(String type,String action,String extra) throws Exception {

@@ -632,6 +632,8 @@ public class MainActivity extends Activity {
             renderChannelHealth(body);
         }else if("Catalogue Sync".equals(target)){
             renderCatalogueSync(body);
+        }else if("Catalogue Inspector".equals(target)){
+            renderCatalogueInspector(body);
         }else if("Settings".equals(target)){
             LinearLayout c=card(body);action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Smart Organize / தானாக ஒழுங்குபடுத்து",()->smartOrganize());action(c,"Catalogue Sync / பட்டியல் ஒத்திசைவு",()->showPage("Catalogue Sync"));action(c,"Channel Health Check",()->showPage("Channel Health"));action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));action(c,"Pull Server Intelligence (JSON)",()->startIntelligence());action(c,"Share last intelligence JSON",()->shareIntelligence());action(c,"JB Intelligence Lab",()->showLab());action(c,"Player QA / ChatGPT",()->showPlayerQa());
             Switch auto=new Switch(this);auto.setText("Auto-play Tamil TV in fullscreen");auto.setTextColor(FG);auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false));add(c,auto);
@@ -671,6 +673,7 @@ public class MainActivity extends Activity {
         hourly.setOnCheckedChangeListener((v,on)->{getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_SYNC,on).apply();syncHandler.removeCallbacks(syncTick);if(foreground)syncHandler.post(syncTick);});
         long last=lastCatalogueSync();syncInfo=text(syncInFlight?"Refreshing…":last==0?"No successful sync yet":"Last successful sync: "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(last)),15);add(c,syncInfo);
         action(c,"Sync Now / புதுப்பிக்க",()->syncCatalogue(true));
+        action(c,"Catalogue Inspector (temporary)",()->showPage("Catalogue Inspector"));
         add(c,heading("Authorized provider directory",18));add(c,text("↓  Original provider identifiers",14));
         add(c,heading("Private persistent catalogue cache",18));add(c,text("↓  Refresh categories; revalidate movie and episode pages when opened",14));
         LinearLayout row=new LinearLayout(this);c.addView(row);
@@ -678,6 +681,34 @@ public class MainActivity extends Activity {
         add(c,text("Live channels: "+channels.size()+"  •  Original IDs retained. Playback is not stopped by a refresh.",13));
         add(c,text("Automatic sync waits until playback is idle. A complete provider-wide episode crawl is not performed.",13));
         action(c,"‹ Settings",()->showPage("Settings"));
+    }
+    private java.io.File inspectorJson,inspectorCsv;
+    private void renderCatalogueInspector(LinearLayout body){
+        LinearLayout c=card(body);add(c,heading("Catalogue Inspector / பட்டியல் ஆய்வு",22));
+        add(c,text("Compare original server IDs to the live player and saved VOD pages. No playback, downloads of media, or account credentials in reports. Maximum 40 VOD page requests per scan; unchecked pages are marked.",15));
+        TextView info=text("Run while connected to your authorized portal.",15);add(c,info);
+        action(c,"Run ID audit",()->{
+            final PortalClient active=client;
+            if(active==null||requestBusy||syncInFlight||catalogueCancel!=null){info.setText("Connect first and finish the current request.");return;}
+            final java.util.concurrent.atomic.AtomicBoolean stop=new java.util.concurrent.atomic.AtomicBoolean(false);catalogueCancel=stop;
+            final List<PortalClient.Channel> live=new ArrayList<>(channels);
+            final Map<String,String> cats=organizedClient==active?new LinkedHashMap<>(organizedVod):Collections.emptyMap();
+            inspectorJson=null;inspectorCsv=null;info.setText("Reading server directories…");
+            worker.execute(()->{try{
+                CatalogueInspector.Result result=CatalogueInspector.run(active,live,cats,new java.io.File(getCacheDir(),"catalogue_share"),stop,message->runOnUiThread(()->{if(!isDestroyed()&&client==active&&"Catalogue Inspector".equals(screen))info.setText(message);}));
+                runOnUiThread(()->{if(catalogueCancel==stop)catalogueCancel=null;if(isDestroyed()||client!=active)return;inspectorJson=result.json;inspectorCsv=result.csv;info.setText(result.summary);});
+            }catch(Exception e){runOnUiThread(()->{if(catalogueCancel==stop)catalogueCancel=null;if(!isDestroyed())info.setText("Audit incomplete. Reconnect or try again later.");});}});
+        });
+        action(c,"Cancel audit",()->{if(catalogueCancel!=null){catalogueCancel.set(true);info.setText("Stopping after current request…");}});
+        action(c,"Share JSON ID report",()->shareInspector(inspectorJson,"application/json"));
+        action(c,"Share CSV ID report",()->shareInspector(inspectorCsv,"text/csv"));
+        action(c,"‹ Catalogue Sync",()->showPage("Catalogue Sync"));
+    }
+    private void shareInspector(java.io.File file,String mime){
+        if(file==null||!file.isFile()){status.setText("Run the inspector first.");return;}
+        try{android.net.Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".catalogue",file);
+            android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_SEND);intent.setType(mime);intent.putExtra(android.content.Intent.EXTRA_STREAM,uri);intent.setClipData(android.content.ClipData.newRawUri("Catalogue audit",uri));intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(android.content.Intent.createChooser(intent,"Share catalogue audit"));
+        }catch(Exception e){status.setText("No sharing app available.");}
     }
     private void smartOrganize(){syncCatalogue(true);}
     private void syncCatalogue(boolean manual){
@@ -1034,7 +1065,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){status.setText("Could not save catalogue.");}
     }
     private boolean activeShow(PortalClient active,int request){return !isDestroyed()&&client==active&&"Shows".equals(screen)&&showRequest==request;}
-    private boolean seriesCategory(String label){
+    static boolean seriesCategory(String label){
         String l=label.toLowerCase(Locale.ROOT);
         if(l.contains("நிகழ்ச்சி")||l.contains("தொடர்"))return true;
         boolean explicit=l.matches(".*\\b(?:shows?|serials?)\\b.*")||l.contains("web series")||l.contains("tv series");
@@ -1042,8 +1073,8 @@ public class MainActivity extends Activity {
         if(l.matches(".*\\b(?:movies?|films?|cinema)\\b.*"))return false;
         return l.matches(".*\\bseries\\b.*");
     }
-    private boolean showCategory(String label){return TamilPackages.permittedVodCategory(label)&&!TamilPackages.sportLabel(label)&&seriesCategory(label);}
-    private boolean serialCategory(String label){String l=label.toLowerCase(Locale.ROOT);return showCategory(label)&&(l.contains("serial")||l.contains("தொடர்")||((l.contains("tv series")||l.matches(".*\\bseries\\b.*"))&&!l.contains("web series")&&!l.contains("show")));}
+    static boolean showCategory(String label){return TamilPackages.permittedVodCategory(label)&&!TamilPackages.sportLabel(label)&&seriesCategory(label);}
+    static boolean serialCategory(String label){String l=label.toLowerCase(Locale.ROOT);return showCategory(label)&&(l.contains("serial")||l.contains("தொடர்")||((l.contains("tv series")||l.matches(".*\\bseries\\b.*"))&&!l.contains("web series")&&!l.contains("show")));}
     private String requestedShowCategory=null;
     private void renderShows(LinearLayout body){
         showBack=null;body.removeAllViews();pageTitle.setText(television?"தமிழ் நிகழ்ச்சிகள்":"நிகழ்ச்சிகள்");
