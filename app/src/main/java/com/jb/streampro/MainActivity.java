@@ -565,28 +565,86 @@ public class MainActivity extends Activity {
     private void choosePearlVod(String type,String key){
         final PortalClient active=client;if(active==null){status.setText("Connect your authorized portal first.");return;}
         final String origin=screen;status.setText("Reading saved catalogue…");
-        worker.execute(()->{try{Map<String,String> cats=browseVodCategories(active);runOnUiThread(()->{if(isDestroyed()||client!=active||!origin.equals(screen))return;status.setText("");List<String> ids=new ArrayList<>(),labels=new ArrayList<>();String query=key.replace('_',' ');
-            for(Map.Entry<String,String> e:cats.entrySet()){String label=e.getValue(),l=label.toLowerCase(Locale.ROOT);if("*".equals(e.getKey()))continue;boolean match=false;
-                if("movie".equals(type)){match=movieGroupMatches(label,"tamil")&&key.equals(pearlMovieKey(label));}
-                else if("sport".equals(type)){match=!seriesCategory(label)&&sportsLabel(l)&&("sports_vods".equals(key)||"other".equals(key)||sportKeyMatches(key,l));}
-                else if("serial".equals(type)){match=serialCategory(label)&&("other".equals(key)||l.contains(key));}
-                else {match=showCategory(label)&&(l.contains(query)||("singing".equals(key)&&l.contains("singer"))||("talk".equals(key)&&l.contains("talk")));}
-                if(match){ids.add(e.getKey());labels.add(label);}
+        worker.execute(()->{try{Map<String,String> cats=browseVodCategories(active);runOnUiThread(()->{
+            if(isDestroyed()||client!=active||!origin.equals(screen))return;status.setText("");
+            if("show".equals(type)||"serial".equals(type)){
+                LinkedHashMap<String,String> candidates=new LinkedHashMap<>();
+                for(Map.Entry<String,String> e:cats.entrySet())if(showCategory(e.getValue()))candidates.put(e.getKey(),e.getValue());
+                if(candidates.isEmpty()){status.setText("No Tamil show directory available.");return;}
+                pearlShowOrigin=origin;showPage("Shows");showRequest++;pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
+                renderCuratedShows(body,active,candidates,type,key,origin);return;
             }
-            if(ids.isEmpty()&&"sport".equals(type)){for(Map.Entry<String,String> e:cats.entrySet())if(!"*".equals(e.getKey())&&!seriesCategory(e.getValue())&&sportsLabel(e.getValue())){ids.add(e.getKey());labels.add(e.getValue());}}
-            final boolean genericShow=ids.isEmpty()&&("show".equals(type)||"serial".equals(type));
-            if(genericShow){for(Map.Entry<String,String> e:cats.entrySet())if(showCategory(e.getValue())){ids.add(e.getKey());labels.add(e.getValue());}}
-            if(ids.isEmpty()){status.setText("No matching provider category found for "+niceKey(key));return;}
-            final boolean genericSport="sport".equals(type)&&!"sports_vods".equals(key)&&!"other".equals(key);
-            java.util.function.IntConsumer open=which->{String id=ids.get(which);if("movie".equals(type)||"sport".equals(type)){requestedSportQuery=genericSport&&!sportKeyMatches(key,labels.get(which).toLowerCase(Locale.ROOT))?sportQuery(key):"";openPearlMovies(active,cats,id,labels.get(which),origin,"sport".equals(type));}else{requestedShowCategory=id;requestedShowSearch=genericShow&&!"other".equals(key)?("singing".equals(key)?"singer":key):null;pearlShowOrigin=origin;showPage("Shows");}};
-            if(ids.size()==1)open.accept(0);else new android.app.AlertDialog.Builder(this).setTitle(niceKey(key)+" • provider categories").setItems(labels.toArray(new String[0]),(d,which)->open.accept(which)).setNegativeButton("Cancel",null).show();
+            LinkedHashMap<String,String> sources=new LinkedHashMap<>();
+            for(Map.Entry<String,String> e:cats.entrySet()){String label=e.getValue(),l=label.toLowerCase(Locale.ROOT);if("*".equals(e.getKey()))continue;
+                if("movie".equals(type)&&movieGroupMatches(label,"tamil")&&key.equals(pearlMovieKey(label)))sources.put(e.getKey(),"");
+                if("sport".equals(type)&&!seriesCategory(label)&&sportsLabel(l)&&("sports_vods".equals(key)||"other".equals(key)||sportKeyMatches(key,l)))sources.put(e.getKey(),"");
+            }
+            if(sources.isEmpty()&&"sport".equals(type))for(Map.Entry<String,String> e:cats.entrySet())if(!"*".equals(e.getKey())&&!seriesCategory(e.getValue())&&sportsLabel(e.getValue()))sources.put(e.getKey(),sportQuery(key));
+            if(sources.isEmpty()){status.setText("No matching content found for "+niceKey(key));return;}
+            if(sources.size()==1){Map.Entry<String,String> e=sources.entrySet().iterator().next();requestedSportQuery=e.getValue();openPearlMovies(active,cats,e.getKey(),niceKey(key),origin,"sport".equals(type));}
+            else openMergedPearlMovies(active,cats,sources,niceKey(key),origin,"sport".equals(type));
         });}catch(Exception e){runOnUiThread(()->{if(origin.equals(screen))status.setText(movieError(e));});}});
     }
-    private boolean sportsLabel(String s){String l=s.toLowerCase(Locale.ROOT);return l.matches("(?s).*(sport|cricket|football|soccer|tennis|motorsport|formula 1|f1|boxing|wrestling|ufc|mma|basketball|nba|nfl|rugby|hockey|highlights).*");}
+    private static final class ShowCursor{
+        final String cat,label;int next=1,raw;boolean end;final Set<String> pages=new HashSet<>();
+        ShowCursor(String c,String l){cat=c;label=l;}
+    }
+    private static final class CuratedShow{
+        final String cat;final PortalClient.ShowItem item;
+        CuratedShow(String c,PortalClient.ShowItem s){cat=c;item=s;}
+    }
+    private void renderCuratedShows(LinearLayout body,PortalClient active,Map<String,String> cats,String type,String key,String origin){
+        if(client!=active||!"Shows".equals(screen))return;
+        parkMenuFocus();final int request=++showRequest;showBack=()->showPage(origin);body.removeAllViews();pageTitle.setText(niceKey(key));
+        action(body,"‹ Back",showBack);add(body,heading(niceKey(key),22));TextView info=text("Loading matching shows…",14);add(body,info);
+        LinearLayout results=column();body.addView(results);Button more=button("Load more");add(body,more);
+        List<ShowCursor> cursors=new ArrayList<>();for(Map.Entry<String,String> e:cats.entrySet())cursors.add(new ShowCursor(e.getKey(),e.getValue()));
+        // Native Tamil television directories first; other sources remain eligible by title.
+        cursors.sort(Comparator.comparingInt(c->c.label.toLowerCase(Locale.ROOT).contains("tv show")?0:1));
+        List<CuratedShow> found=new ArrayList<>();Set<String> seen=new HashSet<>();final int[] turn={0};
+        Runnable load=()->{
+            if(!activeShow(active,request)||!more.isEnabled()||requestBusy)return;more.setEnabled(false);info.setText("Checking matching entries…");
+            worker.execute(()->{
+                List<CuratedShow> batch=new ArrayList<>();boolean failed=false;
+                try{for(int n=0;n<24;n++){
+                    if(Thread.currentThread().isInterrupted())return;
+                    ShowCursor cur=null;for(int j=0;j<cursors.size();j++){ShowCursor c=cursors.get(turn[0]++%cursors.size());if(!c.end){cur=c;break;}}
+                    if(cur==null)break;
+                    PortalClient.ShowPage page=active.shows(cur.cat,"0","0","",cur.next);
+                    if(page.rawCount==0||!cur.pages.add(page.key)){cur.end=true;continue;}
+                    cur.raw+=page.rawCount;cur.next++;
+                    for(PortalClient.ShowItem item:page.rows){
+                        if(!tamilShowItem(item)||!CuratedRoute.matches(type,key,cur.label,item.name,item.metadata.genre)||(!item.series&&!item.command.isEmpty()&&item.episodeNumbers.isEmpty()))continue;
+                        String identity=item.id.isEmpty()?item.name:item.id;if(seen.add(identity))batch.add(new CuratedShow(cur.cat,item));
+                    }
+                    if((page.total>0&&cur.raw>=page.total)||(page.lastPage>0&&cur.next>page.lastPage))cur.end=true;
+                    if(batch.size()>=36)break;
+                }}catch(Exception e){failed=true;}
+                final boolean error=failed;final boolean done=cursors.stream().allMatch(c->c.end);
+                runOnUiThread(()->{
+                    if(!activeShow(active,request))return;
+                    found.addAll(batch);boolean dates=!found.isEmpty();for(CuratedShow s:found)if(s.item.added<=0)dates=false;
+                    if(dates)found.sort((x,y)->Long.compare(y.item.added,x.item.added));
+                    // Singing favourites are intentionally pinned before other programmes.
+                    if("singing".equals(key))found.sort(Comparator.comparingInt(x->CuratedRoute.singingPriority(x.item.name)));
+                    results.removeAllViews();for(CuratedShow s:found)appendShowCard(results,active,s.item,0,()->selectShow(body,active,cats,s.cat,"0","0",s.item,()->renderCuratedShows(body,active,cats,type,key,origin),0));
+                    info.setText(found.size()+" matching entries"+(error?" • Request failed, retry":done?" • Catalogue checked":" • More server pages available"));
+                    more.setText(error?"Retry":"Load more");more.setVisibility(done&&!error?View.GONE:View.VISIBLE);more.setEnabled(!done||error);
+                    if(!batch.isEmpty()&&results.getChildCount()>0)focusFirstContent(results);
+                });
+            });
+        };more.setOnClickListener(v->load.run());load.run();
+    }
+        private boolean sportsLabel(String s){String l=s.toLowerCase(Locale.ROOT);return l.matches("(?s).*(sport|cricket|football|soccer|tennis|motorsport|formula 1|f1|boxing|wrestling|ufc|mma|basketball|nba|nfl|rugby|hockey|highlights).*");}
     private String sportQuery(String key){return "combat".equals(key)?"boxing":"motorsports".equals(key)?"racing":key;}
     private boolean sportKeyMatches(String key,String label){if("football".equals(key))return label.contains("football")||label.contains("soccer")||label.contains("fifa");if("combat".equals(key))return label.matches(".*(boxing|wrestling|ufc|mma|combat).*");if("motorsports".equals(key))return label.matches(".*(motorsport|formula|f1|racing).*");if("basketball".equals(key))return label.contains("basketball")||label.contains("nba");return label.contains(key);}
     private String pearlShowOrigin="ShowsHub",pearlMovieOrigin="MovieHub";
     private boolean sportPosters=false;
+    private static final String MERGED_MOVIES="@jb_merged";
+    private Map<String,String> mergedMovieSources=Collections.emptyMap();
+    private void openMergedPearlMovies(PortalClient active,Map<String,String> cats,Map<String,String> sources,String label,String origin,boolean sports){
+        mergedMovieSources=new LinkedHashMap<>(sources);openPearlMovies(active,cats,MERGED_MOVIES,label,origin,sports);
+    }
     private void openPearlMovies(PortalClient active,Map<String,String> cats,String id,String label,String origin,boolean sports){
         showPage("Movies");movieRequest++;pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);pearlMovieOrigin=origin;sportPosters=sports;renderMovieCatalogue(body,active,cats,sports?"sports":"tamil",id,label);movieBack=()->{sportPosters=false;showPage(origin);};
     }
@@ -646,7 +704,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.9.4 Catalogue Sync",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro 0.9.6 Catalogue Sync",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -1501,17 +1559,38 @@ public class MainActivity extends Activity {
     private void updateMovieCounter(MovieBrowse b){
         if(b.counter!=null)b.counter.setText((b.loaded==0?0:b.selectedIndex+1)+"/"+b.loaded+" movies");
     }
+    private static final class MovieCursor{
+        final String category,initialQuery;int page=1,raw;boolean end;final Set<String> pages=new HashSet<>();
+        MovieCursor(String c,String q){category=c;initialQuery=q;}
+    }
+    private PortalClient.MoviePage moviePage(MovieBrowse b,int page)throws Exception{
+        if(b.sources.isEmpty())return b.active.movies(b.category,b.query,page,b.newestFirst);
+        List<MovieCursor> selected=new ArrayList<>();List<PortalClient.MoviePage> pages=new ArrayList<>();
+        for(MovieCursor c:b.sources)if(!c.end){
+            selected.add(c);pages.add(b.active.movies(c.category,b.query.isEmpty()?c.initialQuery:b.query,c.page,b.newestFirst));
+        }
+        List<PortalClient.Movie> matches=new ArrayList<>();int raw=0;boolean dates=true;StringBuilder key=new StringBuilder();
+        for(int i=0;i<selected.size();i++){MovieCursor c=selected.get(i);PortalClient.MoviePage p=pages.get(i);
+            if(p.rawCount==0||!c.pages.add(p.pageKey)){c.end=true;continue;}
+            key.append(c.category).append(':').append(c.page).append(';');c.page++;c.raw+=p.rawCount;raw+=p.rawCount;matches.addAll(p.rows);dates&=p.hasAddedDates;
+            if((p.total>0&&c.raw>=p.total)||(p.lastPage>0&&c.page>p.lastPage&&(p.total<0||c.raw>=p.total)))c.end=true;
+        }
+        boolean more=b.sources.stream().anyMatch(c->!c.end);
+        return new PortalClient.MoviePage(matches,more,dates,-1,raw,-1,more?-1:page,key.toString());
+    }
     private final class MovieBrowse{
         final PortalClient active;final String category,query;final LinearLayout results;final TextView message;final Button more;
         final Set<String> seen=new HashSet<>(),pages=new HashSet<>();
         final List<PortalClient.Movie> shown=new ArrayList<>();
         final Map<String,Long> stableIds=new HashMap<>();
         final boolean newestFirst;
+        final List<MovieCursor> sources=new ArrayList<>();
         GridView grid;BaseAdapter adapter;TextView counter;int selectedIndex;
         boolean allDates=true;
         int next=1,loaded=0,total=-1,raw=0,lastRaw=0,pageSize=-1,lastPage=-1;boolean loading=false,ended=false,failed=false;
         MovieBrowse(PortalClient active,String category,String query,LinearLayout results,TextView message,Button more,boolean newestFirst){
             this.active=active;this.category=category;this.query=query;this.results=results;this.message=message;this.more=more;this.newestFirst=newestFirst;
+            if(MERGED_MOVIES.equals(category))for(Map.Entry<String,String> e:mergedMovieSources.entrySet())sources.add(new MovieCursor(e.getKey(),e.getValue()));
         }
     }
     private String movieKey(PortalClient.Movie m){return m.id.isEmpty()?m.name+"|"+m.command:m.id;}
@@ -1523,7 +1602,7 @@ public class MainActivity extends Activity {
         if(!activeBrowse(b)||!foreground||b.loading||b.ended||requestBusy||movieDialog!=null)return;
         b.loading=true;b.failed=false;b.more.setEnabled(false);b.more.setText("Loading more…");b.message.setText(movieCount(b)+" • Loading…");
         final int page=b.next;
-        worker.execute(()->{try{PortalClient.MoviePage data=b.active.movies(b.category,b.query,page,b.newestFirst);runOnUiThread(()->{
+        worker.execute(()->{try{PortalClient.MoviePage data=moviePage(b,page);runOnUiThread(()->{
             if(!activeBrowse(b))return;
             b.loading=false;if(data.total>=0)b.total=data.total;b.lastRaw=data.rawCount;if(data.pageSize>0)b.pageSize=data.pageSize;if(data.lastPage>0)b.lastPage=data.lastPage;
             boolean repeated=data.rawCount>0&&!b.pages.add(data.pageKey);
