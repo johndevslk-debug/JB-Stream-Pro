@@ -1,0 +1,54 @@
+name: Replay Shows taps on signed Player and Auto APKs
+on:
+  push:
+    branches: [qa/shows-tap-v099]
+    paths: ['qa/shows_tap.py', '.github/workflows/shows-tap.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve the two original builds and check their signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p proof
+          gh run download 50228899506 -n 'JB-Auto-0.9.9' -D auto
+          gh run download 50023192270 -n 'JB-Stream-Pro-0.9.1-remote-channel-audit' -D player
+          for p in auto player; do
+            find "$p" -type f -name '*.apk' -print
+            f=$(find "$p" -type f -name '*.apk' | grep -v androidTest | head -n1)
+            cp "$f" "$p.apk"
+            "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n1)" verify --print-certs "$p.apk"
+          done
+          echo '945016ea5db17d384a339e3fd5c827ea2706e7e4a14d1264a035c8fcb4f684c3  auto.apk' > proof/hashes.txt
+          echo '5712a09b814e8c0914806de1f4c097a457089cc799886bff9346b540922183d4  player.apk' >> proof/hashes.txt
+          sha256sum -c proof/hashes.txt
+      - name: Enable Android hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Tap Shows and Singing in portrait using six local sample folders
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics -dns-server 127.0.0.1
+          disable-animations: true
+          script: python3 -u qa/shows_tap.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tap-results
+          path: proof/
+          retention-days: 7
+          if-no-files-found: error
