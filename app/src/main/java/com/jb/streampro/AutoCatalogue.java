@@ -5,7 +5,7 @@ import java.util.*;
 /** One incremental pass over the root pages per refresh. No episode or stream requests. */
 final class AutoCatalogue {
     static final int MAX_PAGES=512, MAX_ENTRIES=16000;
-    final Map<String,String> folders;
+    final Map<String,String> folders,allFolders;
     final LinkedHashMap<String,Entry> entries=new LinkedHashMap<>();
     final ArrayDeque<Cursor> queue=new ArrayDeque<>();
     int pages,filtered,scanned,duplicates;
@@ -34,6 +34,7 @@ final class AutoCatalogue {
         }
     }
     AutoCatalogue(Map<String,String> labels){
+        allFolders=Collections.unmodifiableMap(new LinkedHashMap<>(labels));
         LinkedHashMap<String,String> copy=new LinkedHashMap<>();
         for(Map.Entry<String,String> e:labels.entrySet())
             if(!"*".equals(e.getKey())&&!e.getKey().isEmpty()&&AuditRouting.showCategory(e.getValue()))
@@ -87,3 +88,4 @@ final class AutoCatalogue {
         return found;
     }
 }
+

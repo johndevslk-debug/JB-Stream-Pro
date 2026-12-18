@@ -20,10 +20,13 @@ final class PortalClient {
     private static final long CATALOGUE_LIMIT=96L*1024*1024;
     final Map<String,String> genres=new LinkedHashMap<>();
     static final class Channel {
-        final String name, command, id, genre, language;
+        final String name, command, id, genre, language, logo;
         Channel(String name, String command, String id, String genre) {this(name,command,id,genre,"");}
         Channel(String name, String command, String id, String genre,String language) {
-            this.name=name; this.command=command; this.id=id; this.genre=genre; this.language=language;
+            this(name,command,id,genre,language,"");
+        }
+        Channel(String name,String command,String id,String genre,String language,String logo){
+            this.name=name;this.command=command;this.id=id;this.genre=genre;this.language=language;this.logo=logo;
         }
         public String toString() { return name; }
     }
@@ -105,7 +108,7 @@ final class PortalClient {
     }
     private static String categoryFromExtra(String extra){for(String part:extra.split("&"))if(part.startsWith("category="))try{return java.net.URLDecoder.decode(part.substring(9),"UTF-8");}catch(Exception ignored){}return "";}
     private static JSONArray rows(Object v)throws IOException{JSONArray a=v instanceof JSONArray?(JSONArray)v:v instanceof JSONObject?((JSONObject)v).optJSONArray("data"):null;if(a==null)throw new IOException("Unsupported catalogue response.");return a;}
-    private static Object scopedLive(Object value,Map<String,String> labels)throws Exception{JSONArray a=rows(value),out=new JSONArray();Set<String> seen=new HashSet<>();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o==null)continue;String command=o.optString("cmd",""),name=o.optString("name",""),id=o.optString("id",""),genre=o.optString("tv_genre_id",o.optString("genre_id","")),lang=language(o);if(command.isEmpty()||"null".equals(command))continue;Channel c=new Channel(name,command,id,genre,lang);if(TamilPackages.mask(c,labels.getOrDefault(genre,""))!=0&&(id.isEmpty()||seen.add(id)))out.put(new JSONObject().put("name",name).put("id",id).put("cmd",command).put("tv_genre_id",genre).put("language",lang));}return out;}
+    private static Object scopedLive(Object value,Map<String,String> labels)throws Exception{JSONArray a=rows(value),out=new JSONArray();Set<String> seen=new HashSet<>();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o==null)continue;String command=o.optString("cmd",""),name=o.optString("name",""),id=o.optString("id",""),genre=o.optString("tv_genre_id",o.optString("genre_id","")),lang=language(o);if(command.isEmpty()||"null".equals(command))continue;Channel c=new Channel(name,command,id,genre,lang,Movie.field(o,"logo","logo_url","icon","icon_url","channel_logo"));if(TamilPackages.mask(c,labels.getOrDefault(genre,""))!=0&&(id.isEmpty()||seen.add(id)))out.put(new JSONObject().put("name",name).put("id",id).put("cmd",command).put("tv_genre_id",genre).put("language",lang).put("logo",c.logo));}return out;}
     private static Object scopedVodCategories(Object value)throws Exception{JSONArray a=rows(value),out=new JSONArray();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o!=null&&TamilPackages.permittedVodCategory(o.optString("title",o.optString("name",""))))out.put(o);}return out;}
     // Directory responses do not prove deletions. Keep previously verified IDs absent from the fresh response.
     // An ID explicitly returned outside the selected scope is not retained.
@@ -229,7 +232,7 @@ final class PortalClient {
         JSONArray rows=payload instanceof JSONArray?(JSONArray)payload:payload instanceof JSONObject?((JSONObject)payload).optJSONArray("data"):null;
         if(rows==null) throw new IOException("Unsupported channel list format.");
         ArrayList<Channel> result=new ArrayList<>();
-        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=o.optString("cmd", ""); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd,o.optString("id",""),o.optString("tv_genre_id",o.optString("genre_id","")),language(o))); }
+        for(int i=0;i<rows.length();i++) { JSONObject o=rows.optJSONObject(i); if(o==null)continue; String cmd=o.optString("cmd", ""); if(!cmd.isEmpty()) result.add(new Channel(o.optString("name","Channel "+(i+1)),cmd,o.optString("id",""),o.optString("tv_genre_id",o.optString("genre_id","")),language(o),Movie.field(o,"logo","logo_url","icon","icon_url","channel_logo"))); }
         return result;
     }
     String epg(Channel channel) throws Exception {
@@ -285,9 +288,10 @@ final class PortalClient {
             if(!id.isEmpty()&&!name.isEmpty()&&!"*".equals(id))result.put(id,name);}
         vodScope.clear();vodScope.putAll(result);return result;
     }
-    String posterUrl(Movie movie){
-        if(movie.poster.isEmpty())return "";
-        try{URI u=new URI(endpoint).resolve(movie.poster);if(u.getHost()==null||u.getUserInfo()!=null||(!"https".equalsIgnoreCase(u.getScheme())&&!"http".equalsIgnoreCase(u.getScheme())))return "";return u.toString();}catch(Exception e){return "";}
+    String posterUrl(Movie movie){return artworkUrl(movie.poster);}
+    String artworkUrl(String artwork){
+        if(artwork.isEmpty())return "";
+        try{URI u=new URI(endpoint).resolve(artwork);if(u.getHost()==null||u.getUserInfo()!=null||(!"https".equalsIgnoreCase(u.getScheme())&&!"http".equalsIgnoreCase(u.getScheme())))return "";return u.toString();}catch(Exception e){return "";}
     }
     private static int positiveMetadata(JSONObject o,String... names){if(o!=null)for(String name:names){int n=o.optInt(name,-1);if(n>0)return n;}return -1;}
     MoviePage movies(String category,String search,int page,boolean newestFirst) throws Exception {
@@ -346,6 +350,11 @@ final class PortalClient {
         for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;ShowItem item=new ShowItem(o);items.add(item);keys.add(item.id+"|"+item.name+"|"+item.number);}
         Collections.sort(keys);
         return new ShowPage(items,env==null?-1:env.optInt("total_items",-1),rows.length(),positiveMetadata(env,"last_page","max_page"),keys.toString());
+    }
+    /** Explicit refresh: do not substitute a stale page when checking catalogue completeness. */
+    ShowPage syncShowPage(String category,String parent,String season,int page)throws Exception{
+        boolean before=refreshCatalogue;refreshCatalogue=true;
+        try{return shows(category,parent,season,"",page);}finally{refreshCatalogue=before;}
     }
     /** Attach only structural evidence, never the command, URL or provider account. */
     static final class EpisodeLookupFailure extends IOException {
@@ -427,3 +436,4 @@ final class PortalClient {
         return u.toString();
     }
 }
+

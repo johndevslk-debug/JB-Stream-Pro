@@ -344,7 +344,7 @@ public class MainActivity extends Activity {
     private static final String AUTO_SYNC="catalogue_hourly_sync";
     private final android.os.Handler syncHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean syncInFlight; private long syncAttempt; private TextView syncInfo;
-    private final Runnable syncTick=new Runnable(){public void run(){if(!foreground||isDestroyed())return;long now=System.currentTimeMillis();if((syncAttempt==0||now-syncAttempt>=300000||now<syncAttempt)&&CatalogueSyncPolicy.eligible(getPreferences(MODE_PRIVATE).getBoolean(AUTO_SYNC,true),foreground,client!=null,requestBusy||catalogueCancel!=null||routeCancel!=null||directoryPending,syncInFlight,playbackActive(),now,lastCatalogueSync()))syncCatalogue(false);syncHandler.postDelayed(this,60000);}};
+    private final Runnable syncTick=new Runnable(){public void run(){if(!foreground||isDestroyed())return;long now=System.currentTimeMillis();if((syncAttempt==0||now-syncAttempt>=300000||now<syncAttempt)&&CatalogueSyncPolicy.eligible(getPreferences(MODE_PRIVATE).getBoolean(AUTO_SYNC,true),foreground,client!=null,requestBusy||catalogueCancel!=null||routeCancel!=null||directoryPending||(deepCatalogue!=null&&!deepCatalogue.done()),syncInFlight,playbackActive(),now,lastCatalogueSync()))syncCatalogue(false);syncHandler.postDelayed(this,60000);}};
     private PortalClient organizedClient;
     private long organizedAt;
     private void addPackageRow(LinearLayout parent,String[] ids,int[] colors){
@@ -565,6 +565,9 @@ public class MainActivity extends Activity {
     // so playback, audit and folder requests can go first on the shared worker.
     private int autoEpoch;
     private AutoCatalogue readyDirectory,buildingDirectory;
+    private DeepCatalogue deepCatalogue;
+    private boolean deepWorking;
+    private final Runnable deepStep=()->advanceDeepCatalogue();
     private Runnable directoryObserver;
     private boolean directoryPending,directoryPartial,directoryWorking;
     private final Runnable autoStep=()->advanceDirectory();
@@ -573,7 +576,7 @@ public class MainActivity extends Activity {
         return player!=null&&player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_IDLE&&player.getPlaybackState()!=Player.STATE_ENDED;
     }
     private void dropAutomatic(){
-        autoEpoch++;directoryWorking=false;syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);
+        autoEpoch++;directoryWorking=false;deepWorking=false;deepCatalogue=null;syncHandler.removeCallbacks(deepStep);syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);
         directoryObserver=null;readyDirectory=null;buildingDirectory=null;directoryPending=false;directoryPartial=false;
     }
     private AutoCatalogue visibleDirectory(){return readyDirectory!=null?readyDirectory:buildingDirectory;}
@@ -596,7 +599,7 @@ public class MainActivity extends Activity {
     private void startAutomatic(Map<String,String> updated){
         syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);
         if(client==null||isDestroyed())return;
-        autoEpoch++;directoryWorking=false;directoryPending=true;directoryPartial=false;
+        autoEpoch++;directoryWorking=false;deepWorking=false;deepCatalogue=null;syncHandler.removeCallbacks(deepStep);directoryPending=true;directoryPartial=false;
         if(readyDirectory==null&&buildingDirectory!=null&&!buildingDirectory.entries.isEmpty())readyDirectory=buildingDirectory;
         buildingDirectory=updated==null?null:new AutoCatalogue(updated);
         notifyDirectory();syncHandler.post(autoStep);
@@ -604,11 +607,19 @@ public class MainActivity extends Activity {
     private void finishAutomatic(boolean failed){
         AutoCatalogue next=buildingDirectory;
         directoryPartial=failed||next==null||!next.usable();
-        if(next!=null&&(!directoryPartial||readyDirectory==null))readyDirectory=next;
+        if(next!=null&&(!directoryPartial||readyDirectory==null)){
+            // Absence in a listing is not an explicit provider deletion.
+            if(readyDirectory!=null&&readyDirectory!=next)for(Map.Entry<String,AutoCatalogue.Entry> old:readyDirectory.entries.entrySet())if(next.folders.containsKey(old.getValue().folder))next.entries.putIfAbsent(old.getKey(),old.getValue());
+            readyDirectory=next;
+        }
         directoryPending=false;directoryWorking=false;buildingDirectory=null;
-        if(!directoryPartial)auditCards.routes.clear();
+        if(!directoryPartial){
+            auditCards.routes.clear();
+            deepCatalogue=new DeepCatalogue(organizedClient==client&&!organizedVod.isEmpty()?organizedVod:next.allFolders);
+            deepWorking=false;syncHandler.removeCallbacks(deepStep);syncHandler.post(deepStep);
+        }
         notifyDirectory();
-        if(failed&&foreground)syncHandler.postDelayed(autoRetry,300000);
+        if(directoryPartial&&foreground)syncHandler.postDelayed(autoRetry,300000);
     }
     private void advanceDirectory(){
         if(!foreground||isDestroyed()||client==null||!directoryPending||directoryWorking)return;
@@ -629,7 +640,7 @@ public class MainActivity extends Activity {
                         buildingDirectory=new AutoCatalogue(labels);notifyDirectory();syncHandler.post(autoStep);
                     });
                 }else{
-                    final PortalClient.ShowPage page=active.shows(cursor.id,"0","0","",cursor.page);
+                    final PortalClient.ShowPage page=active.syncShowPage(cursor.id,"0","0",cursor.page);
                     final List<String> routes=index.prepare(cursor,page);
                     runOnUiThread(()->{
                         if(isDestroyed()||client!=active||ticket!=autoEpoch)return;
@@ -643,6 +654,33 @@ public class MainActivity extends Activity {
             }catch(Exception error){
                 runOnUiThread(()->{if(!isDestroyed()&&active==client&&ticket==autoEpoch)finishAutomatic(true);});
             }
+        });
+    }
+    private String deepStatus(){
+        if(deepCatalogue==null)return "Full selected-catalogue scan not started.";
+        return deepCatalogue.summary();
+    }
+    private TextView deepInfo;
+    private void advanceDeepCatalogue(){
+        if(!foreground||isDestroyed()||client==null||deepWorking||deepCatalogue==null||deepCatalogue.done())return;
+        if(directoryBusy()||directoryPending){syncHandler.postDelayed(deepStep,1500);return;}
+        final PortalClient active=client;final DeepCatalogue current=deepCatalogue;
+        final DeepCatalogue.Cursor cursor=current.queue.peek();final int epoch=autoEpoch;deepWorking=true;
+        worker.execute(()->{
+            try{
+                final PortalClient.ShowPage page=active.syncShowPage(cursor.folder,cursor.parent,cursor.season,cursor.page);
+                runOnUiThread(()->{
+                    if(isDestroyed()||client!=active||epoch!=autoEpoch||deepCatalogue!=current)return;
+                    deepWorking=false;current.accept(cursor,page);
+                    if(deepInfo!=null&&"Catalogue Sync".equals(screen))deepInfo.setText(deepStatus());
+                    if(!current.done())syncHandler.postDelayed(deepStep,250);
+                });
+            }catch(Exception failure){runOnUiThread(()->{
+                if(isDestroyed()||client!=active||epoch!=autoEpoch||deepCatalogue!=current)return;
+                deepWorking=false;current.requestFailed();
+                if(deepInfo!=null&&"Catalogue Sync".equals(screen))deepInfo.setText(deepStatus());
+                if(!current.done())syncHandler.postDelayed(deepStep,30000);
+            });}
         });
     }
     private void moreShowGroups(LinearLayout parent){
@@ -726,8 +764,30 @@ public class MainActivity extends Activity {
 
     private void pearlHome(){pearlMenu(pageHome,"01_Home","JB STREAM PRO",key->{switch(key){case "live_tv":showPage("TV");break;case "movies":showPage("MovieHub");break;case "shows":showPage("ShowsHub");break;case "serials":showPage("Serials");break;}});if(widePearl())action(pageHome,"Shortcuts  /  குறுக்குவழிகள்",()->showPage(SHORTCUTS));}
     private void pearlLive(){pearlMenu(tvLanding,"02_Live_TV","Live TV / நேரலை",key->showPage("popular_networks".equals(key)?"Networks":"Entertainment"));}
-    private void pearlNetworks(){pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);add(body,pearlTitle("Popular TV networks / தொலைக்காட்சிகள்",25));
-        String[] names={"sun","vijay","zee","colors","jaya","raj","kalaignar","ibc"};for(int i=0;i<names.length;i+=4){LinearLayout line=new LinearLayout(this);body.addView(line);for(int j=i;j<i+4;j++){String id=names[j];View tile=j<5?pearlTile("06_Serials/"+id,TamilPackages.title(id),()->pearlLiveBrowse("@pkg:"+id)):button(TamilPackages.title(id));tile.setOnClickListener(v->pearlLiveBrowse("@pkg:"+id));line.addView(tile,new LinearLayout.LayoutParams(0,dp(128),1));}}
+    private void pearlNetworks(){
+        pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);body.setBackgroundColor(PEARL);
+        add(body,pearlTitle("Popular TV networks / தொலைக்காட்சிகள்",25));
+        String[] names={"sun","vijay","zee","colors","jaya","raj","kalaignar","ibc"};
+        int columns=widePearl()?4:2;
+        for(int i=0;i<names.length;i+=columns){
+            LinearLayout line=new LinearLayout(this);body.addView(line,new LinearLayout.LayoutParams(-1,-2));
+            for(int j=i;j<Math.min(i+columns,names.length);j++){
+                String id=names[j];LinearLayout tile=column();tile.setGravity(Gravity.CENTER);
+                tile.setPadding(dp(8),dp(6),dp(8),dp(6));StateListDrawable networkBg=new StateListDrawable();networkBg.addState(new int[]{android.R.attr.state_focused},shape(0xffd9efff,0xff009cff,12));networkBg.addState(new int[]{},shape(0xffffffff,0xffd1dceb,12));tile.setBackground(networkBg);tvFocus(tile);
+                final PortalClient active=client;PortalClient.Channel logoChannel=null;
+                if(active!=null)for(PortalClient.Channel c:channels)if(!c.logo.isEmpty()&&packageMatch(c,id)&&(logoChannel==null||TamilPackages.priority(id,c.name)<TamilPackages.priority(id,logoChannel.name)))logoChannel=c;
+                ImageView banner=new ImageView(this);banner.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                if(j<5){try(java.io.InputStream in=getAssets().open("category_tile_crops/06_Serials/"+id+".webp")){banner.setImageDrawable(android.graphics.drawable.Drawable.createFromStream(in,null));}catch(Exception ignored){}}
+                if(logoChannel!=null||banner.getDrawable()!=null){
+                    tile.addView(banner,new LinearLayout.LayoutParams(-1,dp(widePearl()?74:68)));
+                    if(logoChannel!=null&&banner.getDrawable()==null)loadArtworkUrl(active.artworkUrl(logoChannel.logo),banner,dp(widePearl()?260:170),dp(74));
+                }
+                TextView title=text(TamilPackages.title(id),16);title.setTextColor(NAVY);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setGravity(Gravity.CENTER);title.setSingleLine(true);
+                if(android.os.Build.VERSION.SDK_INT>=26)title.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                tile.addView(title,new LinearLayout.LayoutParams(-1,dp(30)));tile.setContentDescription(TamilPackages.title(id));tile.setOnClickListener(v->pearlLiveBrowse("@pkg:"+id));
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(widePearl()?112:104),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));line.addView(tile,lp);
+            }
+        }
         action(body,"Tamil & English Sports",()->pearlLiveBrowse("@pkg:sports"));action(body,"All selected channels",()->pearlLiveBrowse(""));focusFirstContent(body);
     }
     private String pearlLiveOrigin="TV";
@@ -919,11 +979,12 @@ public class MainActivity extends Activity {
         action(c,"Category audit / வகை ஆய்வு",()->showPage("Category audit"));
         action(c,"Catalogue Inspector (temporary)",()->showPage("Catalogue Inspector"));
         add(c,heading("Authorized provider directory",18));add(c,text("↓  Original provider identifiers",14));
-        add(c,heading("Private persistent catalogue cache",18));add(c,text("↓  Rebuild shortcuts and refresh movie and episode pages when opened",14));
+        add(c,heading("Private persistent catalogue cache",18));add(c,text("Selected movie, show, season and episode pages are fetched automatically and cached locally.",14));
         LinearLayout row=new LinearLayout(this);c.addView(row);
         for(String name:new String[]{"Live TV","Movies","Shows","Serials"}){TextView tile=text(name,14);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(4),dp(12),dp(4),dp(12));tile.setBackground(shape(SURFACE,BORDER,8));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),0);row.addView(tile,lp);}
         add(c,text("Live channels: "+channels.size()+"  •  Original IDs retained. Playback is not stopped by a refresh.",13));
-        add(c,text("Automatic sync waits until playback is idle. A complete provider-wide episode crawl is not performed.",13));
+        deepInfo=text(deepStatus(),14);add(c,deepInfo);
+        add(c,text("Metadata scan pauses during playback and when the app is closed. No media is downloaded or played.",13));
         action(c,"‹ Settings",()->showPage("Settings"));
     }
     private java.io.File inspectorJson,inspectorCsv;
@@ -1840,7 +1901,10 @@ public class MainActivity extends Activity {
         loadArtwork(active,movie,image,w,h);
     }
     private void loadArtwork(PortalClient active,PortalClient.Movie movie,ImageView image,int width,int height){
-        String url=active.posterUrl(movie);int targetW=artworkBucket(width,1280),targetH=artworkBucket(height,1920);
+        loadArtworkUrl(active.posterUrl(movie),image,width,height);
+    }
+    private void loadArtworkUrl(String url,ImageView image,int width,int height){
+        int targetW=artworkBucket(width,1280),targetH=artworkBucket(height,1920);
         String cacheKey=url+"|size:"+targetW+"x"+targetH;
         if(cacheKey.equals(image.getTag())&&image.getDrawable()!=null)return;
         image.setTag(cacheKey);image.setImageDrawable(null);
@@ -2072,7 +2136,8 @@ public class MainActivity extends Activity {
         int pos=categories.getSelectedItemPosition();String category=pos>=0&&pos<categoryIds.size()?categoryIds.get(pos):"";
         for(PortalClient.Channel c:channels)if(!hiddenGenres.contains(c.genre)&&(!favouritesOnly||favourites.contains(key(c)))&&(!tvGroup.startsWith("@pkg:")||packageMatch(c,tvGroup.substring(5)))&&matchesSearch(c,q)&&
             (category.isEmpty()||("@fav".equals(category)?favourites.contains(key(c)):category.equals(c.genre))))filtered.add(c);
-        if(tvGroup.startsWith("@pkg:"))filtered.sort((a,b)->Integer.compare(TamilPackages.priority(tvGroup.substring(5),a.name),TamilPackages.priority(tvGroup.substring(5),b.name)));
+        if("@pkg:sports".equals(tvGroup)&&client!=null)filtered.sort(Comparator.comparingInt(c->TamilPackages.sportPriority(c,client.genres.getOrDefault(c.genre,""))));
+        else if(tvGroup.startsWith("@pkg:"))filtered.sort((a,b)->Integer.compare(TamilPackages.priority(tvGroup.substring(5),a.name),TamilPackages.priority(tvGroup.substring(5),b.name)));
         adapter.notifyDataSetChanged();channelCount.setText(filtered.size()+" channels");updateBulkButton();
     }
     private void updateBulkButton(){
@@ -2185,6 +2250,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onStart(){
         super.onStart();foreground=true;
+        if(deepCatalogue!=null&&!deepCatalogue.done()){syncHandler.removeCallbacks(deepStep);syncHandler.post(deepStep);}
         if(directoryPending&&!directoryWorking){syncHandler.removeCallbacks(autoStep);syncHandler.post(autoStep);}
         else if(directoryPartial&&client!=null&&!directoryPending){syncHandler.removeCallbacks(autoRetry);syncHandler.postDelayed(autoRetry,300000);}
         syncHandler.removeCallbacks(syncTick);syncHandler.postDelayed(syncTick,60000);if(!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek())){playerQaUi.removeCallbacks(playerQaTick);playerQaUi.post(playerQaTick);}
@@ -2196,6 +2262,7 @@ public class MainActivity extends Activity {
             resumeSavedStartup();if(welcomeIntro!=null&&!requestBusy)welcomeIntro.welcomeOnly();
         }else resumeSavedStartup();
     }
-    @Override protected void onStop(){if(routeCancel!=null)stopCategoryAudit();if(healthScan!=null&&healthScan.running())healthScan.stop();foreground=false;syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);syncHandler.removeCallbacks(syncTick);playerQaUi.removeCallbacks(playerQaTick);startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
+    @Override protected void onStop(){if(routeCancel!=null)stopCategoryAudit();if(healthScan!=null&&healthScan.running())healthScan.stop();foreground=false;syncHandler.removeCallbacks(deepStep);syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);syncHandler.removeCallbacks(syncTick);playerQaUi.removeCallbacks(playerQaTick);startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
     @Override protected void onDestroy(){dropAutomatic();if(routeCancel!=null||!PlayerLabBridgeService.finished(pairedCategory))stopCategoryAudit();syncHandler.removeCallbacksAndMessages(null);if(healthScan!=null&&healthScan.running())healthScan.stop();playerQaUi.removeCallbacksAndMessages(null);if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
 }
+
