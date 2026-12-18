@@ -29,6 +29,32 @@ final class ArtworkStore {
         catch(Exception impossible){throw new IllegalStateException(impossible);}
     }
     File file(String scope,String url){return new File(dir,digest(scope+"\n"+url)+".img");}
+    // Check persistent cache before network. If the primary was previously unavailable,
+    // a verified external picture can appear immediately on later visits.
+    private Result cached(String scope,List<String> urls,int width,int height,boolean allowHttp){
+        for(String url:urls){
+            URI u=ArtworkSources.uri(url);if(!ArtworkSources.valid(u,allowHttp))continue;
+            File file=file(scope,url);byte[] bytes=read(file);Bitmap image=decode(bytes,width,height);
+            if(image!=null){file.setLastModified(System.currentTimeMillis());return new Result(image,false,true,"Cached");}
+            if(bytes!=null)file.delete();
+        }
+        return null;
+    }
+    Result loadWithFallback(String scope,List<String> primary,VerifiedPosters.Match independent,int width,int height,boolean allowHttp,Headers headers){
+        if(independent==null)return load(scope,primary,width,height,allowHttp,headers);
+        String externalScope="independent-v1:"+independent.network+":"+independent.year+":"+independent.title;
+        List<String> external=Collections.singletonList(independent.url);
+        Result cachedPrimary=cached(scope,primary,width,height,allowHttp);
+        if(cachedPrimary!=null)return cachedPrimary;
+        Result cachedExternal=cached(externalScope,external,width,height,false);
+        if(cachedExternal!=null)return new Result(cachedExternal.bitmap,false,true,"External: "+independent.source);
+        Result original=load(scope,primary,width,height,allowHttp,headers);
+        if(original.bitmap!=null||Thread.currentThread().isInterrupted())return original;
+        // No provider cookies, authorization, referer or playback command is sent to external hosts.
+        Result fallback=load(externalScope,external,width,height,false,u->Collections.emptyMap());
+        if(fallback.bitmap!=null)return new Result(fallback.bitmap,false,fallback.cached,"External: "+independent.source);
+        return new Result(null,original.retry||fallback.retry,false,fallback.reason);
+    }
     Result load(String scope,List<String> urls,int width,int height,boolean allowHttp,Headers headers){
         if(urls.isEmpty())return new Result(null,false,false,"No provider artwork");
         boolean retry=false;String reason="Poster unavailable";

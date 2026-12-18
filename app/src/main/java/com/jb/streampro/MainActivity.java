@@ -66,7 +66,7 @@ public class MainActivity extends Activity {
     private final Map<String,List<java.lang.ref.WeakReference<ImageView>>> artworkPending=new HashMap<>();
     private final android.os.Handler artworkHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private ArtworkStore artworkStore;
-    private int artworkLoaded,artworkDiskHits,artworkFailures;
+    private int artworkLoaded,artworkDiskHits,artworkFailures,artworkExternalHits;
     private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>((int)Math.min(32*1024*1024L,Math.max(12*1024*1024L,Runtime.getRuntime().maxMemory()/8))){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
     private Runnable movieBack;
     private Runnable showBack;
@@ -870,7 +870,7 @@ public class MainActivity extends Activity {
             int end=Math.min(found.size(),start[0]+perPage);
             for(int i=start[0];i<end;i++){
                 AutoCatalogue.Entry e=found.get(i);
-                appendShowCard(results,active,e.item,0,()->{
+                appendShowCard(results,active,e.item,0,"serial".equals(type)?key:"",()->{
                     if(!activeShow(active,request))return;
                     directoryObserver=null;
                     selectShow(body,active,catalogue.folders,e.folder,"0","0",e.item,
@@ -969,6 +969,10 @@ public class MainActivity extends Activity {
             auto.setOnCheckedChangeListener((v,on)->{if(on)autoMovies.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_TAMIL,on).apply();startupPending=false;});
             autoMovies.setOnCheckedChangeListener((v,on)->{if(on)auto.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_MOVIES,on).apply();startupPending=false;});
             Switch intro=new Switch(this);intro.setText("Opening screen / தொடக்க வரவேற்பு");intro.setTextColor(FG);intro.setChecked(getPreferences(MODE_PRIVATE).getBoolean("tiger_intro",true));add(c,intro);intro.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("tiger_intro",on).apply());
+            Switch externalArtwork=new Switch(this);externalArtwork.setText("Verified external serial artwork");externalArtwork.setTextColor(FG);
+            externalArtwork.setChecked(getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",false));add(c,externalArtwork);
+            TextView externalNote=text("Optional: retrieve matched public artwork only when you are authorized to use it. Provider artwork remains preferred. No streaming credentials are shared. Sources are credited under Catalogue Sync.",12);externalNote.setTextColor(MUTED);add(c,externalNote);
+            externalArtwork.setOnCheckedChangeListener((v,on)->{getPreferences(MODE_PRIVATE).edit().putBoolean("verified_external_artwork",on).apply();});
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
@@ -1007,7 +1011,8 @@ public class MainActivity extends Activity {
         for(String name:new String[]{"Live TV","Movies","Shows","Serials"}){TextView tile=text(name,14);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(4),dp(12),dp(4),dp(12));tile.setBackground(shape(SURFACE,BORDER,8));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),0);row.addView(tile,lp);}
         add(c,text("Live channels: "+channels.size()+"  •  Original IDs retained. Playback is not stopped by a refresh.",13));
         deepInfo=text(deepStatus(),14);add(c,deepInfo);
-        add(c,text("Poster requests: "+artworkLoaded+" loaded ("+artworkDiskHits+" from disk) • "+artworkFailures+" unresolved",13));
+        add(c,text("Poster requests: "+artworkLoaded+" loaded ("+artworkDiskHits+" from disk, "+artworkExternalHits+" from external matches) • "+artworkFailures+" unresolved",13));
+        add(c,text("Verified fallback reference sources: Sun NXT, Airtel Xstream, IMDb, Indian TV Info. Artwork belongs to the respective rights holders; external loading is optional.",12));
         add(c,text("Metadata scan pauses during playback and when the app is closed. No media is downloaded or played.",13));
         action(c,"‹ Settings",()->showPage("Settings"));
     }
@@ -1692,6 +1697,9 @@ public class MainActivity extends Activity {
         more.setOnClickListener(v->load.run());load.run();
     }
     private View appendShowCard(LinearLayout results,PortalClient active,PortalClient.ShowItem item,int depth,Runnable click){
+        return appendShowCard(results,active,item,depth,"",click);
+    }
+    private View appendShowCard(LinearLayout results,PortalClient active,PortalClient.ShowItem item,int depth,String network,Runnable click){
         final int columns=television?(depth==0?6:4):2;
         LinearLayout row=null;int count=results.getChildCount();
         if(count>0&&results.getChildAt(count-1) instanceof LinearLayout){row=(LinearLayout)results.getChildAt(count-1);if(row.getChildCount()>=columns)row=null;}
@@ -1699,7 +1707,7 @@ public class MainActivity extends Activity {
         // A fixed fraction of the available screen width keeps the final row compact.
         LinearLayout tile=column();tile.setPadding(dp(8),dp(8),dp(8),dp(8));tile.setGravity(Gravity.CENTER_VERTICAL);tile.setBackground(cinematicShape(0xff263d58,0xff142133,TV_GOLD));tvFocus(tile);
         int screenWidth=getResources().getDisplayMetrics().widthPixels;int width=Math.max(dp(88),(screenWidth-dp(television?100:40))/columns-dp(10));int posterHeight=Math.round(Math.max(dp(40),width-dp(16))*1.5f);
-        if(depth==0){ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.FIT_CENTER);poster.setBackgroundColor(0xff172539);tile.addView(poster,new LinearLayout.LayoutParams(-1,posterHeight));loadArtwork(active,item.metadata,poster,Math.max(dp(40),width-dp(16)),posterHeight);}
+        if(depth==0){ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.FIT_CENTER);poster.setBackgroundColor(0xff172539);tile.addView(poster,new LinearLayout.LayoutParams(-1,posterHeight));loadShowArtwork(active,item,network,poster,Math.max(dp(40),width-dp(16)),posterHeight);}
         TextView label=heading(item.name,depth==2?13:15);label.setMaxLines(3);label.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(label,new LinearLayout.LayoutParams(-1,-2));
         TextView meta=text(depth==2?"▶ Episode":depth==1?"Season":item.metadata.year,12);meta.setTextColor(MUTED);tile.addView(meta);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,depth==0?posterHeight+dp(88):dp(86));lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,lp);tile.setContentDescription(item.name);tile.setOnClickListener(v->click.run());return tile;
@@ -1713,7 +1721,7 @@ public class MainActivity extends Activity {
         status.setText("");parkMenuFocus();final int request=++showRequest;showBack=back;body.removeAllViews();pageTitle.setText(television?parent.name:"நிகழ்ச்சிகள்");
         action(body,"‹ Back to shows",back);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);add(body,header);
-        ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.FIT_CENTER);header.addView(poster,new LinearLayout.LayoutParams(dp(102),dp(153)));loadArtwork(active,parent.metadata,poster);
+        ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.FIT_CENTER);header.addView(poster,new LinearLayout.LayoutParams(dp(102),dp(153)));loadShowArtwork(active,parent,"",poster,dp(102),dp(153));
         LinearLayout details=column();details.setPadding(dp(14),0,dp(6),0);header.addView(details,new LinearLayout.LayoutParams(0,-2,1));add(details,heading(parent.name,24));
         add(details,text(parent.metadata.year+(parent.metadata.genre.isEmpty()?"":" • "+parent.metadata.genre),14));TextView desc=text(parent.metadata.description,13);desc.setMaxLines(3);desc.setEllipsize(android.text.TextUtils.TruncateAt.END);add(details,desc);
         add(body,heading("பருவங்கள் / Seasons",17));HorizontalScrollView horizontal=new HorizontalScrollView(this);horizontal.setHorizontalScrollBarEnabled(false);add(body,horizontal);LinearLayout seasons=new LinearLayout(this);horizontal.addView(seasons);
@@ -1925,26 +1933,34 @@ public class MainActivity extends Activity {
         loadArtwork(active,movie,image,w,h);
     }
     private void loadArtwork(PortalClient active,PortalClient.Movie movie,ImageView image,int width,int height){
-        bindArtwork(active,active.posterUrls(movie),image,width,height,true);
+        bindArtwork(active,active.posterUrls(movie),null,image,width,height,true);
+    }
+    private void loadShowArtwork(PortalClient active,PortalClient.ShowItem item,String claimedNetwork,ImageView image,int width,int height){
+        VerifiedPosters.Match match=null;
+        if(item.series&&getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",false)){
+            String expected=TamilSchedules.lookup(item.name,item.metadata.year);
+            if(claimedNetwork.isEmpty()||claimedNetwork.equals(expected))match=VerifiedPosters.find(item.name,item.metadata.year,expected);
+        }
+        bindArtwork(active,active.posterUrls(item.metadata),match,image,width,height,true);
     }
     private void loadArtworkUrl(PortalClient active,String url,ImageView image,int width,int height){
-        bindArtwork(active,url.isEmpty()?Collections.emptyList():Collections.singletonList(url),image,width,height,false);
+        bindArtwork(active,url.isEmpty()?Collections.emptyList():Collections.singletonList(url),null,image,width,height,false);
     }
-    private void bindArtwork(PortalClient active,List<String> urls,ImageView image,int width,int height,boolean placeholder){
+    private void bindArtwork(PortalClient active,List<String> urls,VerifiedPosters.Match fallback,ImageView image,int width,int height,boolean placeholder){
         int w=artworkBucket(width,1280),h=artworkBucket(height,1920);
         String scope=favouriteScope;
-        String key=ArtworkStore.digest(scope+"|"+urls.toString()+"|"+w+"x"+h);
+        String key=ArtworkStore.digest(scope+"|"+urls.toString()+"|"+(fallback==null?"":fallback.url)+"|"+w+"x"+h);
         if(key.equals(image.getTag())&&image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)return;
         if(!key.equals(image.getTag())){
             image.setTag(key);
-            image.setImageDrawable(placeholder?new ArtworkPlaceholder(urls.isEmpty()?"Poster unavailable":"Loading poster…"):null);
-            if(placeholder&&urls.isEmpty())artworkFailures++;
+            image.setImageDrawable(placeholder?new ArtworkPlaceholder(urls.isEmpty()&&fallback==null?"Poster unavailable":"Loading poster…"):null);
+            if(placeholder&&urls.isEmpty()&&fallback==null)artworkFailures++;
         }
-        if(urls.isEmpty())return;
+        if(urls.isEmpty()&&fallback==null)return;
         if(artworkStore==null)artworkStore=new ArtworkStore(new java.io.File(getFilesDir(),"poster-cache-v2"));
-        enqueueArtwork(active,scope,urls,image,w,h,key,placeholder,0,0);
+        enqueueArtwork(active,scope,urls,fallback,image,w,h,key,placeholder,0,0);
     }
-    private void enqueueArtwork(PortalClient active,String scope,List<String> urls,ImageView image,int width,int height,String key,boolean placeholder,int retry,int queueRetry){
+    private void enqueueArtwork(PortalClient active,String scope,List<String> urls,VerifiedPosters.Match fallback,ImageView image,int width,int height,String key,boolean placeholder,int retry,int queueRetry){
         if(isDestroyed()||active!=client||!key.equals(image.getTag()))return;
         android.graphics.Bitmap cached=artworkCache.get(key);if(cached!=null){image.setImageBitmap(cached);return;}
         List<java.lang.ref.WeakReference<ImageView>> pending=artworkPending.get(key);
@@ -1953,12 +1969,12 @@ public class MainActivity extends Activity {
         final ArtworkStore store=artworkStore;final boolean allowHttp=httpPlaybackAccepted;
         try{
             artworkWorker.execute(()->{
-                final ArtworkStore.Result result=store.load(scope,urls,width,height,allowHttp,active::artworkHeaders);
+                final ArtworkStore.Result result=store.loadWithFallback(scope,urls,fallback,width,height,allowHttp,active::artworkHeaders);
                 runOnUiThread(()->{
                     List<java.lang.ref.WeakReference<ImageView>> targets=artworkPending.remove(key);
                     if(isDestroyed()||active!=client||targets==null)return;
                     if(result.bitmap!=null){
-                        artworkCache.put(key,result.bitmap);artworkLoaded++;if(result.cached)artworkDiskHits++;
+                        artworkCache.put(key,result.bitmap);artworkLoaded++;if(result.cached)artworkDiskHits++;if(result.reason.startsWith("External: "))artworkExternalHits++;
                         for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(view!=null&&key.equals(view.getTag()))view.setImageBitmap(result.bitmap);}
                         return;
                     }
@@ -1966,7 +1982,7 @@ public class MainActivity extends Activity {
                         for(java.lang.ref.WeakReference<ImageView> ref:targets){
                             ImageView view=ref.get();if(view==null||!key.equals(view.getTag()))continue;
                             if(placeholder)view.setImageDrawable(new ArtworkPlaceholder("Retrying poster…"));
-                            artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,target,width,height,key,placeholder,retry+1,0);},
+                            artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,fallback,target,width,height,key,placeholder,retry+1,0);},
                                 "Image HTTP 429".equals(result.reason)?30000:2500);
                         }
                     }else{
@@ -1979,7 +1995,7 @@ public class MainActivity extends Activity {
             artworkPending.remove(key);
             // Never permanently drop a visible card merely because the worker queue was full.
             java.lang.ref.WeakReference<ImageView> ref=new java.lang.ref.WeakReference<>(image);
-            if(queueRetry<20)artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,target,width,height,key,placeholder,retry,queueRetry+1);},1500);
+            if(queueRetry<20)artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,fallback,target,width,height,key,placeholder,retry,queueRetry+1);},1500);
             else if(placeholder)image.setImageDrawable(new ArtworkPlaceholder("Poster unavailable"));
         }
     }
