@@ -40,4 +40,35 @@ public class CategoryAuditScreenTest{
    try(FileOutputStream out=new FileOutputStream(new File(root,"category-audit.png"))){assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG,100,out));}finally{screenshot.recycle();}
   }
  }
+
+ @Test public void offlineAuditOnAndroid()throws Exception{
+   final CategoryAudit.PlayerView model=new CategoryAudit.PlayerView();
+   model.tiles.shows.add("singing");model.tiles.shows.add("comedy");
+   CategoryAudit.Feed feed=new CategoryAudit.Feed(){
+    public Object genres(){return new org.json.JSONArray();}
+    public Object live(){return new org.json.JSONArray();}
+    public Object folders()throws Exception{return new org.json.JSONArray("[{\"id\":\"5\",\"title\":\"TAMIL TV SHOWS\"}]");}
+    public Object savedFolders(){return null;}
+    public Object page(String c,String parent,String season,int n)throws Exception{
+      if(n!=1)return new org.json.JSONArray();
+      if("0".equals(parent))return new org.json.JSONArray("[{\"id\":\"10\",\"name\":\"Super Singer Junior\",\"genres_str\":\"Comedy\",\"is_series\":1}]");
+      if("0".equals(season))return new org.json.JSONArray("[{\"id\":\"12\",\"movie_id\":\"10\"}]");
+      return new org.json.JSONArray("[{\"id\":\"39\",\"season_id\":\"12\",\"movie_id\":\"10\"}]");
+    }
+    public Object saved(String a,String b,String c,int d){return null;}
+    public int http(){return 200;}
+   };
+   CategoryAudit.Control ctrl=new CategoryAudit.Control(){public boolean running(){return true;}public void progress(String m){}};
+   android.content.Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+   File temp=new File(context.getCacheDir(),"sample-"+System.nanoTime());
+   AuditFiles store=new AuditFiles(temp,temp,"fav_"+new String(new char[64]).replace('\0','a'));
+   CategoryAudit.Result first=new CategoryAudit(feed,model,store.read(),ctrl,false,12,0).run();
+   assertTrue(store.save(first).isFile());assertTrue(AuditFiles.review(first).contains("Super Singer Junior"));
+   assertEquals(1,first.remote.getJSONObject("counts").getInt("episode_rows"));
+   assertEquals(1,first.remote.getJSONObject("reasons").getInt("genre_adds_tile"));
+   assertFalse(first.remote.toString().contains("Super Singer Junior"));
+   CategoryAudit.Result second=new CategoryAudit(feed,model,store.read(),ctrl,false,12,0).run();
+   assertEquals(2,second.remote.getJSONArray("trend").length());
+   assertEquals(0,second.remote.getJSONObject("counts").getInt("changed_paths"));
+ }
 }

@@ -150,4 +150,40 @@ public class CategoryAuditTest {
         assertFalse(PlayerLabBridgeService.allowed(s,"START_CATEGORY_AUDIT https://example.invalid"));
         assertFalse(PlayerLabBridgeService.allowed(new PlayerLabBridgeService.Slot("test",1,false,false,false,0L),"START_CATEGORY_AUDIT"));
     }
+
+    @Test public void knownTitleAndWeakGenreAreRecordedSeparately()throws Exception{
+        view.tiles.shows.add("comedy");
+        feed.cats=set(item("5","Tamil TV Shows"));
+        feed.answers.put("5.0.0.1",page1(item("123","Super Singer Junior (Tamil)").put("genres_str","Comedy").put("is_series","1")));
+        CategoryAudit.Result first=run(null,false);
+        assertEquals(1,first.remote.getJSONObject("reasons").getInt("genre_adds_tile"));
+        JSONObject row=first.local.getJSONArray("items").getJSONObject(1);
+        assertEquals("Shows/comedy",row.getJSONArray("genre_only").getString(0));
+        view.expected.put(row.getString("ref"),"Shows/singing");
+        CategoryAudit.Result second=run(first.state,false);
+        assertEquals(1,second.remote.getJSONObject("counts").getInt("extra_routes"));
+        assertEquals(0,second.remote.getJSONObject("counts").getInt("different_expectations"));
+        assertFalse(second.remote.toString().contains("Singer Junior"));
+        feed.answers.put("5.0.0.1",page1(item("123","Super Singer Junior (Tamil)").put("is_series","1")));
+        CategoryAudit.Result third=run(second.state,false);
+        assertEquals(1,third.remote.getJSONObject("counts").getInt("matching_expectations"));
+        feed.answers.clear();
+        JSONObject n=run(third.state,false).remote.getJSONObject("counts");
+        assertEquals(1,n.getInt("unseen_expectations"));assertEquals(0,n.getInt("different_expectations"));
+    }
+    @Test public void languageFilterIsNotReportedAsAnUnclassifiedTamilProgramme()throws Exception{
+        feed.cats=set(item("9","Tamil TV Shows"));
+        feed.answers.put("9.0.0.1",page1(item("87","Super Singer Telugu").put("language","Telugu").put("is_series",1)));
+        JSONObject counts=run(null,false).remote.getJSONObject("counts");
+        assertEquals(1,counts.getInt("language_filtered"));assertEquals(0,counts.getInt("no_tile"));
+    }
+    @Test public void expectedDestinationIsComparedButNeverApplied()throws Exception{
+        feed.cats=set(item("45","Tamil TV Shows"));feed.answers.put("45.0.0.1",page1(item("42","Jodi").put("is_series",1)));
+        CategoryAudit.Result first=run(null,false);
+        view.expected.put(first.local.getJSONArray("items").getJSONObject(1).getString("ref"),"Shows/singing");
+        CategoryAudit.Result second=run(first.state,false);
+        assertEquals(1,second.remote.getJSONObject("counts").getInt("different_expectations"));
+        assertEquals(1,second.remote.getJSONObject("tile_occurrences").getInt("Shows/dance"));
+        assertFalse(second.remote.getJSONObject("tile_occurrences").has("Shows/singing"));
+    }
 }

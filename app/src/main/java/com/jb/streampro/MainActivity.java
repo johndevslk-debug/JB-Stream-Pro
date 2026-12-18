@@ -916,6 +916,51 @@ public class MainActivity extends Activity {
     private Button auditShare,auditStop,auditLocal,auditPair;
     private String auditLastMessage="",auditReviewText="";
     private java.io.File auditLastFile;
+    private Button auditChoices;
+    private List<String> availableDestinations=new ArrayList<>();
+    private final Map<String,String> referenceNames=new LinkedHashMap<>();
+
+    private android.content.SharedPreferences referencePrefs(){
+        return getSharedPreferences("category_reference_"+favouriteScope,MODE_PRIVATE);
+    }
+    private void indexReferences(org.json.JSONObject report,List<String> destinations){
+        availableDestinations=destinations;
+        referenceNames.clear();
+        org.json.JSONArray items=report.optJSONArray("items");if(items==null)return;
+        Map<String,String> sorted=new TreeMap<>();
+        for(int i=0;i<items.length();i++){
+            org.json.JSONObject item=items.optJSONObject(i);if(item==null||!item.has("ref"))continue;
+            String name=item.optString("name","");if(name.isEmpty())name="ID "+item.optString("id","");
+            org.json.JSONArray routes=item.optJSONArray("routes");
+            String route=routes==null||routes.length()==0?"No tile":routes.toString().replaceAll("[\\[\\]\"]","").replace("\\/","/").replace(",",", ");
+            sorted.put(name+"   ·   "+item.optString("id","")+"   ·   "+route,item.optString("ref",""));
+        }
+        for(Map.Entry<String,String> e:sorted.entrySet())if(!referenceNames.containsKey(e.getValue()))referenceNames.put(e.getValue(),e.getKey());
+    }
+    private void chooseReference(){
+        if(referenceNames.isEmpty()||favouriteScope.isEmpty())return;
+        String profile=favouriteScope;
+        List<String> refs=new ArrayList<>(referenceNames.keySet());
+        android.content.SharedPreferences prefs=referencePrefs();
+        List<String> titles=new ArrayList<>();
+        for(String k:refs){
+            String expected=prefs.getString(k,"");
+            titles.add(referenceNames.get(k)+(expected.isEmpty()?"":"\nCheck against "+expected));
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Choose a title to check next time")
+          .setItems(titles.toArray(new String[0]),(d,n)->{
+              if(!profile.equals(favouriteScope))return;
+              String key=refs.get(n);
+              List<String> options=new ArrayList<>(availableDestinations);options.add("Remove this check");
+              new android.app.AlertDialog.Builder(this).setTitle("Expected category • audit only")
+                 .setItems(options.toArray(new String[0]),(dlg,i)->{
+                     if(!profile.equals(favouriteScope))return;
+                     if(i==options.size()-1)prefs.edit().remove(key).apply();
+                     else prefs.edit().putString(key,options.get(i)).apply();
+                     auditProgress.setText("Check saved locally. Applies next time this ID appears.");
+                 }).setNegativeButton("Cancel",null).show();
+          }).setNegativeButton("Cancel",null).show();
+    }
 
     private void renderCategoryAudit(LinearLayout body){
         LinearLayout panel=card(body);
@@ -943,6 +988,9 @@ public class MainActivity extends Activity {
         auditSummary=text(auditLastMessage.isEmpty()?"No completed sample in this session. Your local comparison history continues across restarts.":auditLastMessage,14);
         auditSummary.setLineSpacing(dp(2),1);add(report,auditSummary);
         auditProblems=text(auditReviewText,14);auditProblems.setTextColor(MUTED);add(report,auditProblems);
+        auditChoices=button("Set expected category");add(report,auditChoices);
+        auditChoices.setOnClickListener(v->chooseReference());
+        add(report,text("Choose a title after scanning. Later scans flag differences without moving that title.",14));
         auditShare=button("Share local report (JSON)");add(report,auditShare);
         auditShare.setOnClickListener(v->{
             if(auditLastFile==null||!auditLastFile.isFile()){auditProgress.setText("Run a scan before sharing.");return;}
@@ -960,13 +1008,17 @@ public class MainActivity extends Activity {
         boolean pairing=s!=null&&!PlayerLabBridgeService.finished(s);
         boolean active=routeCancel!=null||pairing;
         auditStop.setVisibility(active?View.VISIBLE:View.GONE);
+        auditChoices.setEnabled(!active&&!referenceNames.isEmpty());
+        auditChoices.setAlpha(auditChoices.isEnabled()?1f:.5f);
         auditShare.setEnabled(!active&&auditLastFile!=null&&auditLastFile.isFile());
+        auditShare.setAlpha(auditShare.isEnabled()?1f:.5f);
         auditLocal.setEnabled(!active);auditPair.setEnabled(routeCancel==null);
         auditPair.setText(pairing?"Show pairing code":"Pair with ChatGPT");
         auditSession.setVisibility(s==null?View.GONE:View.VISIBLE);
         auditSession.setText(s==null?"":s.detail);
         auditMeter.setVisibility(routeCancel==null?View.GONE:View.VISIBLE);
         if(pairing&&s.phase.equals("WAITING"))auditProgress.setText("Waiting for one category request");
+        else if(!pairing&&s!=null&&routeCancel==null&&"FAILED".equals(s.phase))auditProgress.setText("Session closed. See the message below.");
     }
     private boolean readyForCategory(){
         if(!foreground||client==null||favouriteScope.isEmpty()||syncInFlight||requestBusy||catalogueCancel!=null||
@@ -982,7 +1034,7 @@ public class MainActivity extends Activity {
         if(!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek())){auditProgress.setText("Stop the other QA session first.");return;}
         LinearLayout form=column();form.setPadding(dp(20),dp(8),dp(20),dp(8));
         TextView details=new TextView(this);
-        details.setText("One catalogue scan only. Pair within 5 minutes. Access ends after the report or 15 minutes. Keep this page open while scanning.\n\nThe private JB-Stream-Pro-Diagnostics issue receives counts, warnings, anonymous references and the last eight scan summaries. No stream links, account details or playback controls.\n\nUse a fine-grained GitHub token limited to this private repository with Issues read and write. It stays in memory for this session. Never paste it into chat.");
+        details.setText("One catalogue scan only. Pair within 5 minutes. Access ends after the report or 15 minutes. Keep this page open while scanning.\n\nThe private JB-Stream-Pro-Diagnostics issue receives counts, warnings, coded IDs, expected categories for flagged checks and the last eight scan summaries. No stream links, account details or playback controls.\n\nUse a fine-grained GitHub token limited to this private repository with Issues read and write. It stays in memory for this session. Never paste it into chat.");
         form.addView(details);
         EditText issue=new EditText(this);issue.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);issue.setText("1");
         issue.setHint("Private issue number");issue.setSingleLine(true);issue.setSaveEnabled(false);form.addView(issue);
@@ -1033,11 +1085,18 @@ public class MainActivity extends Activity {
         view.tiles.load(view.tiles.sports,pearlScreen("07_Sports"));
         for(PortalClient.Channel ch:channels)if(view.live.put(ch.id,packageIndex.getOrDefault(ch,0))!=null)view.duplicateLive++;
         if(organizedClient==client)view.folders.putAll(organizedVod);
+        List<String> options=CategoryAudit.choices(view.tiles);
+        if(!favouriteScope.isEmpty())for(Map.Entry<String,?> e:referencePrefs().getAll().entrySet()){
+            if(e.getKey().matches("[0-9a-f]{20}")&&options.contains(e.getValue()))view.expected.put(e.getKey(),(String)e.getValue());
+        }
         view.cards.putAll(auditCards.snapshot());return view;
     }
 
     private void startCategoryAudit(PlayerLabBridgeService.Slot session){
-        if(!readyForCategory()||(session==null&&!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek()))||
+        if(session==null&&!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek())){
+            auditProgress.setText("Close the other QA session before starting.");return;
+        }
+        if(!readyForCategory()||
              (session!=null&&(session!=pairedCategory||!PlayerLabBridgeService.auditTimeRemaining(session)))){
             if(session!=null)PlayerLabBridgeService.finishCategory(session,"not_ready",null);
             return;
@@ -1075,6 +1134,7 @@ public class MainActivity extends Activity {
                     if(isDestroyed()||client!=active||!profile.equals(favouriteScope)||!control.running()||!"Category audit".equals(screen)){
                         if(session!=null)PlayerLabBridgeService.finishCategory(session,"stopped",null);return;
                     }
+                    indexReferences(result.local,CategoryAudit.choices(view.tiles));
                     auditLastFile=report;auditLastMessage=result.summary;auditReviewText=review;
                     auditSummary.setText(result.summary);auditProblems.setText(review);
                     auditProgress.setText("Sample saved   •   See results below");
@@ -1097,7 +1157,7 @@ public class MainActivity extends Activity {
     }
     private void resetAuditView(){
         if(routeCancel!=null||!PlayerLabBridgeService.finished(pairedCategory))stopCategoryAudit();
-        auditCards.routes.clear();auditLastFile=null;auditLastMessage="";auditReviewText="";pairedCategory=null;
+        referenceNames.clear();auditCards.routes.clear();auditLastFile=null;auditLastMessage="";auditReviewText="";pairedCategory=null;
     }
 
     private void showPlayerQa(){
@@ -1134,6 +1194,7 @@ public class MainActivity extends Activity {
         if(pairedCategory!=null&&pairedCategory==slot)refreshCategoryUi();
         if(remoteHealthSlot!=null&&!PlayerLabBridgeService.auditTimeRemaining(remoteHealthSlot)){if(healthScan!=null&&healthScan.running())healthScan.stop();else remoteHealthSlot=null;}
         if(!foreground||isFinishing()||isDestroyed()||PlayerLabBridgeService.finished(slot))return;
+        if(slot.categoryOnly&&slot!=pairedCategory){PlayerLabBridgeService.cancel(this);return;}
         if("REQUESTED".equals(slot.phase)&&!"Activation".equals(screen)&&!"Portals".equals(screen))runPlayerQaAction(slot);
         playerQaUi.postDelayed(playerQaTick,600);
     }

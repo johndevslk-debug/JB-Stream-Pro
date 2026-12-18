@@ -42,6 +42,8 @@ final class CategoryAudit {
         final Map<String,Integer> live=new LinkedHashMap<>();
         final Map<String,String> folders=new LinkedHashMap<>();
         final Map<String,Set<String>> cards=new HashMap<>();
+        // Local expectations are keyed by the profile's salted item reference.
+        final Map<String,String> expected=new HashMap<>();
         int duplicateLive;
     }
     static final class Task {
@@ -70,6 +72,8 @@ final class CategoryAudit {
     final String salt;
     final LinkedHashMap<String,String> labels=new LinkedHashMap<>();
     final Map<String,Set<String>> types=new LinkedHashMap<>(), routes=new HashMap<>(), sourceFolders=new HashMap<>();
+    final Map<String,JSONObject> index=new HashMap<>();
+    final Set<String> evidence=new HashSet<>();
     final Map<String,String> titleHashes=new HashMap<>(),observed=new HashMap<>();
     final Set<String> checked=new HashSet<>(),usedIds=new HashSet<>(),badIds=new HashSet<>();
     final ArrayDeque<Task> heads=new ArrayDeque<>(),tails=new ArrayDeque<>(),seasons=new ArrayDeque<>(),episodes=new ArrayDeque<>();
@@ -93,7 +97,8 @@ final class CategoryAudit {
             "root_pages","root_rows","distinct_root_ids","season_pages","season_rows","episode_pages","episode_rows",
             "unmapped","multi_tile","shared_source_ids","cross_type_ids","new_paths","changed_paths","unchanged_paths",
             "cards_compared","uncached_pages","compared_pages","cache_missing","cache_extra","page_errors","repeat_pages",
-            "invalid_ids","parent_conflicts","date_unknown_pages","server_order_inversions","suspicious_empty","review_rows"})counts.put(key,0);
+            "invalid_ids","parent_conflicts","date_unknown_pages","server_order_inversions","suspicious_empty","review_rows","language_filtered","no_tile","genre_only_rows",
+            "checked_expectations","matching_expectations","different_expectations","extra_routes","unseen_expectations"})counts.put(key,0);
     }
     static JSONObject part(JSONObject object,String k)throws JSONException{
         JSONObject p=object.optJSONObject(k);if(p==null){p=new JSONObject();object.put(k,p);}return p;
@@ -236,6 +241,19 @@ final class CategoryAudit {
                 else if(item.series)f.add("series_in_movie_or_sports");
                 else if(!AuditRouting.movieEligible(o,item.metadata,folder))f.add("language_filter");
                 else f.add("no_tile");
+                inc(f.contains("language_filter")?"language_filtered":"no_tile");
+            }
+            if("series".equals(group)&&!matches.isEmpty()){
+                // Check what disappears if noisy generic genre tags are removed.
+                Set<String> weak=new TreeSet<>();
+                for(String tile:matches){
+                    int slash=tile.indexOf('/');
+                    if(!CuratedRoute.matches(tile.startsWith("Shows/")?"show":"serial",tile.substring(slash+1),folder,item.name,""))weak.add(tile);
+                }
+                if(!weak.isEmpty()){
+                    inc("genre_only_rows");row.put("genre_only",new JSONArray(weak));
+                    f.add(weak.size()==matches.size()?"genre_only_match":"genre_adds_tile");
+                }
             }
             if(matches.size()>1){inc("multi_tile");if("series".equals(group))f.add("ambiguous_show_tiles");}
             if(!item.metadata.language.isEmpty()&&TamilPackages.excludedFromTamil(item.name,folder,item.metadata.language)&&
@@ -256,6 +274,7 @@ final class CategoryAudit {
                 Set<String> distinct=routes.computeIfAbsent(key,k->new TreeSet<>());
                 for(String m:matches)if(!distinct.add(m)&&folders.size()>1)inc("shared_tile_occurrences");
                 row.put("ref",ref(key));
+                if(!index.containsKey(key))index.put(key,row);
                 if(AuditRouting.hasChildren(folder,o))enqueue(seasons,t.cat,key,"0");
                 else if("series".equals(group)&&!item.episodeNumbers.isEmpty())inc("embedded_episode_lists");
             }
@@ -371,6 +390,28 @@ final class CategoryAudit {
                 }
             }
         }
+        // A pin is an independent human expectation, never a write to a player's routing.
+        for(String key:usedIds){
+            String tag=ref(key),expected=ui.expected.get(tag);
+            if(expected==null)continue;
+            evidence.add(tag);inc("checked_expectations");
+            JSONObject row=index.get(key);
+            SortedSet<String> actual=new TreeSet<>(routes.get(key));
+            String reason="";
+            if(!actual.contains(expected)){reason="expected_route_absent";inc("different_expectations");}
+            else if(actual.size()>1){reason="expected_plus_other_tiles";inc("extra_routes");}
+            else inc("matching_expectations");
+            row.put("expected",expected).put("sampled_routes",new JSONArray(actual));
+            if(!reason.isEmpty()){
+                JSONArray pending=row.getJSONArray("flags");
+                if(pending.length()==0){
+                    inc("review_rows");bump(dirs.getJSONObject(ref(row.getString("folder"))),"review_rows",1);
+                }
+                pending.put(reason);
+                sample(reason,key,row.getString("folder"),"want "+expected+" got "+join(actual),row.optString("name"));
+            }
+        }
+        counts.put("unseen_expectations",ui.expected.size()-evidence.size());
         counts.put("requests",requests).put("folders_sampled",folderIds.size()).put("distinct_root_ids",usedIds.size())
             .put("cross_type_ids",badIds.size()).put("cards_in_memory",ui.cards.size()).put("stopped_on_error",throttled)
             .put("pending_this_batch",heads.size()+tails.size()+seasons.size()+episodes.size());
@@ -384,12 +425,15 @@ final class CategoryAudit {
         JSONArray trend=new JSONArray(),prior=state.optJSONArray("trend");
         if(prior!=null)for(int i=Math.max(0,prior.length()-7);i<prior.length();i++)trend.put(prior.get(i));
         trend.put(new JSONObject().put("run",run).put("at",started).put("checked",usedIds.size()).put("rows",value("root_rows"))
-          .put("changed",value("changed_paths")).put("unmapped",value("unmapped")).put("review_rows",value("review_rows"))
+          .put("changed",value("changed_paths")).put("unmapped",value("no_tile")).put("weak",value("genre_only_rows"))
+          .put("choices_checked",value("checked_expectations")).put("choice_alerts",value("different_expectations")+value("extra_routes")).put("review_rows",value("review_rows"))
           .put("errors",value("page_errors")).put("episode_rows",value("episode_rows")));
         state.put("trend",trend);
         String summary="Scan "+run+"   •   "+usedIds.size()+" unique VOD IDs   •   "+value("live_selected")+" live IDs\n"+
             value("season_rows")+" season rows   •   "+value("episode_rows")+" episode rows\n"+
-            value("unmapped")+" without a tile   •   "+value("changed_paths")+" changed paths   •   "+value("review_rows")+" rows to review\n"+
+            value("no_tile")+" without a tile   •   "+value("language_filtered")+" filtered by language   •   "+value("genre_only_rows")+" with genre-only matches\n"+
+            value("changed_paths")+" changed paths   •   "+value("review_rows")+" rows to review\n"+
+            (ui.expected.isEmpty()?"":value("checked_expectations")+" checked choices   •   "+(value("different_expectations")+value("extra_routes"))+" differences   •   "+value("unseen_expectations")+" outside sample\n")+
             value("shared_source_ids")+" shared IDs   •   "+value("cards_compared")+" IDs seen in lists   •   "+value("page_errors")+" page errors\n"+
             (throttled?"Stopped early. ":"")+"Sample only. Missing data cannot confirm a deletion.";
         JSONObject remote=new JSONObject().put("schema","jb.category.audit.1").put("version",BUILD)
@@ -400,6 +444,14 @@ final class CategoryAudit {
         if(remote.toString().length()>38000){remote.remove("examples");remote.put("examples_omitted",true);}
         JSONObject local=new JSONObject(remote.toString()).put("summary",summary).put("directory",localFolders).put("pages",pages).put("items",rows);
         return new Result(state,local,remote,summary);
+    }
+    static List<String> choices(AuditRouting.Tiles tiles){
+        List<String> choices=new ArrayList<>();
+        for(String key:tiles.shows)choices.add("Shows/"+key);
+        for(String key:tiles.serials)choices.add("Serials/"+key);
+        for(String key:tiles.movies)choices.add("Movies/"+key);
+        for(String key:tiles.sports)if(!"live_sports".equals(key))choices.add("Sports/"+key);
+        return choices;
     }
     static String join(Collection<String> routes){StringBuilder b=new StringBuilder();for(String r:routes){if(b.length()>0)b.append(',');b.append(r);}return b.toString();}
     static void trim(JSONObject data,int max){
