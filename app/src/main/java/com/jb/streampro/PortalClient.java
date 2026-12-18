@@ -258,7 +258,8 @@ final class PortalClient {
     static final class Movie {
         final String id,name,command,year,description,poster,rating,duration,genre,language;
         final long added;
-        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");poster=field(o,"screenshot_uri","poster","poster_url","cover","cover_url","image","logo");rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
+        final List<String> posters;
+        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");posters=ArtworkSources.candidates(o);poster=posters.isEmpty()?"":posters.get(0);rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
         private static String field(JSONObject o,String... keys){for(String k:keys){String v=o.optString(k,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;}return "";}
         private static long addedTime(JSONObject o){
             for(String key:new String[]{"added","added_at","date_added","created_at"}){
@@ -288,10 +289,19 @@ final class PortalClient {
             if(!id.isEmpty()&&!name.isEmpty()&&!"*".equals(id))result.put(id,name);}
         vodScope.clear();vodScope.putAll(result);return result;
     }
-    String posterUrl(Movie movie){return artworkUrl(movie.poster);}
-    String artworkUrl(String artwork){
-        if(artwork.isEmpty())return "";
-        try{URI u=new URI(endpoint).resolve(artwork);if(u.getHost()==null||u.getUserInfo()!=null||(!"https".equalsIgnoreCase(u.getScheme())&&!"http".equalsIgnoreCase(u.getScheme())))return "";return u.toString();}catch(Exception e){return "";}
+    List<String> posterUrls(Movie movie){
+        LinkedHashSet<String> urls=new LinkedHashSet<>();for(String candidate:movie.posters){String u=artworkUrl(candidate);if(!u.isEmpty())urls.add(u);}
+        return new ArrayList<>(urls);
+    }
+    String posterUrl(Movie movie){List<String> urls=posterUrls(movie);return urls.isEmpty()?"":urls.get(0);}
+    String artworkUrl(String artwork){URI uri=ArtworkSources.resolve(endpoint,artwork);return uri==null?"":uri.toASCIIString();}
+    Map<String,String> artworkHeaders(URI target){
+        // Provider authentication remains on its explicitly configured origin; no headers leak to a CDN redirect.
+        if(!ArtworkSources.sameOrigin(ArtworkSources.uri(endpoint),target))return Collections.emptyMap();
+        Map<String,String> headers=new LinkedHashMap<>();
+        try{headers.put("Cookie","mac="+enc(mac)+"; stb_lang=en; timezone=America%2FToronto");}catch(Exception ignored){}
+        String session=token;if(session!=null&&!session.isEmpty())headers.put("Authorization","Bearer "+session);
+        return headers;
     }
     private static int positiveMetadata(JSONObject o,String... names){if(o!=null)for(String name:names){int n=o.optInt(name,-1);if(n>0)return n;}return -1;}
     MoviePage movies(String category,String search,int page,boolean newestFirst) throws Exception {

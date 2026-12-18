@@ -62,8 +62,11 @@ public class MainActivity extends Activity {
     private boolean httpPlaybackAccepted=false;
     private int movieRequest=0;
     private MovieBrowse movieBrowse;
-    private final ThreadPoolExecutor artworkWorker=new ThreadPoolExecutor(2,2,0L,TimeUnit.MILLISECONDS,new LinkedBlockingDeque<Runnable>(48));
+    private final ThreadPoolExecutor artworkWorker=new ThreadPoolExecutor(3,3,0L,TimeUnit.MILLISECONDS,new LinkedBlockingDeque<Runnable>(96));
     private final Map<String,List<java.lang.ref.WeakReference<ImageView>>> artworkPending=new HashMap<>();
+    private final android.os.Handler artworkHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private ArtworkStore artworkStore;
+    private int artworkLoaded,artworkDiskHits,artworkFailures;
     private final android.util.LruCache<String,android.graphics.Bitmap> artworkCache=new android.util.LruCache<String,android.graphics.Bitmap>((int)Math.min(32*1024*1024L,Math.max(12*1024*1024L,Runtime.getRuntime().maxMemory()/8))){@Override protected int sizeOf(String k,android.graphics.Bitmap b){return b.getByteCount();}};
     private Runnable movieBack;
     private Runnable showBack;
@@ -780,7 +783,7 @@ public class MainActivity extends Activity {
                 if(j<5){try(java.io.InputStream in=getAssets().open("category_tile_crops/06_Serials/"+id+".webp")){banner.setImageDrawable(android.graphics.drawable.Drawable.createFromStream(in,null));}catch(Exception ignored){}}
                 if(logoChannel!=null||banner.getDrawable()!=null){
                     tile.addView(banner,new LinearLayout.LayoutParams(-1,dp(widePearl()?74:68)));
-                    if(logoChannel!=null&&banner.getDrawable()==null)loadArtworkUrl(active.artworkUrl(logoChannel.logo),banner,dp(widePearl()?260:170),dp(74));
+                    if(logoChannel!=null&&banner.getDrawable()==null)loadArtworkUrl(active,active.artworkUrl(logoChannel.logo),banner,dp(widePearl()?260:170),dp(74));
                 }else{
                     // Custom text banner, not a fabricated official logo.
                     LinearLayout artwork=column();artwork.setGravity(Gravity.CENTER);
@@ -1004,6 +1007,7 @@ public class MainActivity extends Activity {
         for(String name:new String[]{"Live TV","Movies","Shows","Serials"}){TextView tile=text(name,14);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(4),dp(12),dp(4),dp(12));tile.setBackground(shape(SURFACE,BORDER,8));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),0);row.addView(tile,lp);}
         add(c,text("Live channels: "+channels.size()+"  •  Original IDs retained. Playback is not stopped by a refresh.",13));
         deepInfo=text(deepStatus(),14);add(c,deepInfo);
+        add(c,text("Poster requests: "+artworkLoaded+" loaded ("+artworkDiskHits+" from disk) • "+artworkFailures+" unresolved",13));
         add(c,text("Metadata scan pauses during playback and when the app is closed. No media is downloaded or played.",13));
         action(c,"‹ Settings",()->showPage("Settings"));
     }
@@ -1921,38 +1925,62 @@ public class MainActivity extends Activity {
         loadArtwork(active,movie,image,w,h);
     }
     private void loadArtwork(PortalClient active,PortalClient.Movie movie,ImageView image,int width,int height){
-        loadArtworkUrl(active.posterUrl(movie),image,width,height);
+        bindArtwork(active,active.posterUrls(movie),image,width,height,true);
     }
-    private void loadArtworkUrl(String url,ImageView image,int width,int height){
-        int targetW=artworkBucket(width,1280),targetH=artworkBucket(height,1920);
-        String cacheKey=url+"|size:"+targetW+"x"+targetH;
-        if(cacheKey.equals(image.getTag())&&image.getDrawable()!=null)return;
-        image.setTag(cacheKey);image.setImageDrawable(null);
-        if(url.isEmpty()||(!httpPlaybackAccepted&&url.startsWith("http:")))return;
-        android.graphics.Bitmap cached=artworkCache.get(cacheKey);if(cached!=null){image.setImageBitmap(cached);return;}
-        List<java.lang.ref.WeakReference<ImageView>> pending=artworkPending.get(cacheKey);
+    private void loadArtworkUrl(PortalClient active,String url,ImageView image,int width,int height){
+        bindArtwork(active,url.isEmpty()?Collections.emptyList():Collections.singletonList(url),image,width,height,false);
+    }
+    private void bindArtwork(PortalClient active,List<String> urls,ImageView image,int width,int height,boolean placeholder){
+        int w=artworkBucket(width,1280),h=artworkBucket(height,1920);
+        String scope=favouriteScope;
+        String key=ArtworkStore.digest(scope+"|"+urls.toString()+"|"+w+"x"+h);
+        if(key.equals(image.getTag())&&image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)return;
+        if(!key.equals(image.getTag())){
+            image.setTag(key);
+            image.setImageDrawable(placeholder?new ArtworkPlaceholder(urls.isEmpty()?"Poster unavailable":"Loading poster…"):null);
+        }
+        if(urls.isEmpty())return;
+        if(artworkStore==null)artworkStore=new ArtworkStore(new java.io.File(getFilesDir(),"poster-cache-v2"));
+        enqueueArtwork(active,scope,urls,image,w,h,key,placeholder,0,0);
+    }
+    private void enqueueArtwork(PortalClient active,String scope,List<String> urls,ImageView image,int width,int height,String key,boolean placeholder,int retry,int queueRetry){
+        if(isDestroyed()||active!=client||!key.equals(image.getTag()))return;
+        android.graphics.Bitmap cached=artworkCache.get(key);if(cached!=null){image.setImageBitmap(cached);return;}
+        List<java.lang.ref.WeakReference<ImageView>> pending=artworkPending.get(key);
         if(pending!=null){for(java.lang.ref.WeakReference<ImageView> ref:pending)if(ref.get()==image)return;pending.add(new java.lang.ref.WeakReference<>(image));return;}
-        pending=new ArrayList<>();pending.add(new java.lang.ref.WeakReference<>(image));artworkPending.put(cacheKey,pending);
-        try{artworkWorker.execute(()->{
-            java.net.HttpURLConnection conn=null;android.graphics.Bitmap result=null;
-            try{
-                conn=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();conn.setConnectTimeout(5000);conn.setReadTimeout(7000);conn.setInstanceFollowRedirects(false);
-                if(conn.getResponseCode()==200){
-                    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
-                    try(java.io.InputStream in=conn.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>6*1024*1024)throw new java.io.IOException("Artwork too large");out.write(buf,0,n);}}
-                    byte[] bytes=out.toByteArray();android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
-                    if(opts.outWidth>0&&opts.outHeight>0){
-                        // Preserve enough native pixels for the view. Never synthesize source resolution.
-                        double fit=Math.min(1d,Math.min(targetW/(double)opts.outWidth,targetH/(double)opts.outHeight));
-                        int desiredW=Math.max(1,(int)Math.ceil(opts.outWidth*fit)),desiredH=Math.max(1,(int)Math.ceil(opts.outHeight*fit));opts.inSampleSize=1;
-                        while(opts.inSampleSize<1024&&opts.outWidth/(opts.inSampleSize*2)>=desiredW&&opts.outHeight/(opts.inSampleSize*2)>=desiredH)opts.inSampleSize*=2;
-                        while(opts.inSampleSize<1024&&((long)(opts.outWidth/opts.inSampleSize)*(opts.outHeight/opts.inSampleSize))>2_500_000L)opts.inSampleSize*=2;
-                        opts.inJustDecodeBounds=false;result=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);}
-                }
-            }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
-            final android.graphics.Bitmap bmp=result;
-            runOnUiThread(()->{List<java.lang.ref.WeakReference<ImageView>> targets=artworkPending.remove(cacheKey);if(isDestroyed()||bmp==null||targets==null)return;artworkCache.put(cacheKey,bmp);for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(view!=null&&cacheKey.equals(view.getTag()))view.setImageBitmap(bmp);}});
-        });}catch(RejectedExecutionException ignored){artworkPending.remove(cacheKey);}
+        pending=new ArrayList<>();pending.add(new java.lang.ref.WeakReference<>(image));artworkPending.put(key,pending);
+        final ArtworkStore store=artworkStore;final boolean allowHttp=httpPlaybackAccepted;
+        try{
+            artworkWorker.execute(()->{
+                final ArtworkStore.Result result=store.load(scope,urls,width,height,allowHttp,active::artworkHeaders);
+                runOnUiThread(()->{
+                    List<java.lang.ref.WeakReference<ImageView>> targets=artworkPending.remove(key);
+                    if(isDestroyed()||active!=client||targets==null)return;
+                    if(result.bitmap!=null){
+                        artworkCache.put(key,result.bitmap);artworkLoaded++;if(result.cached)artworkDiskHits++;
+                        for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(view!=null&&key.equals(view.getTag()))view.setImageBitmap(result.bitmap);}
+                        return;
+                    }
+                    if(retry==0&&result.retry){
+                        for(java.lang.ref.WeakReference<ImageView> ref:targets){
+                            ImageView view=ref.get();if(view==null||!key.equals(view.getTag()))continue;
+                            if(placeholder)view.setImageDrawable(new ArtworkPlaceholder("Retrying poster…"));
+                            artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,target,width,height,key,placeholder,retry+1,0);},
+                                "Image HTTP 429".equals(result.reason)?30000:2500);
+                        }
+                    }else{
+                        artworkFailures++;
+                        for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(placeholder&&view!=null&&key.equals(view.getTag()))view.setImageDrawable(new ArtworkPlaceholder("Poster unavailable"));}
+                    }
+                });
+            });
+        }catch(RejectedExecutionException busy){
+            artworkPending.remove(key);
+            // Never permanently drop a visible card merely because the worker queue was full.
+            java.lang.ref.WeakReference<ImageView> ref=new java.lang.ref.WeakReference<>(image);
+            if(queueRetry<20)artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,target,width,height,key,placeholder,retry,queueRetry+1);},1500);
+            else if(placeholder)image.setImageDrawable(new ArtworkPlaceholder("Poster unavailable"));
+        }
     }
     private void tvCatalogueChrome(boolean catalogue){
         if(!widePearl())return;toolbar.setVisibility(catalogue?View.GONE:View.VISIBLE);nav.setVisibility(catalogue||"Activation".equals(screen)?View.GONE:View.VISIBLE);
@@ -2283,6 +2311,6 @@ public class MainActivity extends Activity {
         }else resumeSavedStartup();
     }
     @Override protected void onStop(){if(routeCancel!=null)stopCategoryAudit();if(healthScan!=null&&healthScan.running())healthScan.stop();foreground=false;syncHandler.removeCallbacks(deepStep);syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);syncHandler.removeCallbacks(syncTick);playerQaUi.removeCallbacks(playerQaTick);startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
-    @Override protected void onDestroy(){dropAutomatic();if(routeCancel!=null||!PlayerLabBridgeService.finished(pairedCategory))stopCategoryAudit();syncHandler.removeCallbacksAndMessages(null);if(healthScan!=null&&healthScan.running())healthScan.stop();playerQaUi.removeCallbacksAndMessages(null);if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
+    @Override protected void onDestroy(){dropAutomatic();if(routeCancel!=null||!PlayerLabBridgeService.finished(pairedCategory))stopCategoryAudit();syncHandler.removeCallbacksAndMessages(null);if(healthScan!=null&&healthScan.running())healthScan.stop();playerQaUi.removeCallbacksAndMessages(null);if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkHandler.removeCallbacksAndMessages(null);artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
 }
 
