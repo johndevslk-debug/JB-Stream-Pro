@@ -37,6 +37,12 @@ final class AuditRouting {
     static boolean showMatch(String type,String key,String folder,PortalClient.ShowItem item) {
         return showEligible(item) && CuratedRoute.matches(type,key,folder,item.name,item.metadata.genre);
     }
+    static String shortcut(String folder,PortalClient.ShowItem it,Map<String,String> choices){
+        if(!AuditRouting.showCategory(folder)||!AuditRouting.tamilShowItem(it)||
+              TamilPackages.excludedFromTamil(it.name,folder,it.metadata.language))return "";
+        if(!AuditRouting.showEligible(it)||(it.standalone&&it.episodeNumbers.isEmpty()))return ShortcutDirectory.REVIEW;
+        return ShortcutDirectory.route(folder,it.id,it.name,choices);
+    }
     static boolean movieEligible(JSONObject row,PortalClient.Movie m,String label) {
         if (row.optInt("is_series",0)==1 || "true".equalsIgnoreCase(row.optString("is_series",""))) return false;
         return TamilPackages.sportLabel(label) ? TamilPackages.permittedSport(m.name,label,m.language) :

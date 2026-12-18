@@ -12,7 +12,7 @@ import java.util.*;
  */
 final class CategoryAudit {
     static final int LIMIT=96;
-    static final String BUILD="0.9.7";
+    static final String BUILD="0.9.8";
     interface Feed {
         Object genres()throws Exception;
         Object live()throws Exception;
@@ -44,6 +44,8 @@ final class CategoryAudit {
         final Map<String,Set<String>> cards=new HashMap<>();
         // Local expectations are keyed by the profile's salted item reference.
         final Map<String,String> expected=new HashMap<>();
+        // Null retains the 0.9.7 control for paired regression tests. Installed menus always supply this map.
+        Map<String,String> shortcuts;
         int duplicateLive;
     }
     static final class Task {
@@ -232,18 +234,31 @@ final class CategoryAudit {
         if(t.depth==0&&o!=null){
             inc("root_rows");bump(detail,"root_rows",1);
             SortedSet<String> matches=ui.tiles.project(folder,o);
+            boolean directoryMode=ui.shortcuts!=null&&"series".equals(group);
+            if(directoryMode){
+                row.put("prior_candidates",new JSONArray(matches));
+                if(matches.size()>1)inc("previously_ambiguous");
+                String shortcut=AuditRouting.shortcut(folder,new PortalClient.ShowItem(o),ui.shortcuts);
+                if(matches.isEmpty()&&!shortcut.isEmpty())inc("previously_unmapped_with_shortcut");
+                if(ShortcutDirectory.REVIEW.equals(shortcut)){
+                    inc("needs_review");f.add("needs_review");
+                }
+                if(ShortcutDirectory.WEB.equals(shortcut))inc("web_series_rows");
+                matches.clear();
+                if(!shortcut.isEmpty())matches.add(shortcut);
+            }
             route=join(matches);row.put("routes",new JSONArray(matches));
             PortalClient.ShowItem item=new PortalClient.ShowItem(o);
             if(matches.isEmpty()){
                 inc("unmapped");
-                if("series".equals(group))f.add(!AuditRouting.tamilShowItem(item)?"language_filter":
+                if("series".equals(group))f.add(directoryMode||!AuditRouting.tamilShowItem(item)?"language_filter":
                     !AuditRouting.showEligible(item)?"standalone_in_series":"no_show_tile");
                 else if(item.series)f.add("series_in_movie_or_sports");
                 else if(!AuditRouting.movieEligible(o,item.metadata,folder))f.add("language_filter");
                 else f.add("no_tile");
                 inc(f.contains("language_filter")?"language_filtered":"no_tile");
             }
-            if("series".equals(group)&&!matches.isEmpty()){
+            if(!directoryMode&&"series".equals(group)&&!matches.isEmpty()){
                 // Check what disappears if noisy generic genre tags are removed.
                 Set<String> weak=new TreeSet<>();
                 for(String tile:matches){
@@ -382,7 +397,19 @@ final class CategoryAudit {
         }
         check();
         for(String id:usedIds){
-            if(sourceFolders.get(id).size()>1)inc("shared_source_ids");
+            if(sourceFolders.get(id).size()>1){
+                inc("shared_source_ids");
+                if(ui.shortcuts!=null&&types.get(id).contains("series")&&routes.get(id).size()>1){
+                    inc("shortcut_conflicts");
+                    JSONObject record=index.get(id);JSONArray warnings=record.getJSONArray("flags");
+                    if(warnings.length()==0){
+                        inc("review_rows");bump(dirs.getJSONObject(ref(record.getString("folder"))),"review_rows",1);
+                    }
+                    warnings.put("different_source_shortcuts");
+                    record.put("sampled_routes",new JSONArray(routes.get(id)));
+                    sample("different_source_shortcuts",id,record.getString("folder"),join(routes.get(id)),record.optString("name"));
+                }
+            }
             if(ui.cards.containsKey(id)){
                 inc("cards_compared");Set<String> projected=routes.get(id);
                 for(String r:ui.cards.get(id))if(!projected.contains(r)){
@@ -412,6 +439,7 @@ final class CategoryAudit {
             }
         }
         counts.put("unseen_expectations",ui.expected.size()-evidence.size());
+        counts.put("directory_mode",ui.shortcuts!=null);
         counts.put("requests",requests).put("folders_sampled",folderIds.size()).put("distinct_root_ids",usedIds.size())
             .put("cross_type_ids",badIds.size()).put("cards_in_memory",ui.cards.size()).put("stopped_on_error",throttled)
             .put("pending_this_batch",heads.size()+tails.size()+seasons.size()+episodes.size());
@@ -431,10 +459,10 @@ final class CategoryAudit {
         state.put("trend",trend);
         String summary="Scan "+run+"   •   "+usedIds.size()+" unique VOD IDs   •   "+value("live_selected")+" live IDs\n"+
             value("season_rows")+" season rows   •   "+value("episode_rows")+" episode rows\n"+
-            value("no_tile")+" without a tile   •   "+value("language_filtered")+" filtered by language   •   "+value("genre_only_rows")+" with genre-only matches\n"+
+            value("needs_review")+" in Needs review   •   "+value("no_tile")+" without a tile   •   "+value("language_filtered")+" filtered by language\n"+
             value("changed_paths")+" changed paths   •   "+value("review_rows")+" rows to review\n"+
             (ui.expected.isEmpty()?"":value("checked_expectations")+" checked choices   •   "+(value("different_expectations")+value("extra_routes"))+" differences   •   "+value("unseen_expectations")+" outside sample\n")+
-            value("shared_source_ids")+" shared IDs   •   "+value("cards_compared")+" IDs seen in lists   •   "+value("page_errors")+" page errors\n"+
+            value("shared_source_ids")+" shared IDs   •   "+value("shortcut_conflicts")+" shortcut conflicts   •   "+value("cards_compared")+" IDs seen in lists   •   "+value("page_errors")+" page errors\n"+
             (throttled?"Stopped early. ":"")+"Sample only. Missing data cannot confirm a deletion.";
         JSONObject remote=new JSONObject().put("schema","jb.category.audit.1").put("version",BUILD)
           .put("scope","SAMPLE_ONLY").put("run",run).put("at",started).put("counts",counts).put("reasons",flags)
@@ -448,6 +476,7 @@ final class CategoryAudit {
     static List<String> choices(AuditRouting.Tiles tiles){
         List<String> choices=new ArrayList<>();
         for(String key:tiles.shows)choices.add("Shows/"+key);
+        choices.add(ShortcutDirectory.WEB);choices.add(ShortcutDirectory.REVIEW);
         for(String key:tiles.serials)choices.add("Serials/"+key);
         for(String key:tiles.movies)choices.add("Movies/"+key);
         for(String key:tiles.sports)if(!"live_sports".equals(key))choices.add("Sports/"+key);

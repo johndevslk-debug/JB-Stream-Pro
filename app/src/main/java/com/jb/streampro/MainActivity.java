@@ -549,11 +549,131 @@ public class MainActivity extends Activity {
                 View tile=pearlTile(art+"/"+key,niceKey(key),()->select.accept(key));int width=Math.max(dp(90),(available-dp(8)*rowColumns)/rowColumns);int height=Math.max(dp(72),Math.round(width*aspect));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,height,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,lp);count++;if(wideTile){row=null;count=0;}
             }
             if(row!=null&&count==1&&columns==2)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
-            if("01_Home".equals(art))add(body,pearlTitle("❖  வாழ்க தமிழ்  ❖",24));
+            if("01_Home".equals(art)){
+                action(body,"Shortcuts  /  குறுக்குவழிகள்",()->showPage(SHORTCUTS));
+                add(body,pearlTitle("❖  வாழ்க தமிழ்  ❖",24));
+            }
             if("02_Live_TV".equals(art))action(body,"Favourites / பிடித்த சேனல்கள்",()->showPage("Favorite"));
         }catch(Exception e){add(body,pearlTitle("Artwork unavailable. Check app installation.",18));action(body,"Home",()->showPage("Home"));}
     }
-    private void pearlHome(){pearlMenu(pageHome,"01_Home","JB STREAM PRO",key->{switch(key){case "live_tv":showPage("TV");break;case "movies":showPage("MovieHub");break;case "shows":showPage("ShowsHub");break;case "serials":showPage("Serials");break;}});}
+
+    private int directoryRequest;
+    private static final String SHORTCUTS="Shortcuts", ORIGINALS="Server folders";
+    private android.content.SharedPreferences shortcutsStore(){
+        return getSharedPreferences("local_shortcuts_v1_"+favouriteScope,MODE_PRIVATE);
+    }
+    private Map<String,String> shortcutChoices(){
+        Map<String,String> choices=new HashMap<>();
+        if(client==null||favouriteScope.isEmpty())return choices;
+        for(Map.Entry<String,?> e:shortcutsStore().getAll().entrySet())
+            if(e.getValue() instanceof String)choices.put(e.getKey(),(String)e.getValue());
+        return choices;
+    }
+    private String shortcutTitle(String dest){
+        if(ShortcutDirectory.REVIEW.equals(dest))return "Needs review";
+        if(ShortcutDirectory.WEB.equals(dest))return "Web series";
+        return (dest.startsWith("Serials/")?"Serials  ›  ":"Shows  ›  ")+niceKey(dest.substring(dest.indexOf('/')+1));
+    }
+    private void editShowShortcut(PortalClient active,PortalClient.ShowItem item,Runnable rebind){
+        if(client!=active||favouriteScope.isEmpty())return;
+        final String key=ShortcutDirectory.itemKey(item.id,item.name),scope=favouriteScope;
+        if(key.isEmpty()||!AuditRouting.showEligible(item)||(item.standalone&&item.episodeNumbers.isEmpty())){
+            Toast.makeText(this,"This entry needs a valid show ID and format.",Toast.LENGTH_SHORT).show();return;
+        }
+        List<String> options=new ArrayList<>();options.add("Use automatic shortcut");
+        for(String route:ShortcutDirectory.DESTINATIONS)options.add(shortcutTitle(route));
+        int current=1+ShortcutDirectory.DESTINATIONS.indexOf(shortcutsStore().getString(key,""));
+        new android.app.AlertDialog.Builder(this).setTitle("Local shortcut  ·  "+item.name)
+          .setSingleChoiceItems(options.toArray(new String[0]),current,(dialog,i)->{
+              dialog.dismiss();
+              if(active!=client||!scope.equals(favouriteScope)||!"Shows".equals(screen))return;
+              android.content.SharedPreferences.Editor edit=shortcutsStore().edit();
+              if(i==0)edit.remove(key);else edit.putString(key,ShortcutDirectory.DESTINATIONS.get(i-1));
+              edit.apply();Toast.makeText(this,"Shortcut updated. Server folder unchanged.",Toast.LENGTH_SHORT).show();
+              if(rebind!=null)rebind.run();
+          }).setNegativeButton("Cancel",null).show();
+    }
+    private void directoryButton(LinearLayout row,String label,Runnable open){
+        Button b=button(label);b.setOnClickListener(v->open.run());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+        lp.setMargins(dp(3),dp(4),dp(3),dp(4));row.addView(b,lp);
+    }
+    private void renderDirectory(LinearLayout body,boolean source){
+        int ticket=++directoryRequest;String origin=source?ORIGINALS:SHORTCUTS;
+        PortalClient active=client;
+        LinearLayout top=card(body);
+        add(top,heading(source?"Original folders  /  அசல் பட்டியல்":"My shortcuts  /  குறுக்குவழிகள்",20));
+        add(top,text(source?"The original names and IDs in your selected catalogue. Pin a folder to add a local link.":"Open the original entry from any shortcut. Long press a show to choose its local category.",14));
+        if(!source){
+            Button original=button("Browse server folders");primary(original);add(top,original);
+            original.setOnClickListener(v->showPage(ORIGINALS));
+            LinearLayout row=new LinearLayout(this);top.addView(row);
+            directoryButton(row,"Web series",()->choosePearlVod("show","web_series"));
+            directoryButton(row,"Needs review",()->choosePearlVod("show","needs_review"));
+            LinearLayout sections=new LinearLayout(this);top.addView(sections);
+            directoryButton(sections,"Shows",()->showPage("ShowsHub"));
+            directoryButton(sections,"Serials",()->showPage("Serials"));
+            directoryButton(sections,"Movies",()->showPage("MovieHub"));
+            LinearLayout live=new LinearLayout(this);top.addView(live);
+            directoryButton(live,"Live TV",()->showPage("TV"));
+            directoryButton(live,"Sports",()->showPage("SportsHub"));
+        }else{
+            action(top,"‹ My shortcuts",()->showPage(SHORTCUTS));
+            action(top,"Live TV  ·  Browse original groups",()->pearlLiveBrowse(""));
+        }
+        LinearLayout content=card(body);
+        add(content,heading(source?"On-demand folders":"Pinned folders",18));
+        TextView info=text(active==null?"Connect your portal to load your folders.":"Reading the catalogue…",14);add(content,info);
+        if(active==null){action(content,"Portal settings",()->showPage("Portals"));return;}
+        LinearLayout results=column();content.addView(results);
+        worker.execute(()->{
+            try{
+                final Map<String,String> all=browseVodCategories(active);
+                runOnUiThread(()->{
+                    if(isDestroyed()||client!=active||ticket!=directoryRequest||!origin.equals(screen))return;
+                    Map<String,String> user=shortcutChoices();
+                    Map<String,String> pinned=ShortcutDirectory.pinned(all,user);
+                    Map<String,String> visible=source?all:pinned;
+                    int n=0;
+                    for(Map.Entry<String,String> f:visible.entrySet()){
+                        String id=f.getKey(),label=f.getValue();
+                        if(id.isEmpty()||"*".equals(id))continue;
+                        n++;
+                        LinearLayout line=new LinearLayout(this);line.setGravity(Gravity.CENTER_VERTICAL);results.addView(line);
+                        Button b=button(label);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                        b.setOnClickListener(v->{
+                            if(active!=client||requestBusy)return;
+                            if(showCategory(label)){
+                                requestedShowSearch="";requestedShowCategory=id;pearlShowOrigin=origin;showPage("Shows");
+                            }else openPearlMovies(active,all,id,label,origin,sportsLabel(label));
+                        });
+                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+                        lp.setMargins(0,dp(4),dp(6),dp(4));line.addView(b,lp);
+                        final String key=ShortcutDirectory.folderKey(id,label);
+                        if(key.isEmpty())continue;
+                        boolean on=pinned.containsKey(id);
+                        Button pin=button(on?"Unpin":"Pin");pin.setContentDescription((on?"Unpin ":"Pin ")+label);
+                        line.addView(pin,new LinearLayout.LayoutParams(dp(television?106:76),-2));
+                        pin.setOnClickListener(v->{
+                            if(client!=active||favouriteScope.isEmpty())return;
+                            android.content.SharedPreferences.Editor edit=shortcutsStore().edit();
+                            if(on)edit.remove(key);else edit.putString(key,"pinned");
+                            edit.apply();showPage(origin);
+                        });
+                    }
+                    info.setText(n==0?(source?"No folders returned.":"Select Pin beside a server folder to keep a shortcut here."):
+                        n+(source?" server folders":" pinned folders")+"  ·  Tamil and selected sports");
+                });
+            }catch(Exception e){runOnUiThread(()->{
+                if(!isDestroyed()&&ticket==directoryRequest&&client==active&&origin.equals(screen)){
+                    info.setText("Folders unavailable. Your shortcuts are saved.");action(content,"Retry",()->showPage(origin));
+                }
+            });}
+        });
+        if(!source)action(body,"Category audit",()->showPage("Category audit"));
+    }
+
+    private void pearlHome(){pearlMenu(pageHome,"01_Home","JB STREAM PRO",key->{switch(key){case "live_tv":showPage("TV");break;case "movies":showPage("MovieHub");break;case "shows":showPage("ShowsHub");break;case "serials":showPage("Serials");break;}});if(widePearl())action(pageHome,"Shortcuts  /  குறுக்குவழிகள்",()->showPage(SHORTCUTS));}
     private void pearlLive(){pearlMenu(tvLanding,"02_Live_TV","Live TV / நேரலை",key->showPage("popular_networks".equals(key)?"Networks":"Entertainment"));}
     private void pearlNetworks(){pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);add(body,pearlTitle("Popular TV networks / தொலைக்காட்சிகள்",25));
         String[] names={"sun","vijay","zee","colors","jaya","raj","kalaignar","ibc"};for(int i=0;i<names.length;i+=4){LinearLayout line=new LinearLayout(this);body.addView(line);for(int j=i;j<i+4;j++){String id=names[j];View tile=j<5?pearlTile("06_Serials/"+id,TamilPackages.title(id),()->pearlLiveBrowse("@pkg:"+id)):button(TamilPackages.title(id));tile.setOnClickListener(v->pearlLiveBrowse("@pkg:"+id));line.addView(tile,new LinearLayout.LayoutParams(0,dp(128),1));}}
@@ -597,12 +717,43 @@ public class MainActivity extends Activity {
     private void renderCuratedShows(LinearLayout body,PortalClient active,Map<String,String> cats,String type,String key,String origin){
         if(client!=active||!"Shows".equals(screen))return;
         parkMenuFocus();final int request=++showRequest;showBack=()->showPage(origin);body.removeAllViews();pageTitle.setText(niceKey(key));
-        action(body,"‹ Back",showBack);add(body,heading(niceKey(key),22));TextView info=text("Loading matching shows…",14);add(body,info);
+        final Map<String,String> local=shortcutChoices();
+        final String destination=ShortcutDirectory.destination(type,key);
+        action(body,"‹ Back",showBack);add(body,heading(niceKey(key),22));
+        add(body,text("Long press a title to change only its local shortcut.",14));
+        TextView info=text("Loading matching shows…",14);add(body,info);
         LinearLayout results=column();body.addView(results);Button more=button("Load more");add(body,more);
         List<ShowCursor> cursors=new ArrayList<>();for(Map.Entry<String,String> e:cats.entrySet())cursors.add(new ShowCursor(e.getKey(),e.getValue()));
         // Native Tamil television directories first; other sources remain eligible by title.
         cursors.sort(Comparator.comparingInt(c->c.label.toLowerCase(Locale.ROOT).contains("tv show")?0:1));
         List<CuratedShow> found=new ArrayList<>();Set<String> seen=new HashSet<>();final int[] turn={0};
+        final int[] start={0};
+        final int perPage=36;
+        final Button previous=button("Previous entries"),next=button("Next entries");
+        LinearLayout paging=new LinearLayout(this);body.addView(paging);
+        for(Button step:new Button[]{previous,next}){
+            step.setVisibility(View.GONE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+            lp.setMargins(dp(4),dp(4),dp(4),dp(4));paging.addView(step,lp);
+        }
+        final Runnable rebind=()->renderCuratedShows(body,active,cats,type,key,origin);
+        Runnable renderCards=()->{
+            if(!activeShow(active,request))return;
+            results.removeAllViews();
+            int end=Math.min(found.size(),start[0]+perPage);
+            for(int i=start[0];i<end;i++){
+                CuratedShow s=found.get(i);
+                View poster=appendShowCard(results,active,s.item,0,()->selectShow(body,active,cats,s.cat,"0","0",s.item,rebind,0));
+                poster.setOnLongClickListener(v->{editShowShortcut(active,s.item,rebind);return true;});
+                auditCards.seen(s.item.id,destination);
+            }
+            previous.setVisibility(start[0]>0?View.VISIBLE:View.GONE);
+            next.setVisibility(end<found.size()?View.VISIBLE:View.GONE);
+            if(end>start[0]){focusFirstContent(results);results.post(()->{
+                if(activeShow(active,request)&&body.getParent() instanceof ScrollView)((ScrollView)body.getParent()).scrollTo(0,0);
+            });}
+        };
+        previous.setOnClickListener(v->{start[0]=Math.max(0,start[0]-perPage);renderCards.run();});
+        next.setOnClickListener(v->{if(start[0]+perPage<found.size()){start[0]+=perPage;renderCards.run();}});
         Runnable load=()->{
             if(!activeShow(active,request)||!more.isEnabled()||requestBusy)return;more.setEnabled(false);info.setText("Checking matching entries…");
             worker.execute(()->{
@@ -615,8 +766,9 @@ public class MainActivity extends Activity {
                     if(page.rawCount==0||!cur.pages.add(page.key)){cur.end=true;continue;}
                     cur.raw+=page.rawCount;cur.next++;
                     for(PortalClient.ShowItem item:page.rows){
-                        if(!AuditRouting.showMatch(type,key,cur.label,item))continue;
-                        String identity=item.id.isEmpty()?item.name:item.id;if(seen.add(identity))batch.add(new CuratedShow(cur.cat,item));
+                        if(!destination.equals(AuditRouting.shortcut(cur.label,item,local)))continue;
+                        String identity=ShortcutDirectory.identify(cur.cat,item.id,item.name);
+                        if(seen.add(identity))batch.add(new CuratedShow(cur.cat,item));
                     }
                     if((page.total>0&&cur.raw>=page.total)||(page.lastPage>0&&cur.next>page.lastPage))cur.end=true;
                     if(batch.size()>=36)break;
@@ -625,12 +777,13 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(!activeShow(active,request))return;
                     found.addAll(batch);
-                    for(CuratedShow s:batch)auditCards.seen(s.item.id,("show".equals(type)?"Shows/":"Serials/")+key);
+                    // Record cards below only after they have entered the visible page model.
                     boolean dates=!found.isEmpty();for(CuratedShow s:found)if(s.item.added<=0)dates=false;
                     if(dates)found.sort((x,y)->Long.compare(y.item.added,x.item.added));
                     // Singing favourites are intentionally pinned before other programmes.
                     if("singing".equals(key))found.sort(Comparator.comparingInt(x->CuratedRoute.singingPriority(x.item.name)));
-                    results.removeAllViews();for(CuratedShow s:found)appendShowCard(results,active,s.item,0,()->selectShow(body,active,cats,s.cat,"0","0",s.item,()->renderCuratedShows(body,active,cats,type,key,origin),0));
+                    if(!batch.isEmpty()&&found.size()>start[0]+perPage&&found.size()-batch.size()>=start[0]+perPage)start[0]+=perPage;
+                    renderCards.run();
                     info.setText(found.size()+" matching entries"+(error?" • Request failed, retry":done?" • Catalogue checked":" • More server pages available"));
                     more.setText(error?"Retry":"Load more");more.setVisibility(done&&!error?View.GONE:View.VISIBLE);more.setEnabled(!done||error);
                     if(!batch.isEmpty()&&results.getChildCount()>0)focusFirstContent(results);
@@ -658,6 +811,7 @@ public class MainActivity extends Activity {
         homeInfo.setText(client==null?(saved?"Saved portal • not connected":"Not configured • open Settings"):"Connected • "+channels.size()+" channels");
     }
     private void showPage(String target){
+        directoryRequest++;
         if("Category audit".equals(screen)&&!"Category audit".equals(target)&&(routeCancel!=null||!PlayerLabBridgeService.finished(pairedCategory)))stopCategoryAudit();
         if("Movies".equals(target))auditMovieRoute="";
         if(healthScan!=null&&healthScan.running()&&!"Channel Health".equals(target))healthScan.stop();
@@ -695,12 +849,14 @@ public class MainActivity extends Activity {
             renderChannelHealth(body);
         }else if("Catalogue Sync".equals(target)){
             renderCatalogueSync(body);
+        }else if(SHORTCUTS.equals(target)||ORIGINALS.equals(target)){
+            renderDirectory(body,ORIGINALS.equals(target));
         }else if("Category audit".equals(target)){
             renderCategoryAudit(body);
         }else if("Catalogue Inspector".equals(target)){
             renderCatalogueInspector(body);
         }else if("Settings".equals(target)){
-            LinearLayout c=card(body);action(c,"Category audit / வகை ஆய்வு",()->showPage("Category audit"));action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Smart Organize / தானாக ஒழுங்குபடுத்து",()->smartOrganize());action(c,"Catalogue Sync / பட்டியல் ஒத்திசைவு",()->showPage("Catalogue Sync"));action(c,"Channel Health Check",()->showPage("Channel Health"));action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));action(c,"Pull Server Intelligence (JSON)",()->startIntelligence());action(c,"Share last intelligence JSON",()->shareIntelligence());action(c,"JB Intelligence Lab",()->showLab());action(c,"Player QA / ChatGPT",()->showPlayerQa());
+            LinearLayout c=card(body);action(c,"Shortcuts  /  குறுக்குவழிகள்",()->showPage(SHORTCUTS));action(c,"Server folders",()->showPage(ORIGINALS));action(c,"Category audit / வகை ஆய்வு",()->showPage("Category audit"));action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Smart Organize / தானாக ஒழுங்குபடுத்து",()->smartOrganize());action(c,"Catalogue Sync / பட்டியல் ஒத்திசைவு",()->showPage("Catalogue Sync"));action(c,"Channel Health Check",()->showPage("Channel Health"));action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));action(c,"Pull Server Intelligence (JSON)",()->startIntelligence());action(c,"Share last intelligence JSON",()->shareIntelligence());action(c,"JB Intelligence Lab",()->showLab());action(c,"Player QA / ChatGPT",()->showPlayerQa());
             Switch auto=new Switch(this);auto.setText("Auto-play Tamil TV in fullscreen");auto.setTextColor(FG);auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false));add(c,auto);
             TextView explain=text("On launch, play the last opened Tamil channel, or the first matching Tamil channel. Back returns to the main menu.",13);explain.setTextColor(MUTED);add(c,explain);
             Switch autoMovies=new Switch(this);autoMovies.setText("Open தமிழ் Movies on startup");autoMovies.setTextColor(FG);autoMovies.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_MOVIES,false));add(c,autoMovies);
@@ -711,7 +867,7 @@ public class MainActivity extends Activity {
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
         }else if("Application Info".equals(target)||"Application Status Info".equals(target)){
-            LinearLayout c=card(body);c.addView(heading("JB Stream Pro Audit 0.9.7",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
+            LinearLayout c=card(body);c.addView(heading("JB Stream Pro Shortcuts 0.9.8",20));c.addView(text(client==null?"Portal not connected":"Portal connected • "+channels.size()+" live channels",14));c.addView(text("Independent player • provider authorization required",13));action(c,"Settings",()->showPage("Settings"));
         }else if("Appearance".equals(target)){
             LinearLayout c=card(body);c.addView(text("Theme: dark • Blue accent",15));Switch s=new Switch(this);s.setText("Compact channel rows");s.setTextColor(FG);s.setChecked(compact);add(c,s);s.setOnCheckedChangeListener((b,checked)->{compact=checked;getPreferences(MODE_PRIVATE).edit().putBoolean("compact",checked).apply();adapter.notifyDataSetChanged();});action(c,"Settings",()->showPage("Settings"));
         }else if("Manage Categories".equals(target)){
@@ -1089,6 +1245,7 @@ public class MainActivity extends Activity {
         if(!favouriteScope.isEmpty())for(Map.Entry<String,?> e:referencePrefs().getAll().entrySet()){
             if(e.getKey().matches("[0-9a-f]{20}")&&options.contains(e.getValue()))view.expected.put(e.getKey(),(String)e.getValue());
         }
+        view.shortcuts=shortcutChoices();
         view.cards.putAll(auditCards.snapshot());return view;
     }
 
@@ -1468,10 +1625,11 @@ public class MainActivity extends Activity {
             worker.execute(()->{try{PortalClient.ShowPage data=active.shows(category,movieId,seasonId,query,current);runOnUiThread(()->{
                 if(!activeShow(active,request))return;boolean repeated=data.rawCount>0&&!pageKeys.add(data.key);
                 if(!repeated){raw[0]+=data.rawCount;List<PortalClient.ShowItem> items=new ArrayList<>(data.rows);
-                    boolean dates=!items.isEmpty();for(PortalClient.ShowItem item:items)if(item.added<=0)dates=false;if(dates)items.sort((a,b)->Long.compare(b.added,a.added));
+                    boolean dates=!items.isEmpty();for(PortalClient.ShowItem item:items)if(item.added<=0)dates=false;if(dates&&!(depth==0&&(ORIGINALS.equals(pearlShowOrigin)||SHORTCUTS.equals(pearlShowOrigin))))items.sort((a,b)->Long.compare(b.added,a.added));
                     for(PortalClient.ShowItem item:items){String key=item.id+"|"+item.name+"|"+item.number;if(!seen.add(key))continue;
-                        if(depth==0&&!AuditRouting.showEligible(item))continue;
-                        appendShowCard(results,active,item,depth,()->selectShow(body,active,cats,category,movieId,seasonId,item,()->showList(body,active,cats,category,movieId,seasonId,query,title,back,depth),depth));
+                        if(depth==0&&!AuditRouting.showEligible(item)&&!ORIGINALS.equals(pearlShowOrigin)&&!SHORTCUTS.equals(pearlShowOrigin))continue;
+                        View poster=appendShowCard(results,active,item,depth,()->selectShow(body,active,cats,category,movieId,seasonId,item,()->showList(body,active,cats,category,movieId,seasonId,query,title,back,depth),depth));
+                        if(depth==0)poster.setOnLongClickListener(v->{editShowShortcut(active,item,null);return true;});
                     }page[0]++;
                 }
                 boolean end=data.rawCount==0||repeated||(data.total>0&&raw[0]>=data.total)||(data.lastPage>0&&current>=data.lastPage)||current>=500;
@@ -1482,7 +1640,7 @@ public class MainActivity extends Activity {
         };
         more.setOnClickListener(v->load.run());load.run();
     }
-    private void appendShowCard(LinearLayout results,PortalClient active,PortalClient.ShowItem item,int depth,Runnable click){
+    private View appendShowCard(LinearLayout results,PortalClient active,PortalClient.ShowItem item,int depth,Runnable click){
         final int columns=television?(depth==0?6:4):2;
         LinearLayout row=null;int count=results.getChildCount();
         if(count>0&&results.getChildAt(count-1) instanceof LinearLayout){row=(LinearLayout)results.getChildAt(count-1);if(row.getChildCount()>=columns)row=null;}
@@ -1493,7 +1651,7 @@ public class MainActivity extends Activity {
         if(depth==0){ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.FIT_CENTER);poster.setBackgroundColor(0xff172539);tile.addView(poster,new LinearLayout.LayoutParams(-1,posterHeight));loadArtwork(active,item.metadata,poster,Math.max(dp(40),width-dp(16)),posterHeight);}
         TextView label=heading(item.name,depth==2?13:15);label.setMaxLines(3);label.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.addView(label,new LinearLayout.LayoutParams(-1,-2));
         TextView meta=text(depth==2?"▶ Episode":depth==1?"Season":item.metadata.year,12);meta.setTextColor(MUTED);tile.addView(meta);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,depth==0?posterHeight+dp(88):dp(86));lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,lp);tile.setContentDescription(item.name);tile.setOnClickListener(v->click.run());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,depth==0?posterHeight+dp(88):dp(86));lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,lp);tile.setContentDescription(item.name);tile.setOnClickListener(v->click.run());return tile;
     }
     private int episodeOrdinal(String title){
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)\\bE(?:P(?:ISODE)?)?\\s*0*([0-9]{1,7})\\b").matcher(title);
@@ -1916,7 +2074,7 @@ public class MainActivity extends Activity {
         d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{saveShowProgress();movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Playback closed.");});d.show();
     }
     private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();client=null;organizedClient=null;organizedVod=Collections.emptyMap();organizedAt=0;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("TV");}).show();}
-    @Override public void onBackPressed(){if("Category audit".equals(screen)){showPage("Settings");return;}if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage(pearlLiveOrigin);return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Shows".equals(screen)&&showBack!=null){showBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"Home".equals(screen)){if(Arrays.asList("Networks","Entertainment").contains(screen))showPage("TV");else if("SportsHub".equals(screen))showPage("Entertainment");else showPage("Home");}else if(!"TV".equals(screen)&&!television){showPage("TV");}else super.onBackPressed();}
+    @Override public void onBackPressed(){if(ORIGINALS.equals(screen)){showPage(SHORTCUTS);return;}if(SHORTCUTS.equals(screen)){showPage("Home");return;}if("Category audit".equals(screen)){showPage("Settings");return;}if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage(pearlLiveOrigin);return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Shows".equals(screen)&&showBack!=null){showBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"Home".equals(screen)){if(Arrays.asList("Networks","Entertainment").contains(screen))showPage("TV");else if("SportsHub".equals(screen))showPage("Entertainment");else showPage("Home");}else if(!"TV".equals(screen)&&!television){showPage("TV");}else super.onBackPressed();}
     private void generateVirtualMac(){String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty()){mac.setText(saved);status.setText("Existing virtual MAC restored. Ask your provider to register it.");return;}
         new android.app.AlertDialog.Builder(this).setTitle("Create virtual MAC?").setMessage("This creates a new local identifier for provider registration. It cannot activate a subscription by itself. Your current entry will be replaced.").setNegativeButton("Cancel",null).setPositiveButton("Generate",(dialog,which)->{byte[] bytes=new byte[5];new java.security.SecureRandom().nextBytes(bytes);StringBuilder id=new StringBuilder("02");for(byte b:bytes)id.append(String.format(Locale.ROOT,":%02X",b&255));String value=id.toString();getPreferences(MODE_PRIVATE).edit().putString("generated_virtual_mac",value).apply();mac.setText(value);status.setText("Virtual MAC created. Copy it and ask your provider to authorize it.");}).show();}
     private void copyVirtualMac(){String value=mac.getText().toString().trim().toUpperCase(Locale.ROOT);if(!value.matches("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")){status.setText("Enter or generate a valid MAC first.");return;}android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard!=null){android.content.ClipData clip=android.content.ClipData.newPlainText("Virtual MAC",value);if(android.os.Build.VERSION.SDK_INT>=33){android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);}clipboard.setPrimaryClip(clip);status.setText("MAC copied. Share only with your authorized provider.");}}
