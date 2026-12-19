@@ -4,7 +4,7 @@ import static org.junit.Assert.*;
 
 public class VerifiedPostersTest {
     @Test public void allReviewedCatalogueTitlesHaveExactYearAndNetworkMatches(){
-        assertEquals(241,VerifiedPosters.all().size());
+        assertEquals(244,VerifiedPosters.all().size());
         for(VerifiedPosters.Match row:VerifiedPosters.all()){
             String hint=TamilSchedules.lookup(row.title,row.year);
             if(!hint.isEmpty())assertEquals(row.title,row.network,hint);
@@ -24,7 +24,10 @@ public class VerifiedPostersTest {
         assertNull(VerifiedPosters.findForCatalogue("Siragugal","2019","sun"));
         assertNotNull(VerifiedPosters.findForCatalogue("Kurinji - Highlights","2026","sun"));
         assertNull(VerifiedPosters.findForCatalogue("Thirumagal","2020","colors"));
-        assertNull(VerifiedPosters.findForCatalogue("Kireedam (Tamil)","2026",""));
+        assertNotNull(VerifiedPosters.findForCatalogue("Kireedam (Tamil)","2026",""));
+        assertNull(VerifiedPosters.findForCatalogue("Kireedam (Tamil)","2007",""));
+        assertNotNull(VerifiedPosters.findForCatalogue("Siren Trailer and Audio Launch","2024",""));
+        assertNotNull(VerifiedPosters.findForCatalogue("Company","2024",""));
         assertNotNull(VerifiedPosters.findForCatalogue("Crime Patrol - Tamil","2026",""));
         assertNotNull(VerifiedPosters.findForCatalogue("Crime Patrol - Kuttrangal Tharum Echarikkai","2026",""));
         assertNotEquals(VerifiedPosters.findForCatalogue("Crime Patrol - Tamil","2026","").url, VerifiedPosters.findForCatalogue("Crime Patrol - Kuttrangal Tharum Echarikkai","2026","").url);
