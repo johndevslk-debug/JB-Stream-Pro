@@ -13,6 +13,7 @@ final class VerifiedPosters {
         Match(String title,String year,String network,String source,String page,String url){
             this.title=title;this.year=year;this.network=network;this.source=source;this.page=page;this.url=url;
         }
+        ExternalArtworkRef reference(){return new ExternalArtworkRef("serial:"+network+":"+year+":"+title,url,source);}
     }
     private static final Map<String,Match> entries=new LinkedHashMap<>();
     private static String normalize(String title) {

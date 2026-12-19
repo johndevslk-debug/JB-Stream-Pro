@@ -7,7 +7,13 @@ import org.json.*;
 /** Keep alternate provider-provided artwork fields without changing content identity. */
 final class ArtworkSources {
     private static final String[] FIELDS={"poster","poster_url","screenshot_uri","cover","cover_url","image","image_url","thumbnail","thumbnail_url","logo","artwork","images","screenshots"};
+    private static final String[] CHANNEL_FIELDS={"logo","logo_url","icon","icon_url","channel_logo","channel_logo_url","logos","channel_logos"};
     private static final int MAX=8;
+    static List<String> channelCandidates(JSONObject row){
+        LinkedHashSet<String> out=new LinkedHashSet<>();
+        for(String field:CHANNEL_FIELDS)add(row.opt(field),out,0);
+        return Collections.unmodifiableList(new ArrayList<>(out));
+    }
     static List<String> candidates(JSONObject row){
         LinkedHashSet<String> out=new LinkedHashSet<>();
         for(String field:FIELDS)add(row.opt(field),out,0);
@@ -23,7 +29,7 @@ final class ArtworkSources {
         }else if(value instanceof JSONArray){
             JSONArray a=(JSONArray)value;for(int i=0;i<a.length()&&out.size()<MAX;i++)add(a.opt(i),out,depth+1);
         }else if(value instanceof JSONObject){
-            JSONObject o=(JSONObject)value;for(String k:new String[]{"poster","poster_url","large","original","url","src","path","file","image","screenshot_uri","cover","medium","small"})add(o.opt(k),out,depth+1);
+            JSONObject o=(JSONObject)value;for(String k:new String[]{"poster","poster_url","logo","logo_url","icon","icon_url","large","original","url","src","path","file","image","screenshot_uri","cover","medium","small"})add(o.opt(k),out,depth+1);
         }
     }
     static URI uri(String raw){

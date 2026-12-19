@@ -35,7 +35,8 @@ public class MainActivity extends Activity {
     private boolean rebuildingCategories;
     private LinearLayout settings, pageHome, pageTv, pageOther, nav, toolbar;
     private TextView pageTitle, homeInfo, otherText, channelCount;
-    private LinearLayout tvLanding, tvBrowse;
+    private LinearLayout tvLanding, tvBrowse, tvBrowseTools;
+    private Button backToTv;
     private Button fullscreenButton;
     private boolean tvBrowsing=false, television=false;
     private View firstTvTile;
@@ -198,24 +199,23 @@ public class MainActivity extends Activity {
         addTvTiles(landingBody,new String[]{"தமிழ் Movies"},new String[]{"tamil"},true);
         if(television){LinearLayout extra=new LinearLayout(this);landingBody.addView(extra,new LinearLayout.LayoutParams(-1,-2));for(String label:new String[]{"All selected channels","All Sports"}){Button item=button(label);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(4),dp(4),dp(4),dp(4));extra.addView(item,p);item.setOnClickListener(v->openTvBrowse("English TV".equals(label)?"English":"All Sports".equals(label)?"Sports":""));}}else{Button pullCatalogue=button("Pull Tamil channels & movies  /  பட்டியல்");add(landingBody,pullCatalogue);pullCatalogue.setOnClickListener(v->startCatalogueExport());Button intelligence=button("Pull Server Intelligence (JSON)");add(landingBody,intelligence);intelligence.setOnClickListener(v->startIntelligence());Button lab=button("JB Intelligence Lab");add(landingBody,lab);lab.setOnClickListener(v->showLab());}
         tvBrowse=column();pageTv.addView(tvBrowse,new LinearLayout.LayoutParams(-1,0,1));
-        Button backToTv=button("‹ Back to TV categories");add(tvBrowse,backToTv);backToTv.setOnClickListener(v->showPage(pearlLiveOrigin));
-        LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER_VERTICAL);tvBrowse.addView(tools);
-        categories=new Spinner(this);categories.setBackground(focusShape(SURFACE,12));tools.addView(categories,new LinearLayout.LayoutParams(0,dp(48),1));
-        guideButton=button("EPG");guideButton.setEnabled(false);tools.addView(guideButton,new LinearLayout.LayoutParams(dp(72),dp(48)));guideButton.setOnClickListener(v->showGuide());
-        fullscreenButton=button("⛶");fullscreenButton.setContentDescription("Fullscreen player");tools.addView(fullscreenButton,new LinearLayout.LayoutParams(dp(50),dp(48)));fullscreenButton.setOnClickListener(v->fullScreen());
-        guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);
-        search=input("Search channels");add(tvBrowse,search);
-        LinearLayout searchActions=new LinearLayout(this);searchActions.setGravity(Gravity.CENTER_VERTICAL);tvBrowse.addView(searchActions);
-        channelCount=text("Channels",13);channelCount.setTextColor(MUTED);searchActions.addView(channelCount,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout searchActions=new LinearLayout(this);searchActions.setGravity(Gravity.CENTER_VERTICAL);tvBrowse.addView(searchActions,new LinearLayout.LayoutParams(-1,-2));
+        backToTv=button("‹ Categories");backToTv.setContentDescription("Back to TV categories");searchActions.addView(backToTv,new LinearLayout.LayoutParams(-2,dp(44)));backToTv.setOnClickListener(v->showPage(pearlLiveOrigin));
+        channelCount=text("Channels",13);channelCount.setTextColor(MUTED);channelCount.setGravity(Gravity.CENTER_VERTICAL);channelCount.setPadding(dp(9),0,dp(5),0);searchActions.addView(channelCount,new LinearLayout.LayoutParams(0,-1,1));
         addAllButton=button("★ Add all");searchActions.addView(addAllButton,new LinearLayout.LayoutParams(-2,dp(44)));addAllButton.setVisibility(View.GONE);addAllButton.setOnClickListener(v->addSearchFavourites());
         if(television){remoteFavourite=button("★ Favourite selected");searchActions.addView(remoteFavourite,new LinearLayout.LayoutParams(-2,dp(44)));remoteFavourite.setOnClickListener(v->{int pos=list.getSelectedItemPosition();if(pos>=0&&pos<filtered.size())toggleFavourite(filtered.get(pos));else if(selected!=null)toggleFavourite(selected);else status.setText("Highlight a channel first.");});}
+        tvBrowseTools=new LinearLayout(this);tvBrowseTools.setGravity(Gravity.CENTER_VERTICAL);tvBrowse.addView(tvBrowseTools);
+        categories=new Spinner(this);categories.setBackground(focusShape(SURFACE,12));tvBrowseTools.addView(categories,new LinearLayout.LayoutParams(0,dp(44),1));
+        guideButton=button("EPG");guideButton.setEnabled(false);tvBrowseTools.addView(guideButton,new LinearLayout.LayoutParams(dp(72),dp(44)));guideButton.setOnClickListener(v->showGuide());
+        fullscreenButton=button("⛶");fullscreenButton.setContentDescription("Fullscreen player");tvBrowseTools.addView(fullscreenButton,new LinearLayout.LayoutParams(dp(50),dp(44)));fullscreenButton.setOnClickListener(v->fullScreen());
+        guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);
+        search=input("Search channels");add(tvBrowse,search);
         LinearLayout content=new LinearLayout(this);boolean wide=television||getResources().getConfiguration().screenWidthDp>=600;content.setOrientation(wide?0:1);tvBrowse.addView(content,new LinearLayout.LayoutParams(-1,0,1));
-        list=new ListView(this);list.setFocusable(true);if(television){list.setDrawSelectorOnTop(true);list.setSelector(shape(0x2255a7ff,ACCENT,8));list.setItemsCanFocus(false);list.setVerticalScrollBarEnabled(true);}list.setDivider(new android.graphics.drawable.ColorDrawable(BORDER));list.setDividerHeight(dp(1));
+        list=new ListView(this);list.setFocusable(true);if(television){list.setDrawSelectorOnTop(true);list.setSelector(shape(0x2255a7ff,ACCENT,8));list.setItemsCanFocus(false);list.setVerticalScrollBarEnabled(true);}list.setDivider(new android.graphics.drawable.ColorDrawable(0xff24262a));list.setDividerHeight(dp(1));
         adapter=new ArrayAdapter<PortalClient.Channel>(this,android.R.layout.simple_list_item_1,filtered){
             @Override public View getView(int position,View convertView,android.view.ViewGroup parent){
-                LinearLayout row=column();row.setPadding(dp(12),dp(compact?5:10),dp(12),dp(compact?5:10));row.setBackground(focusShape(SURFACE,10));
-                PortalClient.Channel c=getItem(position);TextView name=heading((favourites.contains(key(c))?"★  ":"▸  ")+c.name,compact?14:16);name.setMaxLines(2);row.addView(name);
-                if(!compact){TextView sub=text(client==null?"Live TV":client.genres.getOrDefault(c.genre,"Live TV"),11);sub.setTextColor(MUTED);row.addView(sub);}return row;
+                ChannelRow row=convertView instanceof ChannelRow?(ChannelRow)convertView:new ChannelRow();
+                PortalClient.Channel c=getItem(position);row.bind(c);return row;
             }
         };list.setAdapter(adapter);
         video=new PlayerView(this);video.setUseController(true);video.setVisibility(View.GONE);
@@ -418,9 +418,48 @@ public class MainActivity extends Activity {
         }
         if(row!=null)for(int i=labels.length%columns;i>0&&i<columns;i++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
     }
+    // A reusable, flat channel row: official logo, channel identity, optional favourite mark.
+    private final class ChannelRow extends LinearLayout {
+        final ImageView logoImage;final TextView nameLabel,metaLabel,favMark;
+        ChannelRow(){
+            super(MainActivity.this);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(dp(6),dp(5),dp(8),dp(5));
+            StateListDrawable bg=new StateListDrawable();
+            bg.addState(new int[]{android.R.attr.state_pressed},shape(0xff20242a,0,8));bg.addState(new int[]{},shape(0xff0d0e10,0,8));setBackground(bg);
+            logoImage=new ImageView(MainActivity.this);logoImage.setScaleType(ImageView.ScaleType.FIT_CENTER);logoImage.setPadding(dp(4),dp(4),dp(4),dp(4));
+            logoImage.setBackground(shape(0xfffafafa,0,7));logoImage.setClipToOutline(true);
+            logoImage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams imageLp=new LinearLayout.LayoutParams(dp(television?78:64),dp(television?48:44));imageLp.setMargins(0,0,dp(10),0);addView(logoImage,imageLp);
+            LinearLayout detail=column();detail.setGravity(Gravity.CENTER_VERTICAL);addView(detail,new LinearLayout.LayoutParams(0,-2,1));
+            nameLabel=heading("",television?17:15);nameLabel.setMaxLines(2);nameLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);detail.addView(nameLabel);
+            metaLabel=text("",11);metaLabel.setTextColor(MUTED);metaLabel.setSingleLine(true);detail.addView(metaLabel);
+            favMark=text("★",18);favMark.setTextColor(TV_GOLD);favMark.setGravity(Gravity.CENTER);addView(favMark,new LinearLayout.LayoutParams(dp(24),-2));
+        }
+        void bind(PortalClient.Channel c){
+            nameLabel.setText(c.name);nameLabel.setTextSize(compact?14:television?17:15);
+            String genre=client==null?"":client.genres.getOrDefault(c.genre,"");
+            String meta=c.language.isEmpty()?genre:c.language;
+            boolean network=tvGroup.startsWith("@pkg:")&&Arrays.asList("sun","vijay","zee","colors","jaya","raj","kalaignar","ibc").contains(tvGroup.substring(5));
+            metaLabel.setText(meta);metaLabel.setVisibility(compact||network||meta.isEmpty()?View.GONE:View.VISIBLE);
+            favMark.setVisibility(favourites.contains(key(c))?View.VISIBLE:View.GONE);
+            setContentDescription(c.name+(favourites.contains(key(c))?", Favourite":""));
+            final PortalClient active=client;
+            if(active==null){logoImage.setTag(null);logoImage.setImageDrawable(new ArtworkPlaceholder("Logo unavailable"));return;}
+            ExternalArtworkRef fallback=getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",false)?VerifiedChannelLogos.find(c.name,c.language,genre):null;
+            bindArtwork(active,active.channelLogoUrls(c),fallback,logoImage,dp(television?78:64),dp(television?48:44),true,true);
+        }
+    }
+    private void refreshTvBrowseChrome(){
+        if(tvBrowseTools==null||categories==null||search==null)return;
+        boolean packageView=tvGroup.startsWith("@pkg:");
+        categories.setVisibility(packageView?View.GONE:View.VISIBLE);
+        search.setVisibility(packageView?View.GONE:View.VISIBLE);
+        boolean hasPlayerAction=guideButton.getVisibility()==View.VISIBLE||fullscreenButton.getVisibility()==View.VISIBLE;
+        tvBrowseTools.setVisibility(!packageView||hasPlayerAction?View.VISIBLE:View.GONE);
+    }
     private void hideTvPlayer(){
         tvRequest++;selected=null;if(player!=null)player.stop();
-        video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);guideButton.setEnabled(false);
+        video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);guideButton.setEnabled(false);refreshTvBrowseChrome();
     }
     private void openTvBrowse(String group){
         if(!"TV".equals(screen))return;
@@ -431,7 +470,7 @@ public class MainActivity extends Activity {
         pageTitle.setText(group.startsWith("@pkg:")?TamilPackages.title(group.substring(5)):group.isEmpty()?"All TV":"Tamil".equals(group)?"தமிழ் TV":"Sports".equals(group)?"Sports":"English TV");
         hideTvPlayer();categories.setSelection(0);search.setText(group.startsWith("@pkg:")?"":group);filter();
         if(client!=null)status.setText("");else if(!requestBusy)status.setText("Connect your portal in Settings.");
-        if(television){if(!filtered.isEmpty()){list.setSelection(0);focusContent(list);}else focusContent(categories);}
+        if(television){if(!filtered.isEmpty()){list.setSelection(0);focusContent(list);}else focusContent(categories.getVisibility()==View.VISIBLE?categories:backToTv);}
     }
     private boolean liveDialogOpen(){
         return (startupDialog!=null&&startupDialog.isShowing())||(liveFullscreenDialog!=null&&liveFullscreenDialog.isShowing());
@@ -491,7 +530,7 @@ public class MainActivity extends Activity {
         PlayerView full=new PlayerView(this);full.setUseController(true);full.setControllerShowTimeoutMs(3500);full.setFocusable(true);
         final android.app.Dialog d=livePlayerDialog(full);liveFullscreenDialog=d;
         video.setPlayer(null);full.setPlayer(player);d.setContentView(full);
-        d.setOnDismissListener(v->{tvRequest++;liveFullscreenDialog=null;full.setPlayer(null);if(player!=null){video.setPlayer(player);player.stop();}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);if(tvBrowsing&&foreground)list.requestFocus();});
+        d.setOnDismissListener(v->{tvRequest++;liveFullscreenDialog=null;full.setPlayer(null);if(player!=null){video.setPlayer(player);player.stop();}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);refreshTvBrowseChrome();if(tvBrowsing&&foreground)list.requestFocus();});
         d.show();if(d.getWindow()!=null){d.getWindow().setLayout(-1,-1);d.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);}full.requestFocus();
     }
     private void fullScreen(){
@@ -783,7 +822,7 @@ public class MainActivity extends Activity {
                 if(j<5){try(java.io.InputStream in=getAssets().open("category_tile_crops/06_Serials/"+id+".webp")){banner.setImageDrawable(android.graphics.drawable.Drawable.createFromStream(in,null));}catch(Exception ignored){}}
                 if(logoChannel!=null||banner.getDrawable()!=null){
                     tile.addView(banner,new LinearLayout.LayoutParams(-1,dp(widePearl()?74:68)));
-                    if(logoChannel!=null&&banner.getDrawable()==null)loadArtworkUrl(active,active.artworkUrl(logoChannel.logo),banner,dp(widePearl()?260:170),dp(74));
+                    if(logoChannel!=null&&banner.getDrawable()==null)bindArtwork(active,active.channelLogoUrls(logoChannel),null,banner,dp(widePearl()?260:170),dp(74),false,true);
                 }else{
                     // Custom text banner, not a fabricated official logo.
                     LinearLayout artwork=column();artwork.setGravity(Gravity.CENTER);
@@ -938,7 +977,7 @@ public class MainActivity extends Activity {
         {boolean light=pearlHub(target);root.setBackgroundColor(light?PEARL:BG);pageTitle.setTextColor(light?NAVY:FG);status.setTextColor(light?NAVY:MUTED);if(light&&widePearl())nav.setVisibility(View.GONE);for(Button tab:tabs.values()){if(!television){tab.setBackground(light?focusShape(0xffe7eefb,12):cinematicShape(0xff242337,0xff13131e,TV_GOLD));tab.setTextColor(light?NAVY:FG);}}}
         if("Home".equals(target)){refreshHome();pearlHome();return;}
         if(Arrays.asList("Entertainment","Networks","MovieHub","ShowsHub","Serials","SportsHub").contains(target)){pageOther.removeAllViews();if("Networks".equals(target))pearlNetworks();else if("Entertainment".equals(target))pearlEntertainment();else if("MovieHub".equals(target))pearlMenu(pageOther,"04_Movies","Movies / திரைப்படங்கள்",key->choosePearlVod("movie",key));else if("ShowsHub".equals(target))pearlMenu(pageOther,"05_Shows","Shows / நிகழ்ச்சிகள்",key->choosePearlVod("show",key));else if("Serials".equals(target))pearlMenu(pageOther,"06_Serials","Serials / தொடர்கள்",key->choosePearlVod("serial",key));else pearlMenu(pageOther,"07_Sports","Sports / விளையாட்டு",key->{if("live_sports".equals(key))pearlLiveBrowse("Sports");else choosePearlVod("sport",key);});return;}
-        if(live){tvBrowsing=favouritesOnly;tvGroup="";tvLanding.setVisibility(favouritesOnly?View.GONE:View.VISIBLE);tvBrowse.setVisibility(favouritesOnly?View.VISIBLE:View.GONE);search.setText("");categories.setSelection(0);filter();if(client!=null&&!requestBusy)status.setText("");if(favouritesOnly){if(television)focusContent(filtered.isEmpty()?categories:list);}else pearlLive();return;}
+        if(live){tvBrowsing=favouritesOnly;tvGroup="";tvLanding.setVisibility(favouritesOnly?View.GONE:View.VISIBLE);tvBrowse.setVisibility(favouritesOnly?View.VISIBLE:View.GONE);refreshTvBrowseChrome();search.setText("");categories.setSelection(0);filter();if(client!=null&&!requestBusy)status.setText("");if(favouritesOnly){if(television)focusContent(filtered.isEmpty()?categories:list);}else pearlLive();return;}
         parkMenuFocus();pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
         if("Activation".equals(target)){
             renderActivation(body);
@@ -969,9 +1008,9 @@ public class MainActivity extends Activity {
             auto.setOnCheckedChangeListener((v,on)->{if(on)autoMovies.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_TAMIL,on).apply();startupPending=false;});
             autoMovies.setOnCheckedChangeListener((v,on)->{if(on)auto.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_MOVIES,on).apply();startupPending=false;});
             Switch intro=new Switch(this);intro.setText("Opening screen / தொடக்க வரவேற்பு");intro.setTextColor(FG);intro.setChecked(getPreferences(MODE_PRIVATE).getBoolean("tiger_intro",true));add(c,intro);intro.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("tiger_intro",on).apply());
-            Switch externalArtwork=new Switch(this);externalArtwork.setText("Verified external serial artwork");externalArtwork.setTextColor(FG);
+            Switch externalArtwork=new Switch(this);externalArtwork.setText("Verified external artwork");externalArtwork.setTextColor(FG);
             externalArtwork.setChecked(getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",false));add(c,externalArtwork);
-            TextView externalNote=text("Optional: retrieve matched public artwork only when you are authorized to use it. Provider artwork remains preferred. No streaming credentials are shared. Sources are credited under Catalogue Sync.",12);externalNote.setTextColor(MUTED);add(c,externalNote);
+            TextView externalNote=text("Optional: recover matching serial posters and verified channel logos when authorized. Provider artwork remains preferred; no streaming credentials are shared. Sources are credited under Catalogue Sync.",12);externalNote.setTextColor(MUTED);add(c,externalNote);
             externalArtwork.setOnCheckedChangeListener((v,on)->{getPreferences(MODE_PRIVATE).edit().putBoolean("verified_external_artwork",on).apply();});
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
@@ -1012,7 +1051,7 @@ public class MainActivity extends Activity {
         add(c,text("Live channels: "+channels.size()+"  •  Original IDs retained. Playback is not stopped by a refresh.",13));
         deepInfo=text(deepStatus(),14);add(c,deepInfo);
         add(c,text("Poster requests: "+artworkLoaded+" loaded ("+artworkDiskHits+" from disk, "+artworkExternalHits+" from external matches) • "+artworkFailures+" unresolved",13));
-        add(c,text("Verified fallback reference sources: Sun NXT, Airtel Xstream, IMDb, Indian TV Info. Artwork belongs to the respective rights holders; external loading is optional.",12));
+        add(c,text("Verified fallback reference sources: Sun TV Network, Sun NXT, Airtel Xstream, IMDb, Indian TV Info. Artwork belongs to the respective rights holders; external loading is optional.",12));
         add(c,text("Metadata scan pauses during playback and when the app is closed. No media is downloaded or played.",13));
         action(c,"‹ Settings",()->showPage("Settings"));
     }
@@ -1933,7 +1972,7 @@ public class MainActivity extends Activity {
         loadArtwork(active,movie,image,w,h);
     }
     private void loadArtwork(PortalClient active,PortalClient.Movie movie,ImageView image,int width,int height){
-        bindArtwork(active,active.posterUrls(movie),null,image,width,height,true);
+        bindArtwork(active,active.posterUrls(movie),null,image,width,height,true,false);
     }
     private void loadShowArtwork(PortalClient active,PortalClient.ShowItem item,String claimedNetwork,ImageView image,int width,int height){
         VerifiedPosters.Match match=null;
@@ -1941,26 +1980,26 @@ public class MainActivity extends Activity {
             String expected=TamilSchedules.lookup(item.name,item.metadata.year);
             if(claimedNetwork.isEmpty()||claimedNetwork.equals(expected))match=VerifiedPosters.find(item.name,item.metadata.year,expected);
         }
-        bindArtwork(active,active.posterUrls(item.metadata),match,image,width,height,true);
+        bindArtwork(active,active.posterUrls(item.metadata),match==null?null:match.reference(),image,width,height,true,false);
     }
     private void loadArtworkUrl(PortalClient active,String url,ImageView image,int width,int height){
-        bindArtwork(active,url.isEmpty()?Collections.emptyList():Collections.singletonList(url),null,image,width,height,false);
+        bindArtwork(active,url.isEmpty()?Collections.emptyList():Collections.singletonList(url),null,image,width,height,false,true);
     }
-    private void bindArtwork(PortalClient active,List<String> urls,VerifiedPosters.Match fallback,ImageView image,int width,int height,boolean placeholder){
+    private void bindArtwork(PortalClient active,List<String> urls,ExternalArtworkRef fallback,ImageView image,int width,int height,boolean placeholder,boolean logo){
         int w=artworkBucket(width,1280),h=artworkBucket(height,1920);
         String scope=favouriteScope;
-        String key=ArtworkStore.digest(scope+"|"+urls.toString()+"|"+(fallback==null?"":fallback.url)+"|"+w+"x"+h);
+        String key=ArtworkStore.digest(scope+"|"+urls.toString()+"|"+(fallback==null?"":fallback.url)+"|"+w+"x"+h+"|"+logo);
         if(key.equals(image.getTag())&&image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)return;
         if(!key.equals(image.getTag())){
             image.setTag(key);
-            image.setImageDrawable(placeholder?new ArtworkPlaceholder(urls.isEmpty()&&fallback==null?"Poster unavailable":"Loading poster…"):null);
+            image.setImageDrawable(placeholder?new ArtworkPlaceholder(urls.isEmpty()&&fallback==null?(logo?"Logo unavailable":"Poster unavailable"):(logo?"Loading logo…":"Loading poster…")):null);
             if(placeholder&&urls.isEmpty()&&fallback==null)artworkFailures++;
         }
         if(urls.isEmpty()&&fallback==null)return;
         if(artworkStore==null)artworkStore=new ArtworkStore(new java.io.File(getFilesDir(),"poster-cache-v2"));
-        enqueueArtwork(active,scope,urls,fallback,image,w,h,key,placeholder,0,0);
+        enqueueArtwork(active,scope,urls,fallback,image,w,h,key,placeholder,logo,0,0);
     }
-    private void enqueueArtwork(PortalClient active,String scope,List<String> urls,VerifiedPosters.Match fallback,ImageView image,int width,int height,String key,boolean placeholder,int retry,int queueRetry){
+    private void enqueueArtwork(PortalClient active,String scope,List<String> urls,ExternalArtworkRef fallback,ImageView image,int width,int height,String key,boolean placeholder,boolean logo,int retry,int queueRetry){
         if(isDestroyed()||active!=client||!key.equals(image.getTag()))return;
         android.graphics.Bitmap cached=artworkCache.get(key);if(cached!=null){image.setImageBitmap(cached);return;}
         List<java.lang.ref.WeakReference<ImageView>> pending=artworkPending.get(key);
@@ -1981,13 +2020,13 @@ public class MainActivity extends Activity {
                     if(retry==0&&result.retry){
                         for(java.lang.ref.WeakReference<ImageView> ref:targets){
                             ImageView view=ref.get();if(view==null||!key.equals(view.getTag()))continue;
-                            if(placeholder)view.setImageDrawable(new ArtworkPlaceholder("Retrying poster…"));
-                            artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,fallback,target,width,height,key,placeholder,retry+1,0);},
+                            if(placeholder)view.setImageDrawable(new ArtworkPlaceholder(logo?"Retrying logo…":"Retrying poster…"));
+                            artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,fallback,target,width,height,key,placeholder,logo,retry+1,0);},
                                 "Image HTTP 429".equals(result.reason)?30000:2500);
                         }
                     }else{
                         artworkFailures++;
-                        for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(placeholder&&view!=null&&key.equals(view.getTag()))view.setImageDrawable(new ArtworkPlaceholder("Poster unavailable"));}
+                        for(java.lang.ref.WeakReference<ImageView> ref:targets){ImageView view=ref.get();if(placeholder&&view!=null&&key.equals(view.getTag()))view.setImageDrawable(new ArtworkPlaceholder(logo?"Logo unavailable":"Poster unavailable"));}
                     }
                 });
             });
@@ -1995,8 +2034,8 @@ public class MainActivity extends Activity {
             artworkPending.remove(key);
             // Never permanently drop a visible card merely because the worker queue was full.
             java.lang.ref.WeakReference<ImageView> ref=new java.lang.ref.WeakReference<>(image);
-            if(queueRetry<20)artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,fallback,target,width,height,key,placeholder,retry,queueRetry+1);},1500);
-            else if(placeholder)image.setImageDrawable(new ArtworkPlaceholder("Poster unavailable"));
+            if(queueRetry<20)artworkHandler.postDelayed(()->{ImageView target=ref.get();if(target!=null&&target.isAttachedToWindow())enqueueArtwork(active,scope,urls,fallback,target,width,height,key,placeholder,logo,retry,queueRetry+1);},1500);
+            else if(placeholder)image.setImageDrawable(new ArtworkPlaceholder(logo?"Logo unavailable":"Poster unavailable"));
         }
     }
     private void tvCatalogueChrome(boolean catalogue){
@@ -2289,7 +2328,7 @@ public class MainActivity extends Activity {
     private String activePlaybackName="";
     private static int streamHttpStatus(Throwable e){for(int i=0;e!=null&&i<12;i++,e=e.getCause())if(e instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)return ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)e).responseCode;return -1;}
     private static boolean terminalHttp(int code){return code==401||code==403||code==404||code==429;}
-    private void playStream(String url,String name){activePlaybackName=name;labPlaybackStart=android.os.SystemClock.elapsedRealtime();labBufferStart=0;labReady=false;IntelligenceLab.event("playback","prepare","");IntelligenceLab.memory();if(("TV".equals(screen)||"Favorite".equals(screen))&&tvBrowsing){video.setVisibility(View.VISIBLE);fullscreenButton.setVisibility(View.VISIBLE);guideButton.setVisibility(selected!=null?View.VISIBLE:View.GONE);}if(player==null){player=new ExoPlayer.Builder(this).setMediaSourceFactory(new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this).setLoadErrorHandlingPolicy(new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(){@Override public long getRetryDelayMsFor(androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo info){return terminalHttp(streamHttpStatus(info.exception))?androidx.media3.common.C.TIME_UNSET:super.getRetryDelayMsFor(info);}@Override public androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.FallbackSelection getFallbackSelectionFor(androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.FallbackOptions options,androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo info){return terminalHttp(streamHttpStatus(info.exception))?null:super.getFallbackSelectionFor(options,info);}})).build();video.setPlayer(player);player.addListener(new Player.Listener(){
+    private void playStream(String url,String name){activePlaybackName=name;labPlaybackStart=android.os.SystemClock.elapsedRealtime();labBufferStart=0;labReady=false;IntelligenceLab.event("playback","prepare","");IntelligenceLab.memory();if(("TV".equals(screen)||"Favorite".equals(screen))&&tvBrowsing){video.setVisibility(View.VISIBLE);fullscreenButton.setVisibility(View.VISIBLE);guideButton.setVisibility(selected!=null?View.VISIBLE:View.GONE);refreshTvBrowseChrome();}if(player==null){player=new ExoPlayer.Builder(this).setMediaSourceFactory(new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this).setLoadErrorHandlingPolicy(new androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(){@Override public long getRetryDelayMsFor(androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo info){return terminalHttp(streamHttpStatus(info.exception))?androidx.media3.common.C.TIME_UNSET:super.getRetryDelayMsFor(info);}@Override public androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.FallbackSelection getFallbackSelectionFor(androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.FallbackOptions options,androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo info){return terminalHttp(streamHttpStatus(info.exception))?null:super.getFallbackSelectionFor(options,info);}})).build();video.setPlayer(player);player.addListener(new Player.Listener(){
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition,Player.PositionInfo newPosition,int reason){IntelligenceLab.event("playback","position_discontinuity","before_ms="+oldPosition.positionMs+";after_ms="+newPosition.positionMs+";code="+reason);}
             @Override public void onPlayWhenReadyChanged(boolean ready,int reason){IntelligenceLab.event("playback","play_when_ready","value="+(ready?1:0)+";code="+reason);}
             @Override public void onPlayerError(PlaybackException e){IntelligenceLab.event("playback","player_error","code="+e.errorCode+";name="+IntelligenceLab.codec(e.getErrorCodeName()));int http=streamHttpStatus(e);status.setText(http==401||http==403?"Stream access denied ("+http+"). Choose another authorized channel or ask your provider.":http==404?"Stream temporarily unavailable (404). Choose another channel.":http==429?"Provider rate limit. Wait before retrying.":"Playback failed: "+e.getErrorCodeName());}
@@ -2327,7 +2366,7 @@ public class MainActivity extends Activity {
             resumeSavedStartup();if(welcomeIntro!=null&&!requestBusy)welcomeIntro.welcomeOnly();
         }else resumeSavedStartup();
     }
-    @Override protected void onStop(){if(routeCancel!=null)stopCategoryAudit();if(healthScan!=null&&healthScan.running())healthScan.stop();foreground=false;syncHandler.removeCallbacks(deepStep);syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);syncHandler.removeCallbacks(syncTick);playerQaUi.removeCallbacks(playerQaTick);startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);super.onStop();}
+    @Override protected void onStop(){if(routeCancel!=null)stopCategoryAudit();if(healthScan!=null&&healthScan.running())healthScan.stop();foreground=false;syncHandler.removeCallbacks(deepStep);syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);syncHandler.removeCallbacks(syncTick);playerQaUi.removeCallbacks(playerQaTick);startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);refreshTvBrowseChrome();super.onStop();}
     @Override protected void onDestroy(){dropAutomatic();if(routeCancel!=null||!PlayerLabBridgeService.finished(pairedCategory))stopCategoryAudit();syncHandler.removeCallbacksAndMessages(null);if(healthScan!=null&&healthScan.running())healthScan.stop();playerQaUi.removeCallbacksAndMessages(null);if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkHandler.removeCallbacksAndMessages(null);artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
 }
 

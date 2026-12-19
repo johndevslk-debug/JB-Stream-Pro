@@ -40,9 +40,9 @@ final class ArtworkStore {
         }
         return null;
     }
-    Result loadWithFallback(String scope,List<String> primary,VerifiedPosters.Match independent,int width,int height,boolean allowHttp,Headers headers){
+    Result loadWithFallback(String scope,List<String> primary,ExternalArtworkRef independent,int width,int height,boolean allowHttp,Headers headers){
         if(independent==null)return load(scope,primary,width,height,allowHttp,headers);
-        String externalScope="independent-v1:"+independent.network+":"+independent.year+":"+independent.title;
+        String externalScope="independent-v1:"+independent.scope;
         List<String> external=Collections.singletonList(independent.url);
         Result cachedPrimary=cached(scope,primary,width,height,allowHttp);
         if(cachedPrimary!=null)return cachedPrimary;
