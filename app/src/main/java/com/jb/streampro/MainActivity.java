@@ -1010,7 +1010,7 @@ public class MainActivity extends Activity {
             Switch intro=new Switch(this);intro.setText("Opening screen / தொடக்க வரவேற்பு");intro.setTextColor(FG);intro.setChecked(getPreferences(MODE_PRIVATE).getBoolean("tiger_intro",true));add(c,intro);intro.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("tiger_intro",on).apply());
             Switch externalArtwork=new Switch(this);externalArtwork.setText("Verified external artwork");externalArtwork.setTextColor(FG);
             externalArtwork.setChecked(getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",false));add(c,externalArtwork);
-            TextView externalNote=text("Optional: recover matching serial posters and verified channel logos when authorized. Provider artwork remains preferred; no streaming credentials are shared. Sources are credited under Catalogue Sync.",12);externalNote.setTextColor(MUTED);add(c,externalNote);
+            TextView externalNote=text("Optional: recover matching show and serial posters and verified channel logos when authorized. Provider artwork remains preferred; no streaming credentials are shared. Sources are credited under Catalogue Sync.",12);externalNote.setTextColor(MUTED);add(c,externalNote);
             externalArtwork.setOnCheckedChangeListener((v,on)->{getPreferences(MODE_PRIVATE).edit().putBoolean("verified_external_artwork",on).apply();});
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
@@ -1977,8 +1977,7 @@ public class MainActivity extends Activity {
     private void loadShowArtwork(PortalClient active,PortalClient.ShowItem item,String claimedNetwork,ImageView image,int width,int height){
         VerifiedPosters.Match match=null;
         if(item.series&&getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",false)){
-            String expected=TamilSchedules.lookup(item.name,item.metadata.year);
-            if(claimedNetwork.isEmpty()||claimedNetwork.equals(expected))match=VerifiedPosters.find(item.name,item.metadata.year,expected);
+            match=VerifiedPosters.findForCatalogue(item.name,item.metadata.year,claimedNetwork);
         }
         bindArtwork(active,active.posterUrls(item.metadata),match==null?null:match.reference(),image,width,height,true,false);
     }

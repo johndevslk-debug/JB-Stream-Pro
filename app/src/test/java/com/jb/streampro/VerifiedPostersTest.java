@@ -3,15 +3,26 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class VerifiedPostersTest {
-    @Test public void allFourteenActualCatalogueTitlesHaveExactNetworkAndYearMatches(){
-        assertEquals(14,VerifiedPosters.all().size());
+    @Test public void allReviewedCatalogueTitlesHaveExactYearAndNetworkMatches(){
+        assertEquals(201,VerifiedPosters.all().size());
         for(VerifiedPosters.Match row:VerifiedPosters.all()){
-            assertEquals(row.title,row.network,TamilSchedules.lookup(row.title,row.year));
+            String hint=TamilSchedules.lookup(row.title,row.year);
+            if(!hint.isEmpty())assertEquals(row.title,row.network,hint);
+            assertSame(row,VerifiedPosters.findForCatalogue(row.title,row.year,""));
             assertSame(row,VerifiedPosters.find(row.title,row.year,row.network));
             assertNull(VerifiedPosters.find(row.title,"1993",row.network));
             assertNull(VerifiedPosters.find(row.title,row.year,"other"));
             assertTrue(ArtworkSources.valid(ArtworkSources.uri(row.url),false));
         }
+    }
+    @Test public void seasonsAndMissingArtworkRemainSeparate(){
+        VerifiedPosters.Match senior2022=VerifiedPosters.findForCatalogue("SaReGaMaPa Seniors","2022","");
+        VerifiedPosters.Match senior2024=VerifiedPosters.findForCatalogue("SAREGAMAPA Seniors (TAMil)","2024","");
+        assertNotNull(senior2022);assertNotNull(senior2024);
+        assertNotEquals(senior2022.url,senior2024.url);
+        assertNull(VerifiedPosters.findForCatalogue("Siragugal","2026","sun"));
+        assertNull(VerifiedPosters.findForCatalogue("Thirumagal","2020","colors"));
+        assertNull(VerifiedPosters.findForCatalogue("Kireedam (Tamil)","2026",""));
     }
     @Test public void nameCollisionAndMissingMetadataNeverGuess(){
         assertNull(VerifiedPosters.find("Thalattu","1993","sun"));
