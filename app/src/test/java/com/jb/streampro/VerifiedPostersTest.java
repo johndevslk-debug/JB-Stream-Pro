@@ -4,7 +4,7 @@ import static org.junit.Assert.*;
 
 public class VerifiedPostersTest {
     @Test public void allReviewedCatalogueTitlesHaveExactYearAndNetworkMatches(){
-        assertEquals(201,VerifiedPosters.all().size());
+        assertEquals(210,VerifiedPosters.all().size());
         for(VerifiedPosters.Match row:VerifiedPosters.all()){
             String hint=TamilSchedules.lookup(row.title,row.year);
             if(!hint.isEmpty())assertEquals(row.title,row.network,hint);
@@ -20,7 +20,9 @@ public class VerifiedPostersTest {
         VerifiedPosters.Match senior2024=VerifiedPosters.findForCatalogue("SAREGAMAPA Seniors (TAMil)","2024","");
         assertNotNull(senior2022);assertNotNull(senior2024);
         assertNotEquals(senior2022.url,senior2024.url);
-        assertNull(VerifiedPosters.findForCatalogue("Siragugal","2026","sun"));
+        assertNotNull(VerifiedPosters.findForCatalogue("Siragugal","2026","sun"));
+        assertNull(VerifiedPosters.findForCatalogue("Siragugal","2019","sun"));
+        assertNotNull(VerifiedPosters.findForCatalogue("Kurinji - Highlights","2026","sun"));
         assertNull(VerifiedPosters.findForCatalogue("Thirumagal","2020","colors"));
         assertNull(VerifiedPosters.findForCatalogue("Kireedam (Tamil)","2026",""));
     }
