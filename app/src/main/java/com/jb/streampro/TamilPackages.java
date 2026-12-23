@@ -85,7 +85,7 @@ final class TamilPackages {
         if("tamil".equals(id)){if(any(n,"sun tv"))return 0;if(any(n,"star vijay")&&!any(n,"super"))return 1;if(any(n,"zee tamil","zee tam"))return 2;}
         return 10;
     }
-    static String title(String id){switch(id){
+    static String title(String id){switch(id){case "other_channels":return "Other Channels";
         case "sun":return "SUN NETWORK";case "vijay":return "VIJAY PACKAGE";case "zee":return "ZEE PACKAGE";case "colors":return "COLORS TAMIL";case "jaya":return "JAYA PACKAGE";case "raj":return "RAJ PACKAGE";case "kalaignar":return "KALAIGNAR";case "ibc":return "IBC PACKAGE";
         case "music":return "தமிழ் இசை";case "news":return "செய்திகள்";case "cinema":return "24/7 சினிமா";case "comedy":return "நகைச்சுவை";case "canada":return "கனடிய தமிழ்";case "devotional":return "ஆன்மீகம்";case "sports":return "விளையாட்டு";default:return "அனைத்து தமிழ்";
     }}

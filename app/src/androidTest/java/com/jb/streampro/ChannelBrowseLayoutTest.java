@@ -89,4 +89,30 @@ public class ChannelBrowseLayoutTest {
             }catch(Exception e){throw new AssertionError(e);}});
         }
     }
+
+    @Test public void reviewGroupPreservesOriginalChannel(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{try{
+                PortalClient active=new PortalClient("https://provider.example/","02:00:00:00:00:01");
+                active.genres.put("T","Tamil");set(a,"client",active);
+                List<PortalClient.Channel> items=(List<PortalClient.Channel>)get(a,"channels");items.clear();
+                PortalClient.Channel flagged=new PortalClient.Channel("COLORS TAM HD IN","fixture","2925","T","Tamil");
+                PortalClient.Channel good=new PortalClient.Channel("COLORS TAM HD US","fixture","2926","T","Tamil");
+                items.add(flagged);items.add(good);
+                Map<PortalClient.Channel,Integer> idx=new IdentityHashMap<>();
+                for(PortalClient.Channel c:items)idx.put(c,TamilPackages.mask(c,"Tamil"));
+                set(a,"packageIndex",idx);call(a,"showPage","TV");
+                call(a,"openTvBrowse","@pkg:tamil");
+                List<?> visible=(List<?>)get(a,"filtered");
+                assertEquals(Collections.singletonList(good),visible);
+                call(a,"openTvBrowse","@pkg:other_channels");
+                assertEquals(Collections.singletonList(flagged),visible);
+                assertSame(flagged,visible.get(0));
+                assertEquals(2,items.size());
+                set(a,"restoredChannels",Collections.singleton(OtherChannels.token(flagged.id,flagged.name)));
+                call(a,"openTvBrowse","@pkg:tamil");assertEquals(2,visible.size());
+                set(a,"client",null);
+            }catch(Exception e){throw new AssertionError(e);}});
+        }
+    }
 }
