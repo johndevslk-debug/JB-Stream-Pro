@@ -52,4 +52,41 @@ public class ChannelBrowseLayoutTest {
             scenario.onActivity(a->{try{call(a,"openTvBrowse","");assertEquals(View.GONE,((View)get(a,"search")).getVisibility());assertEquals(View.VISIBLE,((View)get(a,"categories")).getVisibility());set(a,"client",null);}catch(Exception e){throw new AssertionError(e);}});
         }
     }
+
+    private boolean containsLabel(View v,String text){
+        if(v instanceof TextView && text.contentEquals(((TextView)v).getText()))return true;
+        if(v instanceof ViewGroup){
+            ViewGroup g=(ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++)if(containsLabel(g.getChildAt(i),text))return true;
+        }
+        return false;
+    }
+    @Test public void sportsTilesShowLiveMatchesAndSeparateReplayArea(){
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{try{
+                PortalClient active=new PortalClient("https://provider.example/","02:00:00:00:00:01");
+                set(a,"client",active);
+                String[] names={"IPL","UEFA","Wimbledon","MotoGP","UFC","NBA","Golf"};
+                String[] keys={"cricket","football","tennis","motorsports","combat","basketball","other"};
+                List<PortalClient.Channel> channels=(List<PortalClient.Channel>)get(a,"channels");channels.clear();
+                Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();
+                active.genres.put("S","English Sports");
+                for(String name:names){
+                    PortalClient.Channel c=new PortalClient.Channel(name,"test",name,"S","English","");
+                    channels.add(c);index.put(c,TamilPackages.mask(c,"English Sports"));
+                }
+                set(a,"packageIndex",index);
+                for(int i=0;i<keys.length;i++){
+                    call(a,"showPage","SportsHub");call(a,"sportsSelection",keys[i]);
+                    View view=(View)get(a,"pageOther");
+                    assertTrue(keys[i],containsLabel(view,names[i]));
+                    assertFalse(containsLabel(view,names[(i+1)%keys.length]));
+                    assertTrue(containsLabel(view,"Replays and highlights"));
+                }
+                call(a,"sportsSelection","sports_vods");
+                assertTrue(containsLabel((View)get(a,"pageOther"),"Replays and highlights"));
+                set(a,"client",null);
+            }catch(Exception e){throw new AssertionError(e);}});
+        }
+    }
 }

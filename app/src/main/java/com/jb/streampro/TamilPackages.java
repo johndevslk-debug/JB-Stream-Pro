@@ -50,7 +50,7 @@ final class TamilPackages {
         if(any(n,"football","soccer","fifa","premier league","la liga","uefa")||any(g,"football","soccer","fifa"))return 2;
         return 3;
     }
-    static boolean permittedVodCategory(String title){String n=normalized(title);return tamilLabel(n)||(sportLabel(title)&&(!foreignLanguage(n)||englishLabel(title)));}
+    static boolean permittedVodCategory(String title){String n=normalized(title);return tamilLabel(n)||(SportsIndex.folder(title)&&(!foreignLanguage(n)||englishLabel(title)));}
     static int mask(PortalClient.Channel c,String category){String n=normalized(c.name),g=normalized(category),l=normalized(c.language);boolean isTamil=tamil(n,g,l),sport=liveSport(c,category);if(!isTamil&&!sport)return 0;boolean continuous=nonstop(n,g);int result=0;for(int i=0;i<IDS.length;i++)if((isTamil&&!"sports".equals(IDS[i])&&matchesNormalized(IDS[i],n,continuous))||("sports".equals(IDS[i])&&sport))result|=1<<i;return result;}
     static boolean has(int mask,String id){for(int i=0;i<IDS.length;i++)if(IDS[i].equals(id))return (mask&(1<<i))!=0;return false;}
     static boolean matches(String id,PortalClient.Channel c,String category){return has(mask(c,category),id);}

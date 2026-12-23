@@ -855,6 +855,97 @@ public class MainActivity extends Activity {
     private String pearlLiveOrigin="TV";
     private void pearlLiveBrowse(String group){pearlLiveOrigin=screen;showPage("TV");openTvBrowse(group);if(television){root.setBackgroundColor(BG);pageTitle.setTextColor(FG);nav.setVisibility(View.VISIBLE);}}
     private void pearlEntertainment(){pearlMenu(pageOther,"03_Entertainment","Entertainment / பொழுதுபோக்கு",key->{switch(key){case "sports":showPage("SportsHub");break;case "canadian_tamil":pearlLiveBrowse("@pkg:canada");break;case "all_channels":pearlLiveBrowse("");break;case "entertainment":pearlLiveBrowse("@pkg:tamil");break;case "music":case "comedy":case "news":case "cinema":case "devotional":pearlLiveBrowse("@pkg:"+key);break;case "live_reality":pearlLiveBrowse("reality");break;default:pearlLiveBrowse(key);}});}
+    private void sportsSelection(String key){
+        final PortalClient active=client;
+        if(active==null){status.setText("Connect your portal in Settings first.");return;}
+        pearlShowOrigin="SportsHub";automaticLanding=true;
+        try{showPage("Shows");}finally{automaticLanding=false;}
+        pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
+        int request=++showRequest;
+        showBack=()->showPage("SportsHub");
+        pageTitle.setText("sports_vods".equals(key)?"Sports VODs":"combat".equals(key)?"Combat Sports":"other".equals(key)?"Other Sports":niceKey(key));
+        action(body,"‹ Sports",showBack);
+        if(!"sports_vods".equals(key)){
+            ArrayList<PortalClient.Channel> live=new ArrayList<>();
+            for(PortalClient.Channel c:channels){
+                String group=active.genres.getOrDefault(c.genre,"");
+                if(!hiddenGenres.contains(c.genre)&&packageMatch(c,"sports")&&SportsIndex.matches(key,c.name,group))live.add(c);
+            }
+            live.sort(Comparator.comparingInt(c->TamilPackages.sportPriority(c,active.genres.getOrDefault(c.genre,""))));
+            add(body,heading("Live channels · "+live.size(),18));
+            if(live.isEmpty())add(body,text("No dedicated channel matched. General sports networks may carry this event.",14));
+            for(PortalClient.Channel c:live)action(body,c.name,()->{
+                if(client!=active||requestBusy){status.setText("Please wait for the current request.");return;}
+                showPage("SportsHub");pearlLiveBrowse("Sports");resolve(c);
+            });
+        }
+        action(body,"All live sports",()->{showPage("SportsHub");pearlLiveBrowse("Sports");});
+        add(body,heading("Replays and highlights",18));
+        TextView info=text("Checking provider folders…",14);add(body,info);
+        LinearLayout results=column();add(body,results);
+        Button more=button("Load more");add(body,more);more.setVisibility(View.GONE);
+        focusFirstContent(body);
+        class Browse {
+            Map<String,String> cats;
+            ArrayDeque<String> folders=new ArrayDeque<>();
+            Set<String> seen=new HashSet<>(),pages=new HashSet<>();
+            int page=1,raw=0,count=0,failed=0,scanned=0;
+            void next(){
+                if(!activeShow(active,request))return;
+                more.setVisibility(View.GONE);
+                if(cats!=null&&folders.isEmpty()){
+                    info.setText((count==0?"No matching Tamil or English replays found in the selected folders.":count+" on-demand listings.")+
+                        (failed>0?" "+failed+" folders incomplete. Retry to check them again.":""));
+                    if(failed>0)retry();
+                    return;
+                }
+                info.setText("Checking on-demand listings… "+count+" found");
+                final String id=folders.peek();final int number=page;
+                worker.execute(()->{
+                    try{
+                        if(id==null){
+                            Map<String,String> data=browseVodCategories(active);
+                            runOnUiThread(()->{
+                                if(!activeShow(active,request))return;
+                                cats=data;
+                                for(Map.Entry<String,String> e:data.entrySet())if(!"*".equals(e.getKey())&&SportsIndex.folder(e.getValue()))folders.add(e.getKey());
+                                for(Map.Entry<String,String> e:data.entrySet())if(!"*".equals(e.getKey())&&!SportsIndex.folder(e.getValue())&&AuditRouting.showCategory(e.getValue()))folders.add(e.getKey());
+                                next();
+                            });return;
+                        }
+                        PortalClient.ShowPage data=active.shows(id,"0","0","",number);
+                        runOnUiThread(()->{
+                            if(!activeShow(active,request))return;
+                            boolean repeat=data.rawCount>0&&!pages.add(data.key);
+                            if(!repeat){
+                                raw+=data.rawCount;
+                                for(PortalClient.ShowItem item:data.rows){
+                                    if(!SportsIndex.accepts(key,cats.get(id),item)||!seen.add(id+"|"+item.id+"|"+item.name))continue;
+                                    count++;
+                                    action(results,item.name,()->selectShow(body,active,cats,id,"0","0",item,()->sportsSelection(key),0));
+                                }
+                            }
+                            boolean end=data.rawCount==0||repeat||(data.total>0&&raw>=data.total)||(data.lastPage>0&&number>=data.lastPage);
+                            if(repeat||(!end&&number>=500)||(data.rawCount==0&&data.total>raw))failed++;
+                            if(end||number>=500)advance();else page++;
+                            if(folders.isEmpty())next();
+                            else if(++scanned>=12||count>=40){
+                                info.setText(count+" on-demand listings so far");more.setVisibility(View.VISIBLE);
+                                more.setOnClickListener(v->{scanned=0;next();});
+                            }else body.postDelayed(this::next,250);
+                        });
+                    }catch(Exception error){runOnUiThread(()->{
+                        if(!activeShow(active,request))return;
+                        if(id==null){info.setText("Could not load the sports directory.");retry();}
+                        else{failed++;advance();body.postDelayed(this::next,400);}
+                    });}
+                });
+            }
+            void advance(){folders.remove();page=1;raw=0;pages.clear();}
+            void retry(){more.setText("Retry");more.setVisibility(View.VISIBLE);more.setOnClickListener(v->sportsSelection(key));}
+        }
+        new Browse().next();
+    }
     private void choosePearlVod(String type,String key){
         final PortalClient active=client;if(active==null){status.setText("Connect your authorized portal first.");return;}
         final String origin=screen;
@@ -976,7 +1067,7 @@ public class MainActivity extends Activity {
         for(Map.Entry<String,Button> e:tabs.entrySet()){e.getValue().setTextColor(target.equals(e.getKey())?TV_GOLD:(television?0xffd1c6ca:MUTED));e.getValue().setSelected(target.equals(e.getKey()));}
         {boolean light=pearlHub(target);root.setBackgroundColor(light?PEARL:BG);pageTitle.setTextColor(light?NAVY:FG);status.setTextColor(light?NAVY:MUTED);if(light&&widePearl())nav.setVisibility(View.GONE);for(Button tab:tabs.values()){if(!television){tab.setBackground(light?focusShape(0xffe7eefb,12):cinematicShape(0xff242337,0xff13131e,TV_GOLD));tab.setTextColor(light?NAVY:FG);}}}
         if("Home".equals(target)){refreshHome();pearlHome();return;}
-        if(Arrays.asList("Entertainment","Networks","MovieHub","ShowsHub","Serials","SportsHub").contains(target)){pageOther.removeAllViews();if("Networks".equals(target))pearlNetworks();else if("Entertainment".equals(target))pearlEntertainment();else if("MovieHub".equals(target))pearlMenu(pageOther,"04_Movies","Movies / திரைப்படங்கள்",key->choosePearlVod("movie",key));else if("ShowsHub".equals(target))pearlMenu(pageOther,"05_Shows","Shows / நிகழ்ச்சிகள்",key->choosePearlVod("show",key));else if("Serials".equals(target))pearlMenu(pageOther,"06_Serials","Serials / தொடர்கள்",key->choosePearlVod("serial",key));else pearlMenu(pageOther,"07_Sports","Sports / விளையாட்டு",key->{if("live_sports".equals(key))pearlLiveBrowse("Sports");else choosePearlVod("sport",key);});return;}
+        if(Arrays.asList("Entertainment","Networks","MovieHub","ShowsHub","Serials","SportsHub").contains(target)){pageOther.removeAllViews();if("Networks".equals(target))pearlNetworks();else if("Entertainment".equals(target))pearlEntertainment();else if("MovieHub".equals(target))pearlMenu(pageOther,"04_Movies","Movies / திரைப்படங்கள்",key->choosePearlVod("movie",key));else if("ShowsHub".equals(target))pearlMenu(pageOther,"05_Shows","Shows / நிகழ்ச்சிகள்",key->choosePearlVod("show",key));else if("Serials".equals(target))pearlMenu(pageOther,"06_Serials","Serials / தொடர்கள்",key->choosePearlVod("serial",key));else pearlMenu(pageOther,"07_Sports","Sports / விளையாட்டு",key->{if("live_sports".equals(key))pearlLiveBrowse("Sports");else sportsSelection(key);});return;}
         if(live){tvBrowsing=favouritesOnly;tvGroup="";tvLanding.setVisibility(favouritesOnly?View.GONE:View.VISIBLE);tvBrowse.setVisibility(favouritesOnly?View.VISIBLE:View.GONE);refreshTvBrowseChrome();search.setText("");categories.setSelection(0);filter();if(client!=null&&!requestBusy)status.setText("");if(favouritesOnly){if(television)focusContent(filtered.isEmpty()?categories:list);}else pearlLive();return;}
         parkMenuFocus();pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
         if("Activation".equals(target)){
