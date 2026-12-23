@@ -209,7 +209,7 @@ public class MainActivity extends Activity {
         guideButton=button("EPG");guideButton.setEnabled(false);tvBrowseTools.addView(guideButton,new LinearLayout.LayoutParams(dp(72),dp(44)));guideButton.setOnClickListener(v->showGuide());
         fullscreenButton=button("⛶");fullscreenButton.setContentDescription("Fullscreen player");tvBrowseTools.addView(fullscreenButton,new LinearLayout.LayoutParams(dp(50),dp(44)));fullscreenButton.setOnClickListener(v->fullScreen());
         guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);
-        search=input("Search channels");add(tvBrowse,search);
+        search=input("Search channels");search.setVisibility(View.GONE);add(tvBrowse,search);
         LinearLayout content=new LinearLayout(this);boolean wide=television||getResources().getConfiguration().screenWidthDp>=600;content.setOrientation(wide?0:1);tvBrowse.addView(content,new LinearLayout.LayoutParams(-1,0,1));
         list=new ListView(this);list.setFocusable(true);if(television){list.setDrawSelectorOnTop(true);list.setSelector(shape(0x2255a7ff,ACCENT,8));list.setItemsCanFocus(false);list.setVerticalScrollBarEnabled(true);}list.setDivider(new android.graphics.drawable.ColorDrawable(0xff24262a));list.setDividerHeight(dp(1));
         adapter=new ArrayAdapter<PortalClient.Channel>(this,android.R.layout.simple_list_item_1,filtered){
@@ -445,7 +445,7 @@ public class MainActivity extends Activity {
             setContentDescription(c.name+(favourites.contains(key(c))?", Favourite":""));
             final PortalClient active=client;
             if(active==null){logoImage.setTag(null);logoImage.setImageDrawable(new ArtworkPlaceholder("Logo unavailable"));return;}
-            ExternalArtworkRef fallback=getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",false)?VerifiedChannelLogos.find(c.name,c.language,genre):null;
+            ExternalArtworkRef fallback=getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",true)?VerifiedChannelLogos.find(c.name,c.language,genre):null;
             bindArtwork(active,active.channelLogoUrls(c),fallback,logoImage,dp(television?78:64),dp(television?48:44),true,true);
         }
     }
@@ -453,7 +453,7 @@ public class MainActivity extends Activity {
         if(tvBrowseTools==null||categories==null||search==null)return;
         boolean packageView=tvGroup.startsWith("@pkg:");
         categories.setVisibility(packageView?View.GONE:View.VISIBLE);
-        search.setVisibility(packageView?View.GONE:View.VISIBLE);
+        search.setVisibility(View.GONE);
         boolean hasPlayerAction=guideButton.getVisibility()==View.VISIBLE||fullscreenButton.getVisibility()==View.VISIBLE;
         tvBrowseTools.setVisibility(!packageView||hasPlayerAction?View.VISIBLE:View.GONE);
     }
@@ -1009,8 +1009,8 @@ public class MainActivity extends Activity {
             autoMovies.setOnCheckedChangeListener((v,on)->{if(on)auto.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_MOVIES,on).apply();startupPending=false;});
             Switch intro=new Switch(this);intro.setText("Opening screen / தொடக்க வரவேற்பு");intro.setTextColor(FG);intro.setChecked(getPreferences(MODE_PRIVATE).getBoolean("tiger_intro",true));add(c,intro);intro.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("tiger_intro",on).apply());
             Switch externalArtwork=new Switch(this);externalArtwork.setText("Verified external artwork");externalArtwork.setTextColor(FG);
-            externalArtwork.setChecked(getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",false));add(c,externalArtwork);
-            TextView externalNote=text("Optional: recover matching show and serial posters and verified channel logos when authorized. Provider artwork remains preferred; no streaming credentials are shared. Sources are credited under Catalogue Sync.",12);externalNote.setTextColor(MUTED);add(c,externalNote);
+            externalArtwork.setChecked(getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",true));add(c,externalArtwork);
+            TextView externalNote=text("Try matching show and channel artwork or TMDB movie posters if provider images fail. Image hosts receive your IP and image request. Portal credentials stay with the provider.",12);externalNote.setTextColor(MUTED);add(c,externalNote);
             externalArtwork.setOnCheckedChangeListener((v,on)->{getPreferences(MODE_PRIVATE).edit().putBoolean("verified_external_artwork",on).apply();});
             action(c,"Appearance",()->showPage("Appearance"));action(c,"Update MAC",()->showPage("Portals"));action(c,"Manage Categories",()->showPage("Manage Categories"));action(c,"Clear Cache",()->clearCache());
             TextView note=text("Share Profile • Import Profile: not implemented",12);note.setTextColor(MUTED);add(c,note);
@@ -1101,6 +1101,7 @@ public class MainActivity extends Activity {
             final Map<String,String> snapshot=genres;final List<PortalClient.Channel> incoming=fresh;final Map<String,String> vodSnapshot=vod;
             runOnUiThread(()->{
                 syncInFlight=false;if(isDestroyed()||client!=active||!scopeAtStart.equals(favouriteScope))return;
+                artworkCache.evictAll();
                 String focusId=selected==null?"":key(selected);
                 active.genres.clear();active.genres.putAll(snapshot);channels.clear();channels.addAll(incoming);packageIndex=index;
                 organizedClient=active;organizedVod=new LinkedHashMap<>(vodSnapshot);organizedAt=System.currentTimeMillis();
@@ -1972,14 +1973,14 @@ public class MainActivity extends Activity {
         loadArtwork(active,movie,image,w,h);
     }
     private void loadArtwork(PortalClient active,PortalClient.Movie movie,ImageView image,int width,int height){
-        bindArtwork(active,active.posterUrls(movie),null,image,width,height,true,false);
+        bindArtwork(active,active.posterUrls(movie),getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",true)?movie.filmArt:null,image,width,height,true,false);
     }
     private void loadShowArtwork(PortalClient active,PortalClient.ShowItem item,String claimedNetwork,ImageView image,int width,int height){
         VerifiedPosters.Match match=null;
-        if(item.series&&getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",false)){
+        if(item.series&&getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",true)){
             match=VerifiedPosters.findForCatalogue(item.name,item.metadata.year,claimedNetwork);
         }
-        bindArtwork(active,active.posterUrls(item.metadata),match==null?null:match.reference(),image,width,height,true,false);
+        bindArtwork(active,active.posterUrls(item.metadata),LocalPosters.match(item.sourceFolder,item.id,item.name,item.metadata.year,match==null?null:match.reference()),image,width,height,true,false);
     }
     private void loadArtworkUrl(PortalClient active,String url,ImageView image,int width,int height){
         bindArtwork(active,url.isEmpty()?Collections.emptyList():Collections.singletonList(url),null,image,width,height,false,true);
@@ -1987,7 +1988,7 @@ public class MainActivity extends Activity {
     private void bindArtwork(PortalClient active,List<String> urls,ExternalArtworkRef fallback,ImageView image,int width,int height,boolean placeholder,boolean logo){
         int w=artworkBucket(width,1280),h=artworkBucket(height,1920);
         String scope=favouriteScope;
-        String key=ArtworkStore.digest(scope+"|"+urls.toString()+"|"+(fallback==null?"":fallback.url)+"|"+w+"x"+h+"|"+logo);
+        String key=ArtworkStore.digest(scope+"|"+urls.toString()+"|"+(fallback==null?"":fallback.url+"|"+fallback.asset)+"|"+w+"x"+h+"|"+logo);
         if(key.equals(image.getTag())&&image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable)return;
         if(!key.equals(image.getTag())){
             image.setTag(key);
@@ -1995,7 +1996,7 @@ public class MainActivity extends Activity {
             if(placeholder&&urls.isEmpty()&&fallback==null)artworkFailures++;
         }
         if(urls.isEmpty()&&fallback==null)return;
-        if(artworkStore==null)artworkStore=new ArtworkStore(new java.io.File(getFilesDir(),"poster-cache-v2"));
+        if(artworkStore==null)artworkStore=new ArtworkStore(new java.io.File(getFilesDir(),"poster-cache-v2"),getAssets());
         enqueueArtwork(active,scope,urls,fallback,image,w,h,key,placeholder,logo,0,0);
     }
     private void enqueueArtwork(PortalClient active,String scope,List<String> urls,ExternalArtworkRef fallback,ImageView image,int width,int height,String key,boolean placeholder,boolean logo,int retry,int queueRetry){
@@ -2366,6 +2367,11 @@ public class MainActivity extends Activity {
         }else resumeSavedStartup();
     }
     @Override protected void onStop(){if(routeCancel!=null)stopCategoryAudit();if(healthScan!=null&&healthScan.running())healthScan.stop();foreground=false;syncHandler.removeCallbacks(deepStep);syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);syncHandler.removeCallbacks(syncTick);playerQaUi.removeCallbacks(playerQaTick);startupPending=false;if(welcomeIntro!=null)welcomeIntro.dismiss();if(startupDialog!=null)startupDialog.dismiss();if(liveFullscreenDialog!=null)liveFullscreenDialog.dismiss();if(movieDialog!=null)movieDialog.dismiss();if(player!=null){video.setPlayer(null);player.release();player=null;}video.setVisibility(View.GONE);guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);refreshTvBrowseChrome();super.onStop();}
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level>=TRIM_MEMORY_UI_HIDDEN)artworkCache.evictAll();
+        else if(level>=TRIM_MEMORY_RUNNING_LOW)artworkCache.trimToSize(artworkCache.maxSize()/2);
+    }
     @Override protected void onDestroy(){dropAutomatic();if(routeCancel!=null||!PlayerLabBridgeService.finished(pairedCategory))stopCategoryAudit();syncHandler.removeCallbacksAndMessages(null);if(healthScan!=null&&healthScan.running())healthScan.stop();playerQaUi.removeCallbacksAndMessages(null);if(catalogueCancel!=null)catalogueCancel.set(true);if(catalogueProgress!=null)catalogueProgress.dismiss();worker.shutdownNow();artworkHandler.removeCallbacksAndMessages(null);artworkWorker.shutdownNow();artworkPending.clear();artworkCache.evictAll();super.onDestroy();}
 }
 

@@ -23,7 +23,7 @@ public class ChannelBrowseLayoutTest {
     private void call(MainActivity a,String key,String arg)throws Exception{Method m=MainActivity.class.getDeclaredMethod(key,String.class);m.setAccessible(true);m.invoke(a,arg);}
     private ImageView logo(View v){if(v instanceof ImageView)return (ImageView)v;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){ImageView x=logo(g.getChildAt(i));if(x!=null)return x;}}return null;}
 
-    @Test public void packageHidesSearchAndFilterButGlobalBrowseRetainsThem()throws Exception{
+    @Test public void liveSearchHiddenAndGlobalCategoryFilterRetained()throws Exception{
         try(ArtworkStoreTest.TestServer http=new ArtworkStoreTest.TestServer();ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             String[] names={"SUN TV HD IN","SUN TV HD US","KTV HD IN","KTV HD US","SUN MUSIC HD IN","SUN MUSIC HD US","SUN NEWS","ADITHYA TV IN"};
             scenario.onActivity(a->{try{
@@ -49,7 +49,7 @@ public class ChannelBrowseLayoutTest {
             Bitmap shot=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();assertNotNull(shot);
             File dir=InstrumentationRegistry.getInstrumentation().getTargetContext().getExternalFilesDir(null);
             try(FileOutputStream out=new FileOutputStream(new File(dir,"channel-list.png"))){assertTrue(shot.compress(Bitmap.CompressFormat.PNG,100,out));}finally{shot.recycle();}
-            scenario.onActivity(a->{try{call(a,"openTvBrowse","");assertEquals(View.VISIBLE,((View)get(a,"search")).getVisibility());assertEquals(View.VISIBLE,((View)get(a,"categories")).getVisibility());set(a,"client",null);}catch(Exception e){throw new AssertionError(e);}});
+            scenario.onActivity(a->{try{call(a,"openTvBrowse","");assertEquals(View.GONE,((View)get(a,"search")).getVisibility());assertEquals(View.VISIBLE,((View)get(a,"categories")).getVisibility());set(a,"client",null);}catch(Exception e){throw new AssertionError(e);}});
         }
     }
 }

@@ -6,7 +6,7 @@ import org.json.*;
 
 /** Keep alternate provider-provided artwork fields without changing content identity. */
 final class ArtworkSources {
-    private static final String[] FIELDS={"poster","poster_url","screenshot_uri","cover","cover_url","image","image_url","thumbnail","thumbnail_url","logo","artwork","images","screenshots"};
+    private static final String[] FIELDS={"poster","poster_url","screenshot_uri","cover","cover_url","image","image_url","thumbnail","thumbnail_url","logo","artwork","images","screenshots","movie_image","cover_big","stream_icon","poster_hd","backdrop_path"};
     private static final String[] CHANNEL_FIELDS={"logo","logo_url","icon","icon_url","channel_logo","channel_logo_url","logos","channel_logos"};
     private static final int MAX=8;
     static List<String> channelCandidates(JSONObject row){
@@ -31,6 +31,14 @@ final class ArtworkSources {
         }else if(value instanceof JSONObject){
             JSONObject o=(JSONObject)value;for(String k:new String[]{"poster","poster_url","logo","logo_url","icon","icon_url","large","original","url","src","path","file","image","screenshot_uri","cover","medium","small"})add(o.opt(k),out,depth+1);
         }
+    }
+    // A CDN path must come from explicit TMDB metadata. Never guess by title.
+    static ExternalArtworkRef film(JSONObject row){
+        String path=row.optString("tmdb_poster_path","").trim();
+        if(path.isEmpty() && row.optString("tmdb_id","").matches("[1-9][0-9]*"))
+            path=row.optString("poster_path","").trim();
+        if(!path.matches("/[A-Za-z0-9_-]{3,100}[.](jpg|png|webp)"))return null;
+        return new ExternalArtworkRef("film:"+path,"https://image.tmdb.org/t/p/w500"+path,"TMDB");
     }
     static URI uri(String raw){
         if(raw==null||raw.trim().isEmpty())return null;

@@ -264,7 +264,8 @@ final class PortalClient {
         final String id,name,command,year,description,poster,rating,duration,genre,language;
         final long added;
         final List<String> posters;
-        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");posters=ArtworkSources.candidates(o);poster=posters.isEmpty()?"":posters.get(0);rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
+        final ExternalArtworkRef filmArt;
+        Movie(JSONObject o){filmArt=ArtworkSources.film(o);id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");posters=ArtworkSources.candidates(o);poster=posters.isEmpty()?"":posters.get(0);rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
         private static String field(JSONObject o,String... keys){for(String k:keys){String v=o.optString(k,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;}return "";}
         private static long addedTime(JSONObject o){
             for(String key:new String[]{"added","added_at","date_added","created_at"}){

@@ -23,33 +23,26 @@ final class ArtworkStore {
         Fetch(byte[] data,boolean retry,String reason){this.data=data;this.retry=retry;this.reason=reason;}
     }
     private final File dir;
-    ArtworkStore(File dir){this.dir=dir;}
+    private final android.content.res.AssetManager assets;
+    ArtworkStore(File dir){this(dir,null);}
+    ArtworkStore(File dir,android.content.res.AssetManager assets){this.dir=dir;this.assets=assets;}
     static String digest(String value){
         try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte b:hash)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}
         catch(Exception impossible){throw new IllegalStateException(impossible);}
     }
     File file(String scope,String url){return new File(dir,digest(scope+"\n"+url)+".img");}
-    // Check persistent cache before network. If the primary was previously unavailable,
-    // a verified external picture can appear immediately on later visits.
-    private Result cached(String scope,List<String> urls,int width,int height,boolean allowHttp){
-        for(String url:urls){
-            URI u=ArtworkSources.uri(url);if(!ArtworkSources.valid(u,allowHttp))continue;
-            File file=file(scope,url);byte[] bytes=read(file);Bitmap image=decode(bytes,width,height);
-            if(image!=null){file.setLastModified(System.currentTimeMillis());return new Result(image,false,true,"Cached");}
-            if(bytes!=null)file.delete();
-        }
-        return null;
-    }
     Result loadWithFallback(String scope,List<String> primary,ExternalArtworkRef independent,int width,int height,boolean allowHttp,Headers headers){
-        if(independent==null)return load(scope,primary,width,height,allowHttp,headers);
+        Result original=load(scope,primary,width,height,allowHttp,headers);
+        if(independent==null||original.bitmap!=null||Thread.currentThread().isInterrupted())return original;
+        if(assets!=null&&!independent.asset.isEmpty()){
+            try(InputStream in=assets.open(independent.asset)){
+                Bitmap image=decode(limited(in),width,height);
+                if(image!=null)return new Result(image,false,false,"Local artwork");
+            }catch(IOException ignored){}
+        }
+        if(independent.url.isEmpty())return original;
         String externalScope="independent-v1:"+independent.scope;
         List<String> external=Collections.singletonList(independent.url);
-        Result cachedPrimary=cached(scope,primary,width,height,allowHttp);
-        if(cachedPrimary!=null)return cachedPrimary;
-        Result cachedExternal=cached(externalScope,external,width,height,false);
-        if(cachedExternal!=null)return new Result(cachedExternal.bitmap,false,true,"External: "+independent.source);
-        Result original=load(scope,primary,width,height,allowHttp,headers);
-        if(original.bitmap!=null||Thread.currentThread().isInterrupted())return original;
         // No provider cookies, authorization, referer or playback command is sent to external hosts.
         Result fallback=load(externalScope,external,width,height,false,u->Collections.emptyMap());
         if(fallback.bitmap!=null)return new Result(fallback.bitmap,false,fallback.cached,"External: "+independent.source);
@@ -88,13 +81,16 @@ final class ArtworkStore {
         while((n=in.read(buf))!=-1){if(out.size()+n>MAX_BYTES)throw new IOException("Image exceeds size limit");out.write(buf,0,n);}
         return out.toByteArray();
     }
+    private int writes;
     private synchronized void save(File file,byte[] bytes){
         if(bytes==null||!dir.isDirectory()&&!dir.mkdirs())return;
         AtomicFile atomic=new AtomicFile(file);FileOutputStream stream=null;
         try{stream=atomic.startWrite();stream.write(bytes);atomic.finishWrite(stream);stream=null;}
         catch(Exception error){if(stream!=null)atomic.failWrite(stream);}
+        if(bytes.length<512*1024 && (++writes%8)!=1)return;
         File[] entries=dir.listFiles((d,n)->n.endsWith(".img"));if(entries==null)return;
         long total=0;for(File f:entries)total+=f.length();
+        if(total<=MAX_DISK_BYTES)return;
         Arrays.sort(entries,Comparator.comparingLong(File::lastModified));
         for(File f:entries){if(total<=MAX_DISK_BYTES)break;if(f.equals(file))continue;long n=f.length();if(f.delete())total-=n;}
     }
@@ -120,7 +116,7 @@ final class ArtworkStore {
                 connection=(HttpURLConnection)uri.toURL().openConnection();
                 connection.setConnectTimeout(5000);connection.setReadTimeout(7000);connection.setInstanceFollowRedirects(false);
                 connection.setRequestProperty("Accept","image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.1");
-                connection.setRequestProperty("User-Agent","JB-Stream-Pro/0.10.1");
+                connection.setRequestProperty("User-Agent","JB-Stream-Pro/1.0.0-rc1");
                 for(Map.Entry<String,String> h:headers.forTarget(uri).entrySet())connection.setRequestProperty(h.getKey(),h.getValue());
                 int status=connection.getResponseCode();
                 if(Arrays.asList(301,302,303,307,308).contains(status)){
