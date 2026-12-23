@@ -28,7 +28,12 @@ final class SportsIndex {
     }
     static boolean accepts(String key,String folder,PortalClient.ShowItem item){
         String title=item.name+" "+item.metadata.genre;
-        if(!folder(folder)&&classify(title).isEmpty())return false;
+        if(!folder(folder)){
+            // A drama title can contain a league or team name.
+            String evidence=" "+title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9\u0B80-\u0BFF]+"," ")+" ";
+            if(!folder(item.metadata.genre)&&(classify(title).isEmpty()||
+                !any(evidence,"replay","highlights","full match","vs","matchday","innings","qualifier","semi final","final","race replay")))return false;
+        }
         return TamilPackages.permittedSport(title,folder+" Sports",item.metadata.language)&&matches(key,title,folder);
     }
 }

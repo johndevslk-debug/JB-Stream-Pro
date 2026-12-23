@@ -17,6 +17,7 @@ public class SportsIndexTest {
   assertTrue(SportsIndex.accepts("cricket","Tamil TV Shows",new PortalClient.ShowItem(row)));
   assertTrue(SportsIndex.accepts("sports_vods","English Sports",new PortalClient.ShowItem(row)));
   assertFalse(SportsIndex.accepts("football","English Sports",new PortalClient.ShowItem(row)));
+  assertFalse(SportsIndex.accepts("sports_vods","Tamil Web Series",new PortalClient.ShowItem(row.put("name","Perilloor Premier League"))));
   assertFalse(SportsIndex.accepts("sports_vods","Tamil TV Shows",new PortalClient.ShowItem(row.put("name","Drama"))));
   assertFalse(SportsIndex.accepts("sports_vods","English Sports",new PortalClient.ShowItem(row.put("language","Hindi"))));
  }
