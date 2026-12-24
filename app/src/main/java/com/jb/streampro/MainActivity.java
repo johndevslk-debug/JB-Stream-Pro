@@ -906,6 +906,9 @@ public class MainActivity extends Activity {
     private String pearlLiveOrigin="TV";
     private void pearlLiveBrowse(String group){pearlLiveOrigin=screen;showPage("TV");openTvBrowse(group);if(television){root.setBackgroundColor(BG);pageTitle.setTextColor(FG);nav.setVisibility(View.VISIBLE);}}
     private void pearlEntertainment(){pearlMenu(pageOther,"03_Entertainment","Entertainment / பொழுதுபோக்கு",key->{switch(key){case "sports":showPage("SportsHub");break;case "canadian_tamil":pearlLiveBrowse("@pkg:canada");break;case "all_channels":pearlLiveBrowse("");break;case "entertainment":pearlLiveBrowse("@pkg:tamil");break;case "music":case "comedy":case "news":case "cinema":case "devotional":pearlLiveBrowse("@pkg:"+key);break;case "live_reality":pearlLiveBrowse("reality");break;default:pearlLiveBrowse(key);}});}
+    private PortalClient guideClient;
+    private final Map<String,Long> guideTimes=new HashMap<>();
+    private final Map<String,String> guideText=new HashMap<>();
     private void sportsSelection(String key){
         final PortalClient active=client;
         if(active==null){status.setText("Connect your portal in Settings first.");return;}
@@ -917,18 +920,71 @@ public class MainActivity extends Activity {
         pageTitle.setText("sports_vods".equals(key)?"Sports VODs":"combat".equals(key)?"Combat Sports":"other".equals(key)?"Other Sports":niceKey(key));
         action(body,"‹ Sports",showBack);
         if(!"sports_vods".equals(key)){
-            ArrayList<PortalClient.Channel> live=new ArrayList<>();
+            ArrayList<PortalClient.Channel> live=new ArrayList<>(),general=new ArrayList<>();
+            Set<String> seenLive=new HashSet<>();
             for(PortalClient.Channel c:channels){
-                String group=active.genres.getOrDefault(c.genre,"");
-                if(!hiddenGenres.contains(c.genre)&&packageMatch(c,"sports")&&SportsIndex.matches(key,c.name,group))live.add(c);
+                if(hiddenGenres.contains(c.genre)||!packageMatch(c,"sports"))continue;
+                String kind=SportsIndex.liveKind(c.name,active.genres.getOrDefault(c.genre,""));
+                if(!kind.isEmpty()&&!key.equals(kind))continue;
+                if(!seenLive.add(c.id.isEmpty()?key(c):c.id))continue;
+                (kind.isEmpty()?general:live).add(c);
             }
-            live.sort(Comparator.comparingInt(c->TamilPackages.sportPriority(c,active.genres.getOrDefault(c.genre,""))));
-            add(body,heading("Live channels · "+live.size(),18));
-            if(live.isEmpty())add(body,text("No dedicated channel matched. General sports networks may carry this event.",14));
-            for(PortalClient.Channel c:live)action(body,c.name,()->{
-                if(client!=active||requestBusy){status.setText("Please wait for the current request.");return;}
-                showPage("SportsHub");pearlLiveBrowse("Sports");resolve(c);
-            });
+            Comparator<PortalClient.Channel> rank=Comparator.comparingInt(c->TamilPackages.sportPriority(c,active.genres.getOrDefault(c.genre,"")));
+            live.sort(rank);general.sort(rank);
+            LinearLayout direct=column(),shared=column();
+            TextView title=text("Live channels · "+live.size(),18);
+            add(body,title);add(body,direct);
+            TextView networks=text("General sports channels · Coverage varies by schedule",14);
+            add(body,networks);add(body,shared);
+            if(general.isEmpty())networks.setVisibility(View.GONE);
+            if(live.isEmpty()&&general.isEmpty())title.setText("No matching channel in this lineup");
+            if(guideClient!=active){guideClient=active;guideTimes.clear();guideText.clear();}
+            class Guide {
+                int index=0,matches=live.size();
+                final Map<PortalClient.Channel,Button> buttons=new IdentityHashMap<>();
+                void row(PortalClient.Channel c,LinearLayout parent){
+                    Button b=button(c.name);buttons.put(c,b);add(parent,b);
+                    b.setOnClickListener(v->{
+                        if(client!=active||requestBusy){status.setText("Please wait for the current request.");return;}
+                        showPage("SportsHub");pearlLiveBrowse("Sports");resolve(c);
+                    });
+                }
+                void apply(PortalClient.Channel c,String guide){
+                    String line=SportsIndex.programme(key,guide);
+                    if(line.isEmpty())return;
+                    Button b=buttons.get(c);boolean focused=b.hasFocus();
+                    shared.removeView(b);add(direct,b);b.setText(c.name+" · Guide: "+line);
+                    if(focused)b.requestFocus();
+                    title.setText("Live channels · "+(++matches));
+                    if(shared.getChildCount()==0)networks.setVisibility(View.GONE);
+                }
+                void next(){
+                    if(!activeShow(active,request)||!foreground)return;
+                    while(index<general.size()){
+                        PortalClient.Channel c=general.get(index++);
+                        if(c.id.isEmpty())continue;
+                        Long at=guideTimes.get(c.id);
+                        if(at!=null&&android.os.SystemClock.elapsedRealtime()-at<300000L){
+                            apply(c,guideText.get(c.id));continue;
+                        }
+                        worker.execute(()->{
+                            String value="";
+                            try{value=active.epg(c);}catch(Exception ignored){}
+                            final String guide=value;
+                            runOnUiThread(()->{
+                                if(!activeShow(active,request))return;
+                                guideTimes.put(c.id,android.os.SystemClock.elapsedRealtime());
+                                guideText.put(c.id,guide);apply(c,guide);
+                                body.postDelayed(this::next,250);
+                            });
+                        });return;
+                    }
+                }
+            }
+            Guide guide=new Guide();
+            for(PortalClient.Channel c:live)guide.row(c,direct);
+            for(PortalClient.Channel c:general)guide.row(c,shared);
+            body.post(guide::next);
         }
         action(body,"All live sports",()->{showPage("SportsHub");pearlLiveBrowse("Sports");});
         add(body,heading("Replays and highlights",18));
@@ -1196,7 +1252,7 @@ public class MainActivity extends Activity {
         for(String g:client.genres.keySet())if(!used.contains(g))empty++;
         for(String id:ids)if(!previousLive.contains(id))added++;
         for(String id:previousLive)if(!ids.contains(id))absent++;
-        quickReport="JB Stream Pro RC4 | Quick sync | "+(partial?"Partial":"Complete")+
+        quickReport="JB Stream Pro RC5 | Quick sync | "+(partial?"Partial":"Complete")+
             "\nElapsed ms = "+ms+"\nLive channels = "+channels.size()+"\nRepeated channel IDs = "+repeated+
             "\nLive sports = "+sports+"\nLive genre IDs without a direct match = "+empty+
             "\nVOD folders = "+Math.max(0,organizedVod.size()-1)+

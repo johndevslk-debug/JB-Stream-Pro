@@ -3,6 +3,19 @@ import org.json.JSONObject;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class SportsIndexTest {
+ @Test public void generalNetworks(){
+   assertEquals("",SportsIndex.liveKind("Star Sports 1 Tamil","Tamil Sports"));
+   assertEquals("cricket",SportsIndex.liveKind("Willow","Sports"));
+   assertEquals("football",SportsIndex.liveKind("Sports HD","English Soccer"));
+ }
+ @Test public void guideByProgramme(){
+   String guide="IPL\n\nUEFA\n\nWimbledon\nMotoGP\nUFC\nNBA\nGolf";
+   for(String k:new String[]{"cricket","football","tennis","motorsports","combat","basketball","other"})
+     assertFalse(SportsIndex.programme(k,guide).isEmpty());
+   assertEquals("",SportsIndex.programme("football","IPL"));
+   assertEquals("",SportsIndex.programme("other","No programme guide available."));
+   assertEquals("",SportsIndex.programme("tennis",null));
+ }
  @Test public void aliasesAndGroups(){
   String[] names={"IPL","UEFA","Wimbledon","MotoGP","UFC","NBA","Golf"};
   String[] keys={"cricket","football","tennis","motorsports","combat","basketball","other"};

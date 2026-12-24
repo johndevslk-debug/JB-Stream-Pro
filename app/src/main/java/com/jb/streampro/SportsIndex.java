@@ -20,6 +20,16 @@ final class SportsIndex {
     static boolean folder(String label){
         return TamilPackages.sportLabel(label)||!classify(label).isEmpty();
     }
+    static String liveKind(String name,String group){
+        String kind=classify(name);
+        return kind.isEmpty()?classify(group):kind;
+    }
+    static String programme(String key,String guide){
+        if(guide!=null)for(String title:guide.split("\n")){
+            if(key.equals(classify(title)))return title.trim();
+        }
+        return "";
+    }
     static boolean matches(String key,String name,String group){
         if("sports_vods".equals(key))return true;
         String kind=classify(name);
