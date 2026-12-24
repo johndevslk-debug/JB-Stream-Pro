@@ -68,6 +68,7 @@ final class PortalClient {
     private void trimCatalogue(File keep) {
         File[] files=catalogueDir.listFiles((dir,name)->name.endsWith(".json"));if(files==null)return;
         long total=0;for(File f:files)total+=f.length();
+        if(total<=CATALOGUE_LIMIT)return;
         Arrays.sort(files,Comparator.comparingLong(File::lastModified));
         for(File f:files){if(total<=CATALOGUE_LIMIT)break;if(f.equals(keep))continue;long size=f.length();if(f.delete())total-=size;}
     }

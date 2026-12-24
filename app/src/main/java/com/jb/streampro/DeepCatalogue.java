@@ -31,6 +31,7 @@ final class DeepCatalogue {
         if(paths.size()>=MAX_PATHS){limited=true;return;}
         paths.add(key);queue.addLast(new Cursor(f,p,s,d));
     }
+    String folderLabel(Cursor cursor){return labels.getOrDefault(cursor.folder,"");}
     boolean done(){return queue.isEmpty()||limited;}
     boolean complete(){return done()&&!limited&&issues==0&&pages>0;}
     void requestFailed(){
@@ -68,7 +69,7 @@ final class DeepCatalogue {
         if(pages>=MAX_PAGES&&!queue.isEmpty())limited=true;
     }
     String summary(){
-        String state=complete()?"Selected catalogue metadata scan complete":done()?"Metadata scan incomplete — retry Sync Now":"Scanning selected catalogue";
+        String state=complete()?"Selected catalogue metadata scan complete":done()?"Metadata scan incomplete — retry the selected scan":"Scanning selected catalogue";
         if(retries>0&&!done())state="Waiting to retry provider page";
         return state+" • "+pages+" pages • "+roots+" root listings • "+seasons+" season listings • "+episodes+" episode listings"+(issues>0?" • "+issues+" incomplete paths":"");
     }

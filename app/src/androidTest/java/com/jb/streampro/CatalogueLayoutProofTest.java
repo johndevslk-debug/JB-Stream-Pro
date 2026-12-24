@@ -26,7 +26,7 @@ public class CatalogueLayoutProofTest{
     Field f=MainActivity.class.getDeclaredField("welcomeIntro");f.setAccessible(true);Object intro=f.get(a);if(intro instanceof Dialog)((Dialog)intro).dismiss();
     Method m=MainActivity.class.getDeclaredMethod("showPage",String.class);m.setAccessible(true);m.invoke(a,"Catalogue Sync");
     View root=a.getWindow().getDecorView();
-    for(String text:new String[]{"Automatic hourly sync","Sync Now","Authorized provider directory","Private persistent catalogue cache","Live TV","Movies","Shows","Serials"})assertTrue("Missing "+text,contains(root,text));
+    for(String text:new String[]{"Automatic hourly sync","Sync Now","Full scan","Stop page scan","Other Channels","Shows & Serials","Authorized provider directory","Private persistent catalogue cache","Live TV","Movies","Shows","Serials"})assertTrue("Missing "+text,contains(root,text));
    }catch(ReflectiveOperationException ex){throw new AssertionError(ex);}});
    InstrumentationRegistry.getInstrumentation().waitForIdleSync();
    Bitmap screenshot=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();assertNotNull(screenshot);

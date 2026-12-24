@@ -33,7 +33,10 @@ final class AutoCatalogue {
             return new Entry(preferred.folder,preferred.item,ShortcutDirectory.GENERAL,true);
         }
     }
-    AutoCatalogue(Map<String,String> labels){
+    final boolean forceRoots;
+    AutoCatalogue(Map<String,String> labels){this(labels,false);}
+    AutoCatalogue(Map<String,String> labels,boolean forceRoots){
+        this.forceRoots=forceRoots;
         allFolders=Collections.unmodifiableMap(new LinkedHashMap<>(labels));
         LinkedHashMap<String,String> copy=new LinkedHashMap<>();
         for(Map.Entry<String,String> e:labels.entrySet())

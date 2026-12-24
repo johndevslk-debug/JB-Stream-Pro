@@ -643,7 +643,18 @@ public class MainActivity extends Activity {
         directoryObserver=null;readyDirectory=null;buildingDirectory=null;directoryPending=false;directoryPartial=false;
     }
     private AutoCatalogue visibleDirectory(){return readyDirectory!=null?readyDirectory:buildingDirectory;}
-    private void notifyDirectory(){if(directoryObserver!=null)directoryObserver.run();}
+    private SyncMode syncMode=SyncMode.QUICK;
+    private TextView categoryStats;
+    private void syncProgress(){
+        if(!"Catalogue Sync".equals(screen))return;
+        if(deepInfo!=null)deepInfo.setText(deepStatus());
+        if(categoryStats!=null){
+            int other=0;
+            for(PortalClient.Channel channel:channels)if(movedToOther(channel))other++;
+            categoryStats.setText("Live TV: "+(channels.size()-other)+"   •   Other Channels: "+other+"\n"+directoryStatus());
+        }
+    }
+    private void notifyDirectory(){syncProgress();if(directoryObserver!=null)directoryObserver.run();}
     private String directoryStatus(){
         AutoCatalogue d=visibleDirectory();
         if(client==null)return "Connect once to build your shortcuts.";
@@ -659,12 +670,14 @@ public class MainActivity extends Activity {
         return !foreground||requestBusy||syncInFlight||catalogueCancel!=null||routeCancel!=null||
                (healthScan!=null&&healthScan.running())||playbackActive();
     }
-    private void startAutomatic(Map<String,String> updated){
+    private void startAutomatic(Map<String,String> updated){startAutomatic(updated,SyncMode.QUICK);}
+    private void startAutomatic(Map<String,String> updated,SyncMode mode){
+        syncMode=mode;
         syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);
         if(client==null||isDestroyed())return;
         autoEpoch++;directoryWorking=false;deepWorking=false;deepCatalogue=null;syncHandler.removeCallbacks(deepStep);directoryPending=true;directoryPartial=false;
         if(readyDirectory==null&&buildingDirectory!=null&&!buildingDirectory.entries.isEmpty())readyDirectory=buildingDirectory;
-        buildingDirectory=updated==null?null:new AutoCatalogue(updated);
+        buildingDirectory=updated==null?null:new AutoCatalogue(updated,true);
         notifyDirectory();syncHandler.post(autoStep);
     }
     private void finishAutomatic(boolean failed){
@@ -678,8 +691,7 @@ public class MainActivity extends Activity {
         directoryPending=false;directoryWorking=false;buildingDirectory=null;
         if(!directoryPartial){
             auditCards.routes.clear();
-            deepCatalogue=new DeepCatalogue(organizedClient==client&&!organizedVod.isEmpty()?organizedVod:next.allFolders);
-            deepWorking=false;syncHandler.removeCallbacks(deepStep);syncHandler.post(deepStep);
+            if(syncMode.deep)startSelectedScan(next.allFolders);
         }
         notifyDirectory();
         if(directoryPartial&&foreground)syncHandler.postDelayed(autoRetry,300000);
@@ -703,14 +715,14 @@ public class MainActivity extends Activity {
                         buildingDirectory=new AutoCatalogue(labels);notifyDirectory();syncHandler.post(autoStep);
                     });
                 }else{
-                    final PortalClient.ShowPage page=active.shows(cursor.id,"0","0","",cursor.page);
+                    final PortalClient.ShowPage page=index.forceRoots?active.syncShowPage(cursor.id,"0","0",cursor.page):active.shows(cursor.id,"0","0","",cursor.page);
                     final List<String> routes=index.prepare(cursor,page);
                     runOnUiThread(()->{
                         if(isDestroyed()||client!=active||ticket!=autoEpoch)return;
                         directoryWorking=false;
                         index.accept(cursor,page,routes);
                         if(index.done()){finishAutomatic(false);return;}
-                        if(readyDirectory==null)notifyDirectory();
+                        if(readyDirectory==null)notifyDirectory();else syncProgress();
                         syncHandler.postDelayed(autoStep,65);
                     });
                 }
@@ -719,9 +731,18 @@ public class MainActivity extends Activity {
             }
         });
     }
+    private void startSelectedScan(Map<String,String> labels){
+        deepCatalogue=new DeepCatalogue(syncMode.selected(labels));
+        deepWorking=false;syncHandler.removeCallbacks(deepStep);
+        if(!deepCatalogue.done())syncHandler.post(deepStep);
+        syncProgress();
+    }
     private String deepStatus(){
-        if(deepCatalogue==null)return "Full selected-catalogue scan not started.";
-        return deepCatalogue.summary();
+        if(directoryPending)return syncMode.title+" • "+(buildingDirectory==null?"Reading categories…":buildingDirectory.pages+" pages read • "+buildingDirectory.queue.size()+" folders pending");
+        if(directoryPartial&&deepCatalogue==null)return "Refresh incomplete. Check your connection and retry.";
+        if(deepCatalogue!=null&&deepCatalogue.done()&&deepCatalogue.pages==0&&deepCatalogue.issues==0)return "No matching folders returned.";
+        if(deepCatalogue==null)return "Episodes load when you open a title. Use Full scan to refresh all selected pages.";
+        return syncMode.title+" • "+deepCatalogue.summary()+" • "+deepCatalogue.queue.size()+" folders pending";
     }
     private TextView deepInfo;
     private void advanceDeepCatalogue(){
@@ -731,7 +752,10 @@ public class MainActivity extends Activity {
         final DeepCatalogue.Cursor cursor=current.queue.peek();final int epoch=autoEpoch;deepWorking=true;
         worker.execute(()->{
             try{
-                final PortalClient.ShowPage page=active.syncShowPage(cursor.folder,cursor.parent,cursor.season,cursor.page);
+                // Root pages already fetched by the shortcut pass have identical cache keys.
+                final PortalClient.ShowPage page=cursor.depth==0&&AuditRouting.showCategory(current.folderLabel(cursor))?
+                    active.shows(cursor.folder,cursor.parent,cursor.season,"",cursor.page):
+                    active.syncShowPage(cursor.folder,cursor.parent,cursor.season,cursor.page);
                 runOnUiThread(()->{
                     if(isDestroyed()||client!=active||epoch!=autoEpoch||deepCatalogue!=current)return;
                     deepWorking=false;current.accept(cursor,page);
@@ -1157,16 +1181,27 @@ public class MainActivity extends Activity {
         LinearLayout c=card(body);add(c,heading("Catalogue Sync / பட்டியல் ஒத்திசைவு",22));
         Switch hourly=new Switch(this);hourly.setTextColor(FG);hourly.setText("Automatic hourly sync (while app is open)");hourly.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_SYNC,true));add(c,hourly);
         hourly.setOnCheckedChangeListener((v,on)->{getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_SYNC,on).apply();syncHandler.removeCallbacks(syncTick);if(foreground)syncHandler.post(syncTick);});
-        long last=lastCatalogueSync();syncInfo=text(syncInFlight?"Refreshing…":last==0?"No successful sync yet":"Last successful sync: "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(last)),15);add(c,syncInfo);
-        action(c,"Sync Now / புதுப்பிக்க",()->syncCatalogue(true));
+        long last=lastCatalogueSync();syncInfo=text(syncInFlight?"Refreshing…":last==0?"No successful sync yet":"Last combined directory refresh: "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(last)),15);add(c,syncInfo);
+        action(c,"Sync Now · Quick categories",()->syncCatalogue(true));
+        add(c,text("Quick sync updates Live TV, on-demand folders and show shortcuts. It skips season and episode scans.",14));
+        categoryStats=text("",14);add(c,categoryStats);
+        deepInfo=text("",14);add(c,deepInfo);syncProgress();
+        for(SyncMode mode:new SyncMode[]{SyncMode.LIVE,SyncMode.MOVIES,SyncMode.SHOWS,SyncMode.FULL})
+            action(c,mode.title,()->syncCatalogue(true,mode));
+        action(c,"Stop page scan",()->{
+            if(syncInFlight){updateSyncInfo("Wait for the directory request to finish.");return;}
+            if(!directoryPending&&(deepCatalogue==null||deepCatalogue.done()))return;
+            autoEpoch++;syncHandler.removeCallbacks(autoStep);syncHandler.removeCallbacks(autoRetry);syncHandler.removeCallbacks(deepStep);
+            directoryWorking=false;deepWorking=false;directoryPending=false;directoryPartial=false;deepCatalogue=null;
+            if(readyDirectory!=null)buildingDirectory=null;
+            notifyDirectory();updateSyncInfo("Page scan stopped. Saved pages retained.");
+        });
         action(c,"Category audit / வகை ஆய்வு",()->showPage("Category audit"));
         action(c,"Catalogue Inspector (temporary)",()->showPage("Catalogue Inspector"));
         add(c,heading("Authorized provider directory",18));add(c,text("↓  Original provider identifiers",14));
-        add(c,heading("Private persistent catalogue cache",18));add(c,text("Selected movie, show, season and episode pages are fetched automatically and cached locally.",14));
+        add(c,heading("Private persistent catalogue cache",18));add(c,text("Saved pages remain available during refresh. Full scan checks movies, shows, seasons and episodes.",14));
         LinearLayout row=new LinearLayout(this);c.addView(row);
         for(String name:new String[]{"Live TV","Movies","Shows","Serials"}){TextView tile=text(name,14);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(4),dp(12),dp(4),dp(12));tile.setBackground(shape(SURFACE,BORDER,8));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),0);row.addView(tile,lp);}
-        add(c,text("Live channels: "+channels.size()+"  •  Original IDs retained. Playback is not stopped by a refresh.",13));
-        deepInfo=text(deepStatus(),14);add(c,deepInfo);
         add(c,text("Poster requests: "+artworkLoaded+" loaded ("+artworkDiskHits+" from disk, "+artworkExternalHits+" from external matches) • "+artworkFailures+" unresolved",13));
         add(c,text("Verified fallback reference sources: Sun TV Network, Sun NXT, Airtel Xstream, IMDb, Indian TV Info. Artwork belongs to the respective rights holders; external loading is optional.",12));
         add(c,text("Metadata scan pauses during playback and when the app is closed. No media is downloaded or played.",13));
@@ -1200,7 +1235,12 @@ public class MainActivity extends Activity {
             android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_SEND);intent.setType(mime);intent.putExtra(android.content.Intent.EXTRA_STREAM,uri);intent.setClipData(android.content.ClipData.newRawUri("Catalogue audit",uri));intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(android.content.Intent.createChooser(intent,"Share catalogue audit"));
         }catch(Exception e){status.setText("No sharing app available.");}
     }
-    private void syncCatalogue(boolean manual){
+    private void syncCatalogue(boolean manual){syncCatalogue(manual,SyncMode.QUICK);}
+    private void syncCatalogue(boolean manual,SyncMode mode){
+        if(directoryPending||deepWorking||(deepCatalogue!=null&&!deepCatalogue.done())||routeCancel!=null||(healthScan!=null&&healthScan.running())){
+            if(manual)updateSyncInfo("A scan is already running. Let it finish or stop it first.");
+            return;
+        }
         if(requestBusy||catalogueCancel!=null||syncInFlight){if(manual){status.setText("Finish the current catalogue request first.");updateSyncInfo("Another request is running.");}return;}
         final PortalClient active=client;if(active==null){if(manual){status.setText("Connect your authorized portal first.");updateSyncInfo("Not connected.");}return;}
         if(playbackActive()){if(manual){status.setText("Pause playback before syncing.");updateSyncInfo("Pause playback before syncing to avoid interruption.");}return;}
@@ -1209,25 +1249,35 @@ public class MainActivity extends Activity {
         worker.execute(()->{try{
             Map<String,String> genres;List<PortalClient.Channel> fresh;Map<String,String> vod;
             active.setCatalogueRefresh(true);
-            try{genres=active.refreshGenreSnapshot();fresh=active.catalogueChannels(genres);vod=active.movieCategories();}
+            try{
+                genres=mode.live?active.refreshGenreSnapshot():Collections.emptyMap();
+                fresh=mode.live?active.catalogueChannels(genres):Collections.emptyList();
+                vod=mode==SyncMode.LIVE?Collections.emptyMap():active.movieCategories();
+            }
             finally{active.setCatalogueRefresh(false);}
-            if((fresh.isEmpty()&&previousCount>0)||vod.size()<=1)throw new java.io.IOException("Incomplete directory refresh.");
-            active.markVodForRevalidation();
+            if((mode.live&&fresh.isEmpty()&&previousCount>0)||(mode!=SyncMode.LIVE&&vod.size()<=1))throw new java.io.IOException("Incomplete directory refresh.");
+            if(mode==SyncMode.FULL)active.markVodForRevalidation();
             final Map<PortalClient.Channel,Integer> index=new IdentityHashMap<>();
             for(PortalClient.Channel item:fresh){int mask=TamilPackages.mask(item,genres.getOrDefault(item.genre,""));if(mask!=0)index.put(item,mask);}
             final Map<String,String> snapshot=genres;final List<PortalClient.Channel> incoming=fresh;final Map<String,String> vodSnapshot=vod;
             runOnUiThread(()->{
                 syncInFlight=false;if(isDestroyed()||client!=active||!scopeAtStart.equals(favouriteScope))return;
-                artworkCache.evictAll();
-                String focusId=selected==null?"":key(selected);
-                active.genres.clear();active.genres.putAll(snapshot);channels.clear();channels.addAll(incoming);packageIndex=index;
-                organizedClient=active;organizedVod=new LinkedHashMap<>(vodSnapshot);organizedAt=System.currentTimeMillis();
-                startAutomatic(vodSnapshot);
-                getPreferences(MODE_PRIVATE).edit().putLong("catalogue_sync_"+scopeAtStart,organizedAt).apply();
-                int pos=categories.getSelectedItemPosition();String genre=pos>=0&&pos<categoryIds.size()?categoryIds.get(pos):"";
-                rebuildCategories();int newPos=categoryIds.indexOf(genre);if(newPos>0)categories.setSelection(newPos);filter();
-                if(!focusId.isEmpty())for(int i=0;i<filtered.size();i++)if(focusId.equals(key(filtered.get(i)))){list.setSelection(i);break;}
-                String result="Catalogue synced: "+incoming.size()+" channels, "+(vodSnapshot.size()-1)+" VOD categories. Shortcuts are updating automatically.";
+                syncMode=mode;deepCatalogue=null;syncHandler.removeCallbacks(autoRetry);
+                if(mode.live){
+                    String focusId=selected==null?"":key(selected);
+                    active.genres.clear();active.genres.putAll(snapshot);channels.clear();channels.addAll(incoming);packageIndex=index;
+                    int pos=categories.getSelectedItemPosition();String genre=pos>=0&&pos<categoryIds.size()?categoryIds.get(pos):"";
+                    rebuildCategories();int newPos=categoryIds.indexOf(genre);if(newPos>0)categories.setSelection(newPos);filter();
+                    if(!focusId.isEmpty())for(int i=0;i<filtered.size();i++)if(focusId.equals(key(filtered.get(i)))){list.setSelection(i);break;}
+                }
+                if(mode!=SyncMode.LIVE){
+                    organizedClient=active;organizedVod=new LinkedHashMap<>(vodSnapshot);organizedAt=System.currentTimeMillis();
+                    if(mode.index)startAutomatic(vodSnapshot,mode);else startSelectedScan(vodSnapshot);
+                    if(mode.live)getPreferences(MODE_PRIVATE).edit().putLong("catalogue_sync_"+scopeAtStart,organizedAt).apply();
+                }
+                syncProgress();
+                String result=mode.title+" • "+(mode.live?incoming.size()+" channels refreshed. ":"")+
+                    (mode==SyncMode.LIVE?"":(vodSnapshot.size()-1)+" VOD folders refreshed.");
                 updateSyncInfo(result);if(manual)status.setText(result);
             });
         }catch(Exception e){runOnUiThread(()->{syncInFlight=false;if(!isDestroyed()&&client==active){String message="Sync failed; previous catalogue view retained. Retry when connected.";updateSyncInfo(message);if(manual)status.setText(message);}});}});
