@@ -1,0 +1,50 @@
+name: JB Stream Pro 1.0.0-rc4 category sync verification
+on:
+  push:
+    branches: [test/local-sync-rc4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-failures
+          path: app/build/test-results/testDebugUnitTest/*.xml
+      - name: Verify APK signature and package
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | tee signature.txt
+          grep -F "Verifies" signature.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > badging.txt
+          grep -F "package: name='com.jb.streampro.player.autosort.rc4'" badging.txt
+          cp "$APK" JB-Stream-Pro-1.0.0-RC4.apk
+          sha256sum JB-Stream-Pro-1.0.0-RC4.apk > sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-sync-apk
+          path: |
+            JB-Stream-Pro-1.0.0-RC4.apk
+            sha256.txt
+            badging.txt
+            signature.txt
+            app/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: error

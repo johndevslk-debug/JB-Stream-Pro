@@ -683,6 +683,7 @@ public class MainActivity extends Activity {
     private void finishAutomatic(boolean failed){
         AutoCatalogue next=buildingDirectory;
         directoryPartial=failed||next==null||!next.usable();
+        if(syncMode==SyncMode.QUICK)recordQuick(next,directoryPartial);
         if(next!=null&&(!directoryPartial||readyDirectory==null)){
             // Absence in a listing is not an explicit provider deletion.
             if(readyDirectory!=null&&readyDirectory!=next)for(Map.Entry<String,AutoCatalogue.Entry> old:readyDirectory.entries.entrySet())if(next.folders.containsKey(old.getValue().folder))next.entries.putIfAbsent(old.getKey(),old.getValue());
@@ -1177,6 +1178,49 @@ public class MainActivity extends Activity {
     }
     private long lastCatalogueSync(){return favouriteScope.isEmpty()?0:getPreferences(MODE_PRIVATE).getLong("catalogue_sync_"+favouriteScope,0);}
     private void updateSyncInfo(String message){if(syncInfo!=null&&"Catalogue Sync".equals(screen))syncInfo.setText(message);}
+    private long quickStart;
+    private String quickReport="", savingQuick="";
+    private java.util.Set<String> previousLive;
+    private PortalClient quickOwner;
+    private void recordQuick(AutoCatalogue index,boolean partial){
+        if(quickStart==0||quickOwner!=client)return;
+        long ms=android.os.SystemClock.elapsedRealtime()-quickStart;
+        quickStart=0;
+        java.util.Set<String> ids=new java.util.HashSet<>(),used=new java.util.HashSet<>();
+        int repeated=0,sports=0,added=0,absent=0,empty=0;
+        for(PortalClient.Channel ch:channels){
+            if(ch.id!=null&&!ch.id.isEmpty()&&!ids.add(ch.id))repeated++;
+            used.add(ch.genre);
+            if(TamilPackages.liveSport(ch,client.genres.getOrDefault(ch.genre,"")))sports++;
+        }
+        for(String g:client.genres.keySet())if(!used.contains(g))empty++;
+        for(String id:ids)if(!previousLive.contains(id))added++;
+        for(String id:previousLive)if(!ids.contains(id))absent++;
+        quickReport="JB Stream Pro RC4 | Quick sync | "+(partial?"Partial":"Complete")+
+            "\nElapsed ms = "+ms+"\nLive channels = "+channels.size()+"\nRepeated channel IDs = "+repeated+
+            "\nLive sports = "+sports+"\nLive genre IDs without a direct match = "+empty+
+            "\nVOD folders = "+Math.max(0,organizedVod.size()-1)+
+            (previousLive.isEmpty()?"\nNo previous live baseline":"\nNew live IDs = "+added+"\nPreviously seen IDs absent = "+absent)+
+            "\nSeason and episode scan skipped\n";
+        if(index!=null){
+            int shows=0,serials=0;
+            for(AutoCatalogue.Entry e:index.entries.values()){
+                if(e.route.startsWith("Shows/"))shows++;
+                if(e.route.startsWith("Serials/"))serials++;
+            }
+            quickReport+="Root pages = "+index.pages+"\nShow shortcuts = "+shows+"\nSerial shortcuts = "+serials+
+                "\nDuplicate listings = "+index.duplicates+"\n";
+        }
+        updateSyncInfo("Quick sync "+(partial?"partial":"complete")+" in "+ms+" ms");
+    }
+    private void saveQuick(){
+        if(quickOwner!=client||quickReport.isEmpty()){updateSyncInfo("Run Quick categories and wait for completion first.");return;}
+        savingQuick=quickReport;
+        try{startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TITLE,"JB-Quick-Sync.txt"),5932);}
+        catch(Exception e){updateSyncInfo("File saver unavailable.");}
+    }
     private void renderCatalogueSync(LinearLayout body){
         LinearLayout c=card(body);add(c,heading("Catalogue Sync / பட்டியல் ஒத்திசைவு",22));
         Switch hourly=new Switch(this);hourly.setTextColor(FG);hourly.setText("Automatic hourly sync (while app is open)");hourly.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_SYNC,true));add(c,hourly);
@@ -1184,6 +1228,7 @@ public class MainActivity extends Activity {
         long last=lastCatalogueSync();syncInfo=text(syncInFlight?"Refreshing…":last==0?"No successful sync yet":"Last combined directory refresh: "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(last)),15);add(c,syncInfo);
         action(c,"Sync Now · Quick categories",()->syncCatalogue(true));
         add(c,text("Quick sync updates Live TV, on-demand folders and show shortcuts. It skips season and episode scans.",14));
+        action(c,"Save quick sync report",this::saveQuick);
         categoryStats=text("",14);add(c,categoryStats);
         deepInfo=text("",14);add(c,deepInfo);syncProgress();
         for(SyncMode mode:new SyncMode[]{SyncMode.LIVE,SyncMode.MOVIES,SyncMode.SHOWS,SyncMode.FULL})
@@ -1245,6 +1290,12 @@ public class MainActivity extends Activity {
         final PortalClient active=client;if(active==null){if(manual){status.setText("Connect your authorized portal first.");updateSyncInfo("Not connected.");}return;}
         if(playbackActive()){if(manual){status.setText("Pause playback before syncing.");updateSyncInfo("Pause playback before syncing to avoid interruption.");}return;}
         final String scopeAtStart=favouriteScope;final int previousCount=channels.size();
+        quickStart=0;
+        if(mode==SyncMode.QUICK){
+            quickOwner=active;quickReport="";previousLive=new java.util.HashSet<>();
+            for(PortalClient.Channel ch:channels)if(ch.id!=null&&!ch.id.isEmpty())previousLive.add(ch.id);
+            quickStart=android.os.SystemClock.elapsedRealtime();
+        }
         syncAttempt=System.currentTimeMillis();syncInFlight=true;updateSyncInfo("Refreshing provider directory…");if(manual)status.setText("Refreshing catalogue…");
         worker.execute(()->{try{
             Map<String,String> genres;List<PortalClient.Channel> fresh;Map<String,String> vod;
@@ -1280,7 +1331,7 @@ public class MainActivity extends Activity {
                     (mode==SyncMode.LIVE?"":(vodSnapshot.size()-1)+" VOD folders refreshed.");
                 updateSyncInfo(result);if(manual)status.setText(result);
             });
-        }catch(Exception e){runOnUiThread(()->{syncInFlight=false;if(!isDestroyed()&&client==active){String message="Sync failed; previous catalogue view retained. Retry when connected.";updateSyncInfo(message);if(manual)status.setText(message);}});}});
+        }catch(Exception e){runOnUiThread(()->{syncInFlight=false;if(!isDestroyed()&&client==active){if(mode==SyncMode.QUICK){quickReport="Quick sync failed during directory request. Elapsed ms = "+(android.os.SystemClock.elapsedRealtime()-quickStart);quickStart=0;}String message="Sync failed; previous catalogue view retained. Retry when connected.";updateSyncInfo(message);if(manual)status.setText(message);}});}});
     }
     private java.io.File healthReportFile(){return new java.io.File(new java.io.File(getCacheDir(),"catalogue_share"),"jb_channel_health.csv");}
     private static String healthCsv(String text){
@@ -1805,6 +1856,15 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
+        if(request==5932){
+            if(result!=RESULT_OK||data==null||data.getData()==null)return;
+            try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){
+                if(out==null)throw new java.io.IOException();
+                out.write(savingQuick.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                updateSyncInfo("Quick sync report saved.");
+            }catch(Exception e){updateSyncInfo("Could not save report.");}
+            return;
+        }
         if((request!=SAVE_CATALOGUE&&request!=SAVE_INTELLIGENCE&&request!=SAVE_LAB)||result!=RESULT_OK||data==null||data.getData()==null)return;
         java.io.File file=request==SAVE_LAB?lastLab:request==SAVE_INTELLIGENCE?lastIntelligence:lastCatalogue;
         if(file==null||!file.isFile()){status.setText("Catalogue no longer available.");return;}
