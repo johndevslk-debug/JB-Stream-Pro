@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
         guideButton.setVisibility(View.GONE);fullscreenButton.setVisibility(View.GONE);
         search=input("Search channels");search.setVisibility(View.GONE);add(tvBrowse,search);
         LinearLayout content=new LinearLayout(this);boolean wide=television||getResources().getConfiguration().screenWidthDp>=600;content.setOrientation(wide?0:1);tvBrowse.addView(content,new LinearLayout.LayoutParams(-1,0,1));
-        list=new ListView(this);list.setFocusable(true);if(television){list.setDrawSelectorOnTop(true);list.setSelector(shape(0x2255a7ff,ACCENT,8));list.setItemsCanFocus(false);list.setVerticalScrollBarEnabled(true);}list.setDivider(new android.graphics.drawable.ColorDrawable(0xff24262a));list.setDividerHeight(dp(1));
+        list=new ListView(this);list.setFocusable(true);if(television){list.setDrawSelectorOnTop(true);list.setSelector(shape(0x2255a7ff,ACCENT,8));list.setItemsCanFocus(false);list.setVerticalScrollBarEnabled(true);}list.setDivider(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));list.setDividerHeight(dp(6));
         adapter=new ArrayAdapter<PortalClient.Channel>(this,android.R.layout.simple_list_item_1,filtered){
             @Override public View getView(int position,View convertView,android.view.ViewGroup parent){
                 ChannelRow row=convertView instanceof ChannelRow?(ChannelRow)convertView:new ChannelRow();
@@ -441,9 +441,9 @@ public class MainActivity extends Activity {
         final ImageView logoImage;final TextView nameLabel,metaLabel,favMark;
         ChannelRow(){
             super(MainActivity.this);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(dp(6),dp(5),dp(8),dp(5));
+            setPadding(dp(10),dp(8),dp(10),dp(8));
             StateListDrawable bg=new StateListDrawable();
-            bg.addState(new int[]{android.R.attr.state_pressed},shape(0xff20242a,0,8));bg.addState(new int[]{},shape(0xff0d0e10,0,8));setBackground(bg);
+            bg.addState(new int[]{android.R.attr.state_pressed},shape(0xff204461,0xff4de4ce,14));bg.addState(new int[]{},tvGradient(0xff192c42,0xff122237,0xff243d55,14,false));setBackground(bg);
             logoImage=new ImageView(MainActivity.this);logoImage.setScaleType(ImageView.ScaleType.FIT_CENTER);logoImage.setPadding(dp(4),dp(4),dp(4),dp(4));
             logoImage.setBackground(shape(0xfffafafa,0,7));logoImage.setClipToOutline(true);
             logoImage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -482,6 +482,7 @@ public class MainActivity extends Activity {
     private void openTvBrowse(String group){
         if(!"TV".equals(screen))return;
         root.setBackgroundColor(BG);pageTitle.setTextColor(FG);status.setTextColor(MUTED);nav.setVisibility(View.VISIBLE);if(!television)for(Button tab:tabs.values()){tab.setBackground(cinematicShape(0xff242337,0xff13131e,TV_GOLD));tab.setTextColor(FG);}
+        studioSurface();studioButton(backToTv,false);studioButton(addAllButton,false);channelCount.setTextColor(0xff9ee7df);
         if("Sports".equals(group)||"English".equals(group))group="@pkg:sports";
         startupPending=false;tvBrowsing=true;tvGroup=group;
         tvLanding.setVisibility(View.GONE);tvBrowse.setVisibility(View.VISIBLE);
@@ -852,9 +853,12 @@ public class MainActivity extends Activity {
 
     private void pearlHome(){pearlMenu(pageHome,"01_Home","JB STREAM PRO",key->{switch(key){case "live_tv":showPage("TV");break;case "movies":showPage("MovieHub");break;case "shows":showPage("ShowsHub");break;case "serials":showPage("Serials");break;}});if(widePearl())action(pageHome,"Shortcuts  /  குறுக்குவழிகள்",()->showPage(SHORTCUTS));}
     private void otherShortcut(LinearLayout body){
-        Button b=button("Other Channels / பிற சேனல்கள்");
-        b.setTextColor(NAVY);b.setBackground(focusShape(0xffe7eefb,12));
-        b.setOnClickListener(v->pearlLiveBrowse("@pkg:other_channels"));add(body,b);
+        LinearLayout line=new LinearLayout(this);
+        Button other=button("Other Channels");Button check=button("Channel Health");
+        for(Button b:new Button[]{other,check}){
+            studioButton(b,b==check);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);line.addView(b,lp);
+        }
+        other.setOnClickListener(v->pearlLiveBrowse("@pkg:other_channels"));check.setOnClickListener(v->showPage("Channel Health"));add(body,line);
     }
     private void pearlLive(){pearlMenu(tvLanding,"02_Live_TV","Live TV / நேரலை",key->showPage("popular_networks".equals(key)?"Networks":"Entertainment"));if(widePearl())otherShortcut(tvLanding);}
     private void pearlNetworks(){
@@ -904,8 +908,61 @@ public class MainActivity extends Activity {
         focusFirstContent(body);
     }
     private String pearlLiveOrigin="TV";
-    private void pearlLiveBrowse(String group){pearlLiveOrigin=screen;showPage("TV");openTvBrowse(group);if(television){root.setBackgroundColor(BG);pageTitle.setTextColor(FG);nav.setVisibility(View.VISIBLE);}}
+    private void pearlLiveBrowse(String group){pearlLiveOrigin=screen;showPage("TV");openTvBrowse(group);if(television){studioSurface();pageTitle.setTextColor(FG);nav.setVisibility(View.VISIBLE);}}
     private void pearlEntertainment(){pearlMenu(pageOther,"03_Entertainment","Entertainment / பொழுதுபோக்கு",key->{switch(key){case "sports":showPage("SportsHub");break;case "canadian_tamil":pearlLiveBrowse("@pkg:canada");break;case "all_channels":pearlLiveBrowse("");break;case "entertainment":pearlLiveBrowse("@pkg:tamil");break;case "music":case "comedy":case "news":case "cinema":case "devotional":pearlLiveBrowse("@pkg:"+key);break;case "live_reality":pearlLiveBrowse("reality");break;default:pearlLiveBrowse(key);}});}
+    private void premiumSports(){
+        int available=0;
+        if(client!=null)for(PortalClient.Channel c:channels)if(!hiddenGenres.contains(c.genre)&&packageMatch(c,"sports"))available++;
+        pageTitle.setText("Sports");
+        if(client!=null&&!requestBusy)status.setText("");
+        SportsBoard board=new SportsBoard(this,widePearl(),client==null?-1:available,key->{
+            if("live_sports".equals(key))pearlLiveBrowse("@pkg:sports");else sportsSelection(key);
+        });
+        scroller(pageOther,board);focusContent(board.hero);
+    }
+    private void studioSurface(){
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff101e30,0xff081221,0xff06101a}));
+        pageTitle.setTextColor(FG);status.setTextColor(0xffbfd1e5);
+    }
+    private StateListDrawable studioShape(boolean strong){
+        StateListDrawable bg=new StateListDrawable();
+        for(int state:new int[]{android.R.attr.state_focused,android.R.attr.state_pressed})
+            bg.addState(new int[]{state},tvGradient(strong?0xff8ffbdd:0xff1d465c,strong?0xff67ebda:0xff183852,strong?0xfff4ffff:0xff6df3dc,14,true));
+        bg.addState(new int[]{},tvGradient(strong?0xff7cefd0:0xff192d43,strong?0xff60dad6:0xff122237,strong?0xff90ffe4:0xff2a4159,14,false));
+        return bg;
+    }
+    private void studioButton(Button v,boolean strong){
+        v.setBackgroundTintList(null);v.setStateListAnimator(null);v.setBackground(studioShape(strong));v.setMinHeight(dp(48));
+        v.setTextColor(strong?0xff062c36:0xffe6efff);v.setTypeface(null,Typeface.BOLD);v.setTextSize(television?16:14);
+    }
+    private TextView caption(String value,int color){
+        TextView v=heading(value,12);v.setTextColor(color);v.setLetterSpacing(.09f);return v;
+    }
+    private final class Station extends LinearLayout{
+        final TextView detail;
+        Station(PortalClient active,PortalClient.Channel c,boolean shared){
+            super(MainActivity.this);setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(12),dp(10),dp(12),dp(10));
+            setBackground(studioShape(false));setFocusable(true);setClickable(true);
+            FrameLayout badge=new FrameLayout(MainActivity.this);
+            badge.setBackground(shape(0xfff5f9ff,0,10));badge.setClipToOutline(true);
+            TextView initial=heading(c.name.isEmpty()?"TV":c.name.substring(0,c.name.offsetByCodePoints(0,1)),19);
+            initial.setGravity(Gravity.CENTER);initial.setTextColor(NAVY);badge.addView(initial,new FrameLayout.LayoutParams(-1,-1));
+            ImageView art=new ImageView(MainActivity.this){
+                @Override public void setImageBitmap(android.graphics.Bitmap bitmap){
+                    super.setImageBitmap(bitmap);initial.setVisibility(bitmap==null?VISIBLE:GONE);
+                }
+            };
+            art.setPadding(dp(4),dp(4),dp(4),dp(4));art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            badge.addView(art,new FrameLayout.LayoutParams(-1,-1));addView(badge,new LinearLayout.LayoutParams(dp(60),dp(44)));
+            String genre=active.genres.getOrDefault(c.genre,"");
+            ExternalArtworkRef alt=getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",true)?VerifiedChannelLogos.find(c.name,c.language,genre):null;
+            bindArtwork(active,active.channelLogoUrls(c),alt,art,dp(90),dp(60),false,true);
+            LinearLayout labels=column();labels.setPadding(dp(12),0,dp(6),0);
+            labels.addView(heading(c.name,television?17:15));detail=text(shared?"Multi-sport network":"Channel match",13);
+            detail.setTextColor(shared?0xffadc1d7:0xff7aead2);labels.addView(detail);
+            addView(labels,new LinearLayout.LayoutParams(0,-2,1));TextView play=text("▶",16);play.setTextColor(0xff80edda);addView(play);
+        }
+    }
     private PortalClient guideClient;
     private final Map<String,Long> guideTimes=new HashMap<>();
     private final Map<String,String> guideText=new HashMap<>();
@@ -918,7 +975,12 @@ public class MainActivity extends Activity {
         int request=++showRequest;
         showBack=()->showPage("SportsHub");
         pageTitle.setText("sports_vods".equals(key)?"Sports VODs":"combat".equals(key)?"Combat Sports":"other".equals(key)?"Other Sports":niceKey(key));
-        action(body,"‹ Sports",showBack);
+        studioSurface();if(!requestBusy)status.setText("");
+        LinearLayout shortcuts=new LinearLayout(this);shortcuts.setGravity(Gravity.CENTER_VERTICAL);
+        Button back=button("‹  Sports");studioButton(back,false);back.setOnClickListener(v->showBack.run());
+        shortcuts.addView(back,new LinearLayout.LayoutParams(0,-2,1));shortcuts.addView(new Space(this),new LinearLayout.LayoutParams(dp(8),1));
+        Button showAll=button("All live sports");studioButton(showAll,false);showAll.setOnClickListener(v->{showPage("SportsHub");pearlLiveBrowse("@pkg:sports");});
+        shortcuts.addView(showAll,new LinearLayout.LayoutParams(0,-2,1));add(body,shortcuts);
         if(!"sports_vods".equals(key)){
             ArrayList<PortalClient.Channel> live=new ArrayList<>(),general=new ArrayList<>();
             Set<String> seenLive=new HashSet<>();
@@ -932,18 +994,18 @@ public class MainActivity extends Activity {
             Comparator<PortalClient.Channel> rank=Comparator.comparingInt(c->TamilPackages.sportPriority(c,active.genres.getOrDefault(c.genre,"")));
             live.sort(rank);general.sort(rank);
             LinearLayout direct=column(),shared=column();
-            TextView title=text("Live channels · "+live.size(),18);
+            TextView title=heading(live.isEmpty()?"Checking programme guide…":"Live channels · "+live.size(),18);
             add(body,title);add(body,direct);
-            TextView networks=text("General sports channels · Coverage varies by schedule",14);
+            TextView networks=text("General sports channels  ·  Coverage varies by schedule",14);networks.setTextColor(0xffbbcee4);
             add(body,networks);add(body,shared);
             if(general.isEmpty())networks.setVisibility(View.GONE);
             if(live.isEmpty()&&general.isEmpty())title.setText("No matching channel in this lineup");
             if(guideClient!=active){guideClient=active;guideTimes.clear();guideText.clear();}
             class Guide {
                 int index=0,matches=live.size();
-                final Map<PortalClient.Channel,Button> buttons=new IdentityHashMap<>();
+                final Map<PortalClient.Channel,Station> buttons=new IdentityHashMap<>();
                 void row(PortalClient.Channel c,LinearLayout parent){
-                    Button b=button(c.name);buttons.put(c,b);add(parent,b);
+                    Station b=new Station(active,c,parent==shared);buttons.put(c,b);add(parent,b);
                     b.setOnClickListener(v->{
                         if(client!=active||requestBusy){status.setText("Please wait for the current request.");return;}
                         showPage("SportsHub");pearlLiveBrowse("Sports");resolve(c);
@@ -952,8 +1014,8 @@ public class MainActivity extends Activity {
                 void apply(PortalClient.Channel c,String guide){
                     String line=SportsIndex.programme(key,guide);
                     if(line.isEmpty())return;
-                    Button b=buttons.get(c);boolean focused=b.hasFocus();
-                    shared.removeView(b);add(direct,b);b.setText(c.name+" · Guide: "+line);
+                    Station b=buttons.get(c);boolean focused=b.hasFocus();
+                    shared.removeView(b);add(direct,b);b.detail.setText("Guide  ·  "+line);b.detail.setTextColor(0xff80e9d3);
                     if(focused)b.requestFocus();
                     title.setText("Live channels · "+(++matches));
                     if(shared.getChildCount()==0)networks.setVisibility(View.GONE);
@@ -979,6 +1041,7 @@ public class MainActivity extends Activity {
                             });
                         });return;
                     }
+                    if(matches==0&&!general.isEmpty())title.setText("No specific listing in the guide");
                 }
             }
             Guide guide=new Guide();
@@ -986,9 +1049,9 @@ public class MainActivity extends Activity {
             for(PortalClient.Channel c:general)guide.row(c,shared);
             body.post(guide::next);
         }
-        action(body,"All live sports",()->{showPage("SportsHub");pearlLiveBrowse("Sports");});
+
         add(body,heading("Replays and highlights",18));
-        TextView info=text("Checking provider folders…",14);add(body,info);
+        TextView info=text("Checking provider folders…",14);info.setTextColor(0xffb2c6de);add(body,info);
         LinearLayout results=column();add(body,results);
         Button more=button("Load more");add(body,more);more.setVisibility(View.GONE);
         focusFirstContent(body);
@@ -1029,7 +1092,8 @@ public class MainActivity extends Activity {
                                 for(PortalClient.ShowItem item:data.rows){
                                     if(!SportsIndex.accepts(key,cats.get(id),item)||!seen.add(id+"|"+item.id+"|"+item.name))continue;
                                     count++;
-                                    action(results,item.name,()->selectShow(body,active,cats,id,"0","0",item,()->sportsSelection(key),0));
+                                    Button replay=button(item.name);studioButton(replay,false);replay.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);add(results,replay);
+                                    replay.setOnClickListener(v->selectShow(body,active,cats,id,"0","0",item,()->sportsSelection(key),0));
                                 }
                             }
                             boolean end=data.rawCount==0||repeat||(data.total>0&&raw>=data.total)||(data.lastPage>0&&number>=data.lastPage);
@@ -1174,7 +1238,7 @@ public class MainActivity extends Activity {
         for(Map.Entry<String,Button> e:tabs.entrySet()){e.getValue().setTextColor(target.equals(e.getKey())?TV_GOLD:(television?0xffd1c6ca:MUTED));e.getValue().setSelected(target.equals(e.getKey()));}
         {boolean light=pearlHub(target);root.setBackgroundColor(light?PEARL:BG);pageTitle.setTextColor(light?NAVY:FG);status.setTextColor(light?NAVY:MUTED);if(light&&widePearl())nav.setVisibility(View.GONE);for(Button tab:tabs.values()){if(!television){tab.setBackground(light?focusShape(0xffe7eefb,12):cinematicShape(0xff242337,0xff13131e,TV_GOLD));tab.setTextColor(light?NAVY:FG);}}}
         if("Home".equals(target)){refreshHome();pearlHome();return;}
-        if(Arrays.asList("Entertainment","Networks","MovieHub","ShowsHub","Serials","SportsHub").contains(target)){pageOther.removeAllViews();if("Networks".equals(target))pearlNetworks();else if("Entertainment".equals(target))pearlEntertainment();else if("MovieHub".equals(target))pearlMenu(pageOther,"04_Movies","Movies / திரைப்படங்கள்",key->choosePearlVod("movie",key));else if("ShowsHub".equals(target))pearlMenu(pageOther,"05_Shows","Shows / நிகழ்ச்சிகள்",key->choosePearlVod("show",key));else if("Serials".equals(target))pearlMenu(pageOther,"06_Serials","Serials / தொடர்கள்",key->choosePearlVod("serial",key));else pearlMenu(pageOther,"07_Sports","Sports / விளையாட்டு",key->{if("live_sports".equals(key))pearlLiveBrowse("Sports");else sportsSelection(key);});return;}
+        if(Arrays.asList("Entertainment","Networks","MovieHub","ShowsHub","Serials","SportsHub").contains(target)){pageOther.removeAllViews();if("Networks".equals(target))pearlNetworks();else if("Entertainment".equals(target))pearlEntertainment();else if("MovieHub".equals(target))pearlMenu(pageOther,"04_Movies","Movies / திரைப்படங்கள்",key->choosePearlVod("movie",key));else if("ShowsHub".equals(target))pearlMenu(pageOther,"05_Shows","Shows / நிகழ்ச்சிகள்",key->choosePearlVod("show",key));else if("Serials".equals(target))pearlMenu(pageOther,"06_Serials","Serials / தொடர்கள்",key->choosePearlVod("serial",key));else premiumSports();return;}
         if(live){tvBrowsing=favouritesOnly;tvGroup="";tvLanding.setVisibility(favouritesOnly?View.GONE:View.VISIBLE);tvBrowse.setVisibility(favouritesOnly?View.VISIBLE:View.GONE);refreshTvBrowseChrome();search.setText("");categories.setSelection(0);filter();if(client!=null&&!requestBusy)status.setText("");if(favouritesOnly){if(television)focusContent(filtered.isEmpty()?categories:list);}else pearlLive();return;}
         parkMenuFocus();pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
         if("Activation".equals(target)){
@@ -1252,7 +1316,7 @@ public class MainActivity extends Activity {
         for(String g:client.genres.keySet())if(!used.contains(g))empty++;
         for(String id:ids)if(!previousLive.contains(id))added++;
         for(String id:previousLive)if(!ids.contains(id))absent++;
-        quickReport="JB Stream Pro RC5 | Quick sync | "+(partial?"Partial":"Complete")+
+        quickReport="JB Stream Pro RC6 | Quick sync | "+(partial?"Partial":"Complete")+
             "\nElapsed ms = "+ms+"\nLive channels = "+channels.size()+"\nRepeated channel IDs = "+repeated+
             "\nLive sports = "+sports+"\nLive genre IDs without a direct match = "+empty+
             "\nVOD folders = "+Math.max(0,organizedVod.size()-1)+
@@ -1389,7 +1453,39 @@ public class MainActivity extends Activity {
             });
         }catch(Exception e){runOnUiThread(()->{syncInFlight=false;if(!isDestroyed()&&client==active){if(mode==SyncMode.QUICK){quickReport="Quick sync failed during directory request. Elapsed ms = "+(android.os.SystemClock.elapsedRealtime()-quickStart);quickStart=0;}String message="Sync failed; previous catalogue view retained. Retry when connected.";updateSyncInfo(message);if(manual)status.setText(message);}});}});
     }
-    private java.io.File healthReportFile(){return new java.io.File(new java.io.File(getCacheDir(),"catalogue_share"),"jb_channel_health.csv");}
+    private java.io.File healthFolder(){
+        return new java.io.File(new java.io.File(getCacheDir(),"catalogue_share"),ArtworkStore.digest("health-"+favouriteScope));
+    }
+    private java.io.File healthReportFile(){return new java.io.File(healthFolder(),"jb_channel_health.csv");}
+    private java.io.File repairFile(){return new java.io.File(healthFolder(),"JB-Live-TV-Repair.csv");}
+    private int healthTarget;
+    private String pendingRepairScope;
+    private void saveRepair(){
+        if(!repairFile().isFile()){status.setText("No failed channels to export.");return;}
+        try{
+            pendingRepairScope=favouriteScope;
+            startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("text/csv")
+                .putExtra(android.content.Intent.EXTRA_TITLE,repairFile().getName()),5933);
+        }catch(Exception e){status.setText("No file picker available. Use Share instead.");}
+    }
+    private List<PortalClient.Channel> flaggedChannels(List<PortalClient.Channel> all){
+        Set<String> flags=getPreferences(MODE_PRIVATE).getStringSet("recheck_"+favouriteScope,Collections.emptySet());
+        List<PortalClient.Channel> flagged=new ArrayList<>();
+        for(PortalClient.Channel c:all)if(movedToOther(c)||flags.contains(OtherChannels.token(c.id,c.name)))flagged.add(c);
+        return flagged;
+    }
+    private void updateFlags(){
+        String pref="recheck_"+favouriteScope;
+        Set<String> flags=new HashSet<>(getPreferences(MODE_PRIVATE).getStringSet(pref,Collections.emptySet()));
+        for(ChannelHealthCheck.Row r:healthRows){
+            String token=OtherChannels.token(r.id,r.name);if(token.isEmpty())continue;
+            if("PLAYABLE".equals(r.result))flags.remove(token);
+            else if(!"ACCESS_DENIED".equals(r.result)&&!"RATE_LIMIT".equals(r.result))flags.add(token);
+        }
+        getPreferences(MODE_PRIVATE).edit().putStringSet(pref,flags).apply();
+    }
+
     private static String healthCsv(String text){
         String safe=text==null?"":text.replace("\r"," ").replace("\n"," ").replaceAll("(?i)https?://\\S+","[redacted URL]").replaceAll("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}","[redacted MAC]");
         if(!safe.isEmpty()&&"=+-@\t".indexOf(safe.charAt(0))>=0)safe="'"+safe;return "\""+safe.replace("\"","\"\"")+"\"";
@@ -1401,17 +1497,46 @@ public class MainActivity extends Activity {
             }
         return csv.toString();
     }
-    private void persistHealthReport(){
-        java.io.File file=healthReportFile();java.io.File dir=file.getParentFile();if(dir==null||(!dir.isDirectory()&&!dir.mkdirs()))return;
+    private boolean writeHealth(java.io.File file,String csv){
+        java.io.File dir=file.getParentFile();if(dir==null||(!dir.isDirectory()&&!dir.mkdirs()))return false;
         android.util.AtomicFile atomic=new android.util.AtomicFile(file);java.io.FileOutputStream out=null;
-        try{out=atomic.startWrite();out.write(healthReportCsv().getBytes(java.nio.charset.StandardCharsets.UTF_8));atomic.finishWrite(out);
-        }catch(Exception e){if(out!=null)atomic.failWrite(out);status.setText("Could not save health report.");}
+        try{out=atomic.startWrite();out.write(csv.getBytes(java.nio.charset.StandardCharsets.UTF_8));atomic.finishWrite(out);return true;}
+        catch(Exception e){if(out!=null)atomic.failWrite(out);atomic.delete();return false;}
     }
-    private void shareChannelHealth(){
-        java.io.File file=healthReportFile();if(!file.isFile()){status.setText("Run a Channel Health Check first.");return;}
+    private void persistHealthReport(){
+        if(healthRows.isEmpty()){
+            new android.util.AtomicFile(healthReportFile()).delete();
+            new android.util.AtomicFile(repairFile()).delete();
+            return;
+        }
+        if(!writeHealth(healthReportFile(),healthReportCsv()))status.setText("Could not save the full report.");
+        if(SupportReport.failed(healthRows).isEmpty())new android.util.AtomicFile(repairFile()).delete();
+        else if(!writeHealth(repairFile(),SupportReport.csv(healthRows,healthTarget)))status.setText("Could not save the repair list.");
+    }
+    private void shareChannelHealth(boolean failuresOnly){
+        java.io.File file=failuresOnly?repairFile():healthReportFile();
+        if(!file.isFile()){status.setText("Run Channel Health first.");return;}
         try{android.net.Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".catalogue",file);
-            android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/csv");send.putExtra(android.content.Intent.EXTRA_STREAM,uri);send.setClipData(android.content.ClipData.newRawUri("Channel health report",uri));send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(android.content.Intent.createChooser(send,"Share channel health report"));
-        }catch(Exception e){status.setText("Could not share health report.");}
+            android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/csv");
+            send.putExtra(android.content.Intent.EXTRA_STREAM,uri);send.setClipData(android.content.ClipData.newRawUri("Live TV report",uri));
+            send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(android.content.Intent.createChooser(send,failuresOnly?"Share repair list":"Share full audit"));
+        }catch(Exception e){status.setText("Could not share the report.");}
+    }
+    private TextView metric(LinearLayout band,String name,int color){
+        LinearLayout cell=column();cell.setGravity(Gravity.CENTER);
+        TextView n=heading("0",television?27:23);n.setTextColor(color);cell.addView(n);
+        TextView t=text(name,12);t.setTextColor(0xffc6d7e9);t.setGravity(Gravity.CENTER);cell.addView(t);
+        band.addView(cell,new LinearLayout.LayoutParams(0,-2,1));return n;
+    }
+    private Button checkButton(String title,boolean accent){
+        Button b=button(title);studioButton(b,accent);b.setOnFocusChangeListener((v,focus)->{if(focus)v.requestRectangleOnScreen(new android.graphics.Rect(0,0,v.getWidth(),v.getHeight()));});
+        return b;
+    }
+    private void pairButtons(LinearLayout parent,Button first,Button second){
+        LinearLayout row=new LinearLayout(this);row.setBaselineAligned(false);
+        row.addView(first,new LinearLayout.LayoutParams(0,-1,1));row.addView(new Space(this),new LinearLayout.LayoutParams(dp(8),1));
+        row.addView(second,new LinearLayout.LayoutParams(0,-1,1));add(parent,row);
     }
     private List<PortalClient.Channel> healthSelected(){
         ArrayList<PortalClient.Channel> out=new ArrayList<>();Set<String> unique=new HashSet<>();
@@ -1432,10 +1557,20 @@ public class MainActivity extends Activity {
         return "UNVERIFIED";
     }
     private void renderChannelHealth(LinearLayout body){
-        pageTitle.setText("Channel audit");add(body,heading("Channel Health & Identity Audit",20));
-        TextView description=text("Checks authorized Tamil and Tamil/English sports streams one at a time. Technical scan checks playback, audio-language tags and possible same-link duplicates. Language tags are not proof of the spoken language; review actual content yourself if needed.",14);add(body,description);
-        List<PortalClient.Channel> all=healthSelected();TextView progress=text(all.size()+" selected channels • full scan approximately "+Math.round(all.size()*15/60f)+" minutes (or longer)",14);add(body,progress);TextView totals=text("No test running.",14);add(body,totals);
-        CheckBox manual=new CheckBox(this);manual.setText("Review each playable channel (watch/listen, up to 45 sec each)");manual.setTextColor(FG);manual.setButtonTintList(ColorStateList.valueOf(0xffb6d9f4));add(body,manual);
+        pageTitle.setText("Channel Health");studioSurface();
+        if(client!=null&&!requestBusy)status.setText("");
+        List<PortalClient.Channel> all=healthSelected();
+        LinearLayout deck=column();deck.setPadding(dp(16),dp(13),dp(16),dp(14));deck.setBackground(tvGradient(0xff17334b,0xff0e263a,0xff29546b,20,false));add(body,deck);
+        add(deck,caption("LIVE TV   /   PLAYBACK CHECK",0xff86f0d7));
+        String estimate=all.isEmpty()?"Connect your portal to load channels.":all.size()+" channels  ·  About "+(int)Math.ceil(all.size()/4.0)+" min for a full check";
+        TextView progress=heading(estimate,television?20:17);add(deck,progress);
+        ProgressBar meter=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        meter.setProgressTintList(ColorStateList.valueOf(0xff7ff1cd));meter.setProgressBackgroundTintList(ColorStateList.valueOf(0xff385a70));
+        meter.setMax(Math.max(1,all.size()));meter.setProgress(0);add(deck,meter);
+        LinearLayout band=new LinearLayout(this);band.setBaselineAligned(false);add(deck,band);
+        TextView checked=metric(band,"Tested",Color.WHITE),passed=metric(band,"Played",0xff83efd0),unavailable=metric(band,"404 / 410",0xffffab92),other=metric(band,"Review",0xffffd291);
+        TextView totals=text("Keep this screen open. Channels play one at a time with sound off.",14);totals.setTextColor(0xffc1d6e6);add(deck,totals);
+        CheckBox manual=new CheckBox(this);manual.setText("Also review language and channel identity");manual.setTextSize(13);manual.setTextColor(FG);manual.setButtonTintList(ColorStateList.valueOf(0xff80dbc8));add(body,manual);
         PlayerView preview=new PlayerView(this);preview.setUseController(false);preview.setVisibility(View.GONE);body.addView(preview,new LinearLayout.LayoutParams(-1,dp(200)));
         LinearLayout review=column();review.setPadding(dp(8),dp(8),dp(8),dp(8));review.setBackground(shape(SURFACE,BORDER,10));review.setVisibility(View.GONE);body.addView(review);
         TextView evidence=text("",14);add(review,evidence);Button listen=button("Listen (unmute)");add(review,listen);
@@ -1446,21 +1581,43 @@ public class MainActivity extends Activity {
         Button next=button("Save review & continue");add(review,next);
         listen.setOnClickListener(v->{if(healthScan!=null&&reviewToken[0]>=0){audible[0]=!audible[0];healthScan.listen(reviewToken[0],audible[0]);listen.setText(audible[0]?"Mute audio":"Listen (unmute)");}});
         next.setOnClickListener(v->{if(healthScan!=null&&reviewToken[0]>=0)healthScan.submitReview(reviewToken[0],healthReviewValue(lang),healthReviewValue(identity),actualLanguage.getText().toString(),actualChannel.getText().toString());});
-        LinearLayout actions=new LinearLayout(this);body.addView(actions);Button sample=button("Sample 7");Button full=button("Check all selected");Button stop=button("Stop");actions.addView(sample,new LinearLayout.LayoutParams(0,dp(52),1));actions.addView(full,new LinearLayout.LayoutParams(0,dp(52),1));actions.addView(stop,new LinearLayout.LayoutParams(0,dp(52),1));stop.setEnabled(false);
-        Button share=button("Share server audit CSV");add(body,share);share.setEnabled(healthReportFile().isFile());share.setOnClickListener(v->shareChannelHealth());
+        Button sample=checkButton("Sample 7",false),full=checkButton("Check all selected",true),stop=checkButton("Stop and keep results",false);
+        Button retest=checkButton("Retest flagged",false);
+        add(body,full);pairButtons(body,sample,retest);add(body,stop);stop.setVisibility(View.GONE);
+        LinearLayout exports=column();exports.setPadding(dp(14),dp(12),dp(14),dp(12));exports.setBackground(shape(0xff112236,0xff273e58,16));add(body,exports);
+        add(exports,caption("TECH SUPPORT",0xff84e8d3));
+        TextView summary=text("",14);summary.setTextColor(0xffc5d3e4);add(exports,summary);
+        Button send=checkButton("Share repair list",true),save=checkButton("Save CSV",false),share=checkButton("Share full audit CSV",false);
+        pairButtons(exports,send,save);add(exports,share);share.setOnClickListener(v->shareChannelHealth(false));send.setOnClickListener(v->shareChannelHealth(true));save.setOnClickListener(v->saveRepair());
         LinearLayout recent=column();body.addView(recent);action(body,"Back to Settings",()->showPage("Settings"));
-        java.util.function.Consumer<Boolean> start=sampleOnly->{
+        Runnable refresh=()->{
+            int flagged=flaggedChannels(all).size();retest.setText("Retest flagged ("+flagged+")");
+            retest.setEnabled(flagged>0);retest.setAlpha(flagged>0?1f:.45f);
+            boolean repair=repairFile().isFile(),report=healthReportFile().isFile();
+            send.setEnabled(repair);save.setEnabled(repair);share.setEnabled(report);
+            for(Button b:new Button[]{send,save,share})b.setAlpha(b.isEnabled()?1f:.4f);
+            String latest=report?getPreferences(MODE_PRIVATE).getString("last_audit_"+favouriteScope,"Latest local check"):"";
+            summary.setText((latest.isEmpty()?"":latest+"\n")+(repair?"Repair CSV includes failed checks only. Retest before changing links.":"Save and share become available when a check finds playback issues."));
+        };
+        refresh.run();focusContent(full);
+        java.util.function.Consumer<String> start=mode->{
             final PlayerLabBridgeService.Slot requested=remoteHealthSlot;
             final boolean remote=requested!=null&&requested.auditOnly&&PlayerLabBridgeService.auditTimeRemaining(requested);
             if(client==null||all.isEmpty()||requestBusy||!httpPlaybackAccepted){status.setText("Connect your authorized portal with network consent and wait for active requests.");if(remote){PlayerLabBridgeService.completeAudit(requested,"portal_not_ready","");remoteHealthSlot=null;}return;}
             if(!remote&&!PlayerLabBridgeService.finished(PlayerLabBridgeService.peek())){status.setText("Stop autonomous Player QA before a local health scan.");return;}
             List<PortalClient.Channel> selected=new ArrayList<>();
-            if(sampleOnly&&all.size()>7){for(int i=0;i<7;i++)selected.add(all.get((int)Math.round(i*(all.size()-1)/6d)));}else selected.addAll(all);
-            if(healthScan!=null&&healthScan.running())return;
+            if("flagged".equals(mode))selected.addAll(flaggedChannels(all));else if("sample".equals(mode)&&all.size()>7){for(int i=0;i<7;i++)selected.add(all.get((int)Math.round(i*(all.size()-1)/6d)));}else selected.addAll(all);
+            if(selected.isEmpty()||(healthScan!=null&&healthScan.running()))return;
             final boolean reviewEnabled=!remote&&manual.isChecked();
             Runnable launchAudit=()->{
                  if(!"Channel Health".equals(screen)||client==null||!foreground||(remote&&!PlayerLabBridgeService.auditTimeRemaining(requested))){if(remote){PlayerLabBridgeService.completeAudit(requested,"not_started","");remoteHealthSlot=null;}return;}
-                 healthRows.clear();persistHealthReport();recent.removeAllViews();sample.setEnabled(false);full.setEnabled(false);manual.setEnabled(false);stop.setEnabled(true);share.setEnabled(false);preview.setVisibility(View.VISIBLE);status.setText("");
+                 healthTarget=selected.size();healthRows.clear();persistHealthReport();
+                 getPreferences(MODE_PRIVATE).edit().remove("last_audit_"+favouriteScope).apply();
+                 recent.removeAllViews();sample.setEnabled(false);full.setEnabled(false);retest.setEnabled(false);manual.setEnabled(false);
+                 stop.setVisibility(View.VISIBLE);focusContent(stop);exports.setVisibility(View.GONE);
+                 meter.setMax(healthTarget);meter.setProgress(0);for(TextView t:new TextView[]{checked,passed,unavailable,other})t.setText("0");
+                 totals.setText("Keep the app open. The repair list will be available when the check ends.");
+                 preview.setVisibility(View.VISIBLE);status.setText("");
                  healthScan=new ChannelHealthCheck(this,client,selected,preview,reviewEnabled,new ChannelHealthCheck.Callback(){
                      @Override public void onReview(int token,String name,String declaredLanguage,String audioTags,String duplicateCandidate){
                          reviewToken[0]=token;audible[0]=false;listen.setText("Listen (unmute)");lang.check(lang.getChildAt(0).getId());identity.check(identity.getChildAt(0).getId());actualLanguage.setText("");actualChannel.setText("");
@@ -1469,23 +1626,40 @@ public class MainActivity extends Activity {
                      }
                      @Override public void onProgress(int index,int total,String name){progress.setText("Checking "+index+" / "+total+" • "+name);}
                      @Override public void onResult(ChannelHealthCheck.Row row,int completed,int total){
-                         reviewToken[0]=-1;review.setVisibility(View.GONE);healthRows.add(row);restoreTestedChannel(row);persistHealthReport();share.setEnabled(true);
-                         int good=0,unavailable=0,denied=0,other=0,wrong=0,dupes=0,confirmed=0;for(ChannelHealthCheck.Row r:healthRows){if("MISMATCH".equals(r.languageReview)||"MISMATCH".equals(r.channelReview))wrong++;if(!r.duplicateCandidate.isEmpty())dupes++;if("MATCH".equals(r.languageReview)&&"MATCH".equals(r.channelReview))confirmed++;if("PLAYABLE".equals(r.result))good++;else if("UNAVAILABLE".equals(r.result))unavailable++;else if("ACCESS_DENIED".equals(r.result)||"RATE_LIMIT".equals(r.result))denied++;else other++;}
-                         totals.setText("Tested "+completed+" / "+total+" | Playable "+good+" | Unavailable "+unavailable+" | Denied / limited "+denied+" | Other "+other+"\nReviewed matches "+confirmed+" | Reported mismatches "+wrong+" | Possible duplicate links "+dupes);
-                         TextView result=text(row.name+" — "+row.result+(row.http>0?" (HTTP "+row.http+")":"")+(row.readyMs>=0?" · "+row.readyMs+" ms":"")+(row.duplicateCandidate.isEmpty()?"":" • possible same link")+(("MISMATCH".equals(row.languageReview)||"MISMATCH".equals(row.channelReview))?" • content mismatch":""),13);result.setTextColor("PLAYABLE".equals(row.result)?0xff71e4aa:0xffffc98b);add(recent,result);if(recent.getChildCount()>8)recent.removeViewAt(0);
+                         reviewToken[0]=-1;review.setVisibility(View.GONE);healthRows.add(row);restoreTestedChannel(row);persistHealthReport();
+                         int good=0,missing=0,wrong=0,dupes=0;
+                         for(ChannelHealthCheck.Row r:healthRows){
+                             if("PLAYABLE".equals(r.result))good++;else if(SupportReport.missing(r))missing++;
+                             if("MISMATCH".equals(r.languageReview)||"MISMATCH".equals(r.channelReview))wrong++;
+                             if(!r.duplicateCandidate.isEmpty())dupes++;
+                         }
+                         meter.setProgress(completed);checked.setText(""+completed);passed.setText(""+good);unavailable.setText(""+missing);other.setText(""+(completed-good-missing));
+                         totals.setText((completed-good)+" failed checks  ·  "+wrong+" mismatches  ·  "+dupes+" possible duplicates");
+                         boolean ok="PLAYABLE".equals(row.result);
+                         TextView result=text(row.name+"  ·  "+(ok?"Played":SupportReport.issue(row))+(row.http>0?" (HTTP "+row.http+")":"")+(row.readyMs>=0?"  ·  "+row.readyMs+" ms":""),13);
+                         result.setTextColor(ok?0xff88e4c3:0xffffc98b);add(recent,result);if(recent.getChildCount()>8)recent.removeViewAt(0);
                      }
-                     @Override public void onFinish(String message){progress.setText(message);reviewToken[0]=-1;review.setVisibility(View.GONE);preview.setVisibility(View.GONE);sample.setEnabled(true);full.setEnabled(true);manual.setEnabled(true);stop.setEnabled(false);share.setEnabled(healthReportFile().isFile());
+                     @Override public void onFinish(String message){
+                         progress.setText(message);reviewToken[0]=-1;review.setVisibility(View.GONE);preview.setVisibility(View.GONE);
+                         sample.setEnabled(true);full.setEnabled(true);manual.setEnabled(true);stop.setVisibility(View.GONE);
+                         updateFlags();
+                         if(!healthRows.isEmpty()){
+                             String note=healthRows.get(0).testTime.replace("T"," ").replace("Z"," UTC")+"\n"+
+                               healthRows.size()+" of "+selected.size()+" tested  ·  "+SupportReport.failed(healthRows).size()+" failed";
+                             getPreferences(MODE_PRIVATE).edit().putString("last_audit_"+favouriteScope,note).apply();
+                         }
+                         exports.setVisibility(View.VISIBLE);refresh.run();focusContent(send.isEnabled()?send:full);
                          if(remote&&remoteHealthSlot==requested){remoteHealthSlot=null;String summary="tested="+healthRows.size()+"/"+selected.size()+"; "+(healthRows.size()==selected.size()?"all_selected_tested":"partial")+"; "+message;PlayerLabBridgeService.completeAudit(requested,summary,healthReportCsv());}
                      }
                  });healthScan.start();
             };
             if(remote){progress.setText("Authorized remote channel audit starting…");launchAudit.run();}
             else new android.app.AlertDialog.Builder(this).setTitle("Authorize channel audit?")
-              .setMessage("Only continue if authorized to test these "+selected.size()+" subscriber streams and your provider permits bulk availability checks. One playback at a time, no retries; stops for access denial or rate limiting. Keep screen visible. Unknown matches stay unverified. No media recordings are exported.")
+              .setMessage("Check "+selected.size()+" channels on this device? Start only if your provider permits these checks. The app tries each channel once and stops on access denial or rate limiting. Keep this page open. This replaces the last local report.")
               .setNegativeButton("Cancel",null).setPositiveButton("Start authorized check",(d,w)->launchAudit.run()).show();
         };
-        sample.setOnClickListener(v->start.accept(true));full.setOnClickListener(v->start.accept(false));stop.setOnClickListener(v->{if(healthScan!=null)healthScan.stop();});
-        if(remoteHealthSlot!=null&&PlayerLabBridgeService.auditTimeRemaining(remoteHealthSlot))start.accept("START_AUDIT_SAMPLE".equals(remoteHealthSlot.command));
+        sample.setOnClickListener(v->start.accept("sample"));full.setOnClickListener(v->start.accept("full"));retest.setOnClickListener(v->start.accept("flagged"));stop.setOnClickListener(v->{if(healthScan!=null)healthScan.stop();});
+        if(remoteHealthSlot!=null&&PlayerLabBridgeService.auditTimeRemaining(remoteHealthSlot))start.accept("START_AUDIT_SAMPLE".equals(remoteHealthSlot.command)?"sample":"full");
     }
 
     // Observations stay in this audit install and are cleared when the portal changes.
@@ -1912,6 +2086,17 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
+        if(request==5933){
+            if(result!=RESULT_OK||data==null||data.getData()==null)return;
+            if(!favouriteScope.equals(pendingRepairScope)){status.setText("Open Channel Health again to export this profile.");return;}
+            try(java.io.InputStream in=new java.io.FileInputStream(repairFile());java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){
+                if(out==null)throw new java.io.IOException();
+                byte[] bytes=new byte[8192];int n;
+                while((n=in.read(bytes))!=-1)out.write(bytes,0,n);
+                status.setText("Repair list saved.");
+            }catch(Exception e){status.setText("Could not save the repair list.");}
+            return;
+        }
         if(request==5932){
             if(result!=RESULT_OK||data==null||data.getData()==null)return;
             try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){
@@ -2491,7 +2676,7 @@ public class MainActivity extends Activity {
         d.setContentView(layout);close.setOnClickListener(v->d.dismiss());d.setOnDismissListener(v->{saveShowProgress();movieDialog=null;full.setPlayer(null);if(player!=null){player.stop();video.setPlayer(player);}status.setText("Playback closed.");});d.show();
     }
     private void clearCache(){new android.app.AlertDialog.Builder(this).setTitle("Clear loaded channels?").setMessage("This clears the current in-memory session and channel list. Your saved MAC and favourites remain.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{if(!connect.isEnabled()){status.setText("Finish the active request first.");return;}if(player!=null)player.stop();dropAutomatic();client=null;organizedClient=null;organizedVod=Collections.emptyMap();organizedAt=0;packageIndex=Collections.emptyMap();selected=null;channels.clear();favourites.clear();hiddenGenres.clear();favouriteScope="";rebuildCategories();filter();busy(false);status.setText("Session cleared.");showPage("TV");}).show();}
-    @Override public void onBackPressed(){if(ORIGINALS.equals(screen)){showPage(SHORTCUTS);return;}if(SHORTCUTS.equals(screen)){showPage("Home");return;}if("Category audit".equals(screen)){showPage("Settings");return;}if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage(pearlLiveOrigin);return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Shows".equals(screen)&&showBack!=null){showBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"Home".equals(screen)){if(Arrays.asList("Networks","Entertainment").contains(screen))showPage("TV");else if("SportsHub".equals(screen))showPage("Entertainment");else showPage("Home");}else if(!"TV".equals(screen)&&!television){showPage("TV");}else super.onBackPressed();}
+    @Override public void onBackPressed(){if("Channel Health".equals(screen)){showPage("Settings");return;}if(ORIGINALS.equals(screen)){showPage(SHORTCUTS);return;}if(SHORTCUTS.equals(screen)){showPage("Home");return;}if("Category audit".equals(screen)){showPage("Settings");return;}if("Activation".equals(screen)){super.onBackPressed();return;}if("TV".equals(screen)&&tvBrowsing){showPage(pearlLiveOrigin);return;}if("Movies".equals(screen)&&movieBack!=null){movieBack.run();return;}if("Shows".equals(screen)&&showBack!=null){showBack.run();return;}if("Portals".equals(screen)){showPage("Settings");}else if(!"Home".equals(screen)){if(Arrays.asList("Networks","Entertainment").contains(screen))showPage("TV");else if("SportsHub".equals(screen))showPage("Entertainment");else showPage("Home");}else if(!"TV".equals(screen)&&!television){showPage("TV");}else super.onBackPressed();}
     private void generateVirtualMac(){String saved=getPreferences(MODE_PRIVATE).getString("generated_virtual_mac","");if(!saved.isEmpty()){mac.setText(saved);status.setText("Existing virtual MAC restored. Ask your provider to register it.");return;}
         new android.app.AlertDialog.Builder(this).setTitle("Create virtual MAC?").setMessage("This creates a new local identifier for provider registration. It cannot activate a subscription by itself. Your current entry will be replaced.").setNegativeButton("Cancel",null).setPositiveButton("Generate",(dialog,which)->{byte[] bytes=new byte[5];new java.security.SecureRandom().nextBytes(bytes);StringBuilder id=new StringBuilder("02");for(byte b:bytes)id.append(String.format(Locale.ROOT,":%02X",b&255));String value=id.toString();getPreferences(MODE_PRIVATE).edit().putString("generated_virtual_mac",value).apply();mac.setText(value);status.setText("Virtual MAC created. Copy it and ask your provider to authorize it.");}).show();}
     private void copyVirtualMac(){String value=mac.getText().toString().trim().toUpperCase(Locale.ROOT);if(!value.matches("(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")){status.setText("Enter or generate a valid MAC first.");return;}android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard!=null){android.content.ClipData clip=android.content.ClipData.newPlainText("Virtual MAC",value);if(android.os.Build.VERSION.SDK_INT>=33){android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);}clipboard.setPrimaryClip(clip);status.setText("MAC copied. Share only with your authorized provider.");}}
