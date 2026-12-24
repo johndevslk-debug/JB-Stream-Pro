@@ -1,0 +1,49 @@
+name: JB Stream Pro emulator category run
+on:
+  push:
+    branches: [test/category-emulator]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Enable test fixture in this ephemeral test build only
+        run: |
+          cp .github/scripts/CategorySyncRunTest.java app/src/androidTest/java/com/jb/streampro/
+          sed -i 's/^final class PortalClient/class PortalClient/;s/private Object call(/Object call(/' app/src/main/java/com/jb/streampro/PortalClient.java
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          QA_MAC: ${{ secrets.JB_QA_MAC }}
+          QA_URL: ${{ secrets.IPTV_PORTAL_URL }}
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            bash .github/scripts/category-only.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: category-counts
+          path: sync-counts.txt
