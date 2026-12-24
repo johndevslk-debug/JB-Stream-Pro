@@ -1535,8 +1535,8 @@ public class MainActivity extends Activity {
     }
     private void pairButtons(LinearLayout parent,Button first,Button second){
         LinearLayout row=new LinearLayout(this);row.setBaselineAligned(false);
-        row.addView(first,new LinearLayout.LayoutParams(0,-1,1));row.addView(new Space(this),new LinearLayout.LayoutParams(dp(8),1));
-        row.addView(second,new LinearLayout.LayoutParams(0,-1,1));add(parent,row);
+        row.addView(first,new LinearLayout.LayoutParams(0,-2,1));row.addView(new Space(this),new LinearLayout.LayoutParams(dp(8),1));
+        row.addView(second,new LinearLayout.LayoutParams(0,-2,1));add(parent,row);
     }
     private List<PortalClient.Channel> healthSelected(){
         ArrayList<PortalClient.Channel> out=new ArrayList<>();Set<String> unique=new HashSet<>();
@@ -1562,7 +1562,7 @@ public class MainActivity extends Activity {
         List<PortalClient.Channel> all=healthSelected();
         LinearLayout deck=column();deck.setPadding(dp(16),dp(13),dp(16),dp(14));deck.setBackground(tvGradient(0xff17334b,0xff0e263a,0xff29546b,20,false));add(body,deck);
         add(deck,caption("LIVE TV   /   PLAYBACK CHECK",0xff86f0d7));
-        String estimate=all.isEmpty()?"Connect your portal to load channels.":all.size()+" channels  ·  About "+(int)Math.ceil(all.size()/4.0)+" min for a full check";
+        String estimate=all.isEmpty()?"Connect your portal to load channels.":all.size()+" channels  ·  About "+(int)Math.ceil(all.size()/4.0)+" min";
         TextView progress=heading(estimate,television?20:17);add(deck,progress);
         ProgressBar meter=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         meter.setProgressTintList(ColorStateList.valueOf(0xff7ff1cd));meter.setProgressBackgroundTintList(ColorStateList.valueOf(0xff385a70));
@@ -1589,15 +1589,15 @@ public class MainActivity extends Activity {
         TextView summary=text("",14);summary.setTextColor(0xffc5d3e4);add(exports,summary);
         Button send=checkButton("Share repair list",true),save=checkButton("Save CSV",false),share=checkButton("Share full audit CSV",false);
         pairButtons(exports,send,save);add(exports,share);share.setOnClickListener(v->shareChannelHealth(false));send.setOnClickListener(v->shareChannelHealth(true));save.setOnClickListener(v->saveRepair());
-        LinearLayout recent=column();body.addView(recent);action(body,"Back to Settings",()->showPage("Settings"));
+        LinearLayout recent=column();body.addView(recent);Button backSettings=checkButton("Back to Settings",false);backSettings.setOnClickListener(v->showPage("Settings"));add(body,backSettings);
         Runnable refresh=()->{
             int flagged=flaggedChannels(all).size();retest.setText("Retest flagged ("+flagged+")");
             retest.setEnabled(flagged>0);retest.setAlpha(flagged>0?1f:.45f);
             boolean repair=repairFile().isFile(),report=healthReportFile().isFile();
             send.setEnabled(repair);save.setEnabled(repair);share.setEnabled(report);
-            for(Button b:new Button[]{send,save,share})b.setAlpha(b.isEnabled()?1f:.4f);
+            for(Button b:new Button[]{send,save,share})b.setAlpha(b.isEnabled()?1f:.62f);
             String latest=report?getPreferences(MODE_PRIVATE).getString("last_audit_"+favouriteScope,"Latest local check"):"";
-            summary.setText((latest.isEmpty()?"":latest+"\n")+(repair?"Repair CSV includes failed checks only. Retest before changing links.":"Save and share become available when a check finds playback issues."));
+            summary.setText((latest.isEmpty()?"":latest+"\n")+(repair?"Repair CSV includes failed checks only. Retest before changing links.":"Check channels to create a repair list."));
         };
         refresh.run();focusContent(full);
         java.util.function.Consumer<String> start=mode->{

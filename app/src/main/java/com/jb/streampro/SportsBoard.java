@@ -48,21 +48,26 @@ final class SportsBoard extends LinearLayout {
         intro.addView(label(count,wide?15:13,0xffd8f1ff,false));
         feature.addView(intro,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL));
         feature.setContentDescription("Live Sports, "+count);feature.setOnClickListener(v->open.accept("live_sports"));
-        LayoutParams hp=new LayoutParams(-1,-2);hp.setMargins(dp(4),dp(4),dp(4),dp(6));addView(feature,hp);
+        LayoutParams hp=new LayoutParams(-1,Math.round(dp(wide?118:108)*Math.max(1f,getResources().getConfiguration().fontScale)));hp.setMargins(dp(4),dp(4),dp(4),dp(6));addView(feature,hp);
         LinearLayout line=null;int columns=wide&&getResources().getConfiguration().screenWidthDp>=680?4:2;
         for(int i=0;i<KEYS.length;i++){
             if(i%columns==0){line=new LinearLayout(context);line.setBaselineAligned(false);addView(line,new LayoutParams(-1,-2));}
             String key=KEYS[i];
             LinearLayout tile=new LinearLayout(context);tile.setOrientation(VERTICAL);tile.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-            tile.setPadding(dp(13),dp(11),dp(10),dp(11));touch(tile,false);
+            tile.setPadding(dp(12),dp(9),dp(8),dp(9));touch(tile,false);
             LinearLayout top=new LinearLayout(context);top.setGravity(Gravity.CENTER_VERTICAL);
-            top.addView(new Mark(context,i),new LayoutParams(dp(34),dp(34)));
+            top.addView(new Mark(context,i),new LayoutParams(dp(32),dp(32)));
             TextView arrow=label("›",22,0xff718499,false);arrow.setGravity(Gravity.END);top.addView(arrow,new LayoutParams(0,-2,1));
             tile.addView(top,new LayoutParams(-1,-2));
             TextView en=label(EN[i],wide?18:16,INK,true);en.setPadding(0,dp(4),0,0);tile.addView(en);
             TextView ta=label(TA[i],wide?13:11,SUB,false);tile.addView(ta);
+            if(android.os.Build.VERSION.SDK_INT>=26&&getResources().getConfiguration().fontScale<=1.05f){
+                en.setMaxLines(1);ta.setMaxLines(1);
+                en.setAutoSizeTextTypeUniformWithConfiguration(12,wide?18:16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                ta.setAutoSizeTextTypeUniformWithConfiguration(9,wide?13:11,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            }
             tile.setContentDescription(EN[i]+", "+TA[i]);tile.setOnClickListener(v->open.accept(key));
-            LayoutParams lp=new LayoutParams(0,-1,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));line.addView(tile,lp);
+            LayoutParams lp=new LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));line.addView(tile,lp);
         }
     }
     // A stylized pitch built from geometric markings. No external imagery or fonts required.

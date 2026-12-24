@@ -33,6 +33,33 @@ public class StudioTest {
         }}
         return null;
     }
+    @Test public void reportAndRecheck()throws Exception{
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(a->{try{
+                Object intro=field("welcomeIntro").get(a);if(intro instanceof Dialog)((Dialog)intro).dismiss();
+                PortalClient active=new PortalClient("https://provider.example/","02:00:00:00:00:01");
+                field("client").set(a,active);field("favouriteScope").set(a,"support-fixture");
+                active.genres.put("T","Tamil");
+                PortalClient.Channel failed=new PortalClient.Channel("Tamil Demo","private-command","22","T","Tamil","");
+                List<PortalClient.Channel> channels=(List<PortalClient.Channel>)field("channels").get(a);channels.add(failed);
+                List<ChannelHealthCheck.Row> rows=(List<ChannelHealthCheck.Row>)field("healthRows").get(a);
+                field("healthTarget").set(a,3);
+                rows.add(new ChannelHealthCheck.Row(failed,"T","2026-12-24T10:00:00Z","playback","UNAVAILABLE",404,0,0,-1,false,"","","","",0,0,"","","","",""));
+                for(String op:new String[]{"persistHealthReport","updateFlags"}){
+                    Method m=MainActivity.class.getDeclaredMethod(op);m.setAccessible(true);m.invoke(a);
+                }
+                call(a,"showPage","Channel Health");View root=a.getWindow().getDecorView();
+                assertTrue(find(root,"Retest flagged (1)").isEnabled());
+                assertTrue(find(root,"Save CSV").isEnabled());
+                Method get=MainActivity.class.getDeclaredMethod("repairFile");get.setAccessible(true);
+                File report=(File)get.invoke(a);
+                String csv=new String(java.nio.file.Files.readAllBytes(report.toPath()),"UTF-8");
+                assertTrue(csv.contains("Partial"));assertTrue(csv.contains("404"));assertFalse(csv.contains("private-command"));
+                field("favouriteScope").set(a,"other-fixture");call(a,"showPage","Channel Health");
+                assertFalse(find(root,"Save CSV").isEnabled());
+            }catch(Exception ex){throw new AssertionError(ex);}});
+        }
+    }
     @Test public void fixtureScreens()throws Exception{
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(a->{try{
@@ -53,12 +80,28 @@ public class StudioTest {
                 for(String name:SportsBoard.EN)assertNotNull(name,find(a.getWindow().getDecorView(),name));
             }catch(Exception e){throw new AssertionError(e);}});
             shot("sports");
+            scenario.onActivity(a->{
+                View root=a.getWindow().getDecorView();
+                assertEquals("orientation", "1".equals(InstrumentationRegistry.getArguments().getString("wide")),root.getWidth()>root.getHeight());
+                for(String name:SportsBoard.EN){
+                    TextView label=find(root,name);
+                    View item=(View)label.getParent();
+                    assertTrue(name+" must be tappable",item.getHeight()>=a.getResources().getDisplayMetrics().density*44&&item.getWidth()>0&&item.isClickable());
+                    assertTrue(name+" can be read",label.getHeight()>0&&label.getLayout().getEllipsisCount(0)==0);
+                }
+            });
             scenario.onActivity(a->{try{
                 call(a,"showPage","Channel Health");View root=a.getWindow().getDecorView();
                 assertTrue(find(root,"Check all selected").isEnabled());assertFalse(find(root,"Share repair list").isEnabled());
                 assertNotNull(find(root,"Save CSV"));
             }catch(Exception e){throw new AssertionError(e);}});
             shot("health");
+            scenario.onActivity(a->{
+                for(String name:new String[]{"Sample 7","Check all selected","Share repair list","Save CSV","Share full audit CSV"}){
+                    TextView v=find(a.getWindow().getDecorView(),name);
+                    assertTrue(name+" size",v.getWidth()>0&&v.getHeight()>=a.getResources().getDisplayMetrics().density*44);
+                }
+            });
             scenario.onActivity(a->{try{
                 call(a,"showPage","SportsHub");call(a,"sportsSelection","cricket");
                 assertNotNull(find(a.getWindow().getDecorView(),"Cricket Tamil"));
