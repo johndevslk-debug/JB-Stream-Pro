@@ -49,7 +49,8 @@ public class CategorySyncRunTest {
                     client=new PortalClient(url,mac,new File(dir,"qa-cache"));
                 }finally{input.delete();}
             }else client=new Fixture();
-            try{client.connectShowsOnly(stage->{});}catch(Exception e){report.println("session_failed_http="+client.lastHttpStatus);throw new AssertionError();}
+            try{client.connectShowsOnly(stage->{});}catch(Exception e){report.println("session_failed_http="+client.lastHttpStatus+" type="+e.getClass().getSimpleName());throw new AssertionError();}
+            report.println("session=connected");report.flush();
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 scenario.onActivity(a->{try{
                     Object intro=field("welcomeIntro").get(a);if(intro instanceof Dialog)((Dialog)intro).dismiss();
@@ -71,6 +72,23 @@ public class CategorySyncRunTest {
                         assertFalse(channels.isEmpty());assertTrue(folders.size()>1);
                         assertNotNull(index);assertTrue(index.usable());assertNull(field("deepCatalogue").get(a));
                         report.println("root_pages="+index.pages+" shortcuts="+index.entries.size());
+                        int sports=0,other=0,serials=0,shows=0,sportFolders=0,movieFolders=0;
+                        for(Object obj:channels){
+                            PortalClient.Channel c=(PortalClient.Channel)obj;
+                            if(TamilPackages.liveSport(c,client.genres.getOrDefault(c.genre,"")))sports++;
+                            if(OtherChannels.moved(OtherChannels.token(c.id,c.name),Collections.emptySet()))other++;
+                        }
+                        for(AutoCatalogue.Entry entry:index.entries.values()){
+                            if(entry.route.startsWith("Serials/"))serials++;
+                            if(entry.route.startsWith("Shows/"))shows++;
+                        }
+                        for(Object obj:folders.values()){
+                            String label=String.valueOf(obj);
+                            if(SportsIndex.folder(label))sportFolders++;
+                            else if(AuditRouting.movieGroupMatches(label,"tamil"))movieFolders++;
+                        }
+                        report.println("live_sports="+sports+" other_channels="+other+" movie_folders="+movieFolders+" sports_folders="+sportFolders);
+                        report.println("shows="+shows+" serials="+serials+" duplicate_listings="+index.duplicates);
                         if(!live){assertEquals(2,channels.size());assertEquals(4,folders.size());assertEquals(2,index.entries.size());assertEquals(1,((Fixture)client).roots);}
                     }catch(Exception e){throw new AssertionError(e);}});
                 }
