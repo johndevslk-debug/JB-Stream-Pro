@@ -45,11 +45,11 @@ public class CategorySyncRunTest {
             if(live){
                 try(BufferedReader r=new BufferedReader(new FileReader(input))){
                     String url=r.readLine(),mac=r.readLine();
-                    if(!"new.gprod.co".equalsIgnoreCase(new java.net.URI(url).getHost()))throw new IOException();
+                    if(!"http://new.gprod.co/stalker_portal/server/load.php".equals(url))throw new IOException();
                     client=new PortalClient(url,mac,new File(dir,"qa-cache"));
                 }finally{input.delete();}
             }else client=new Fixture();
-            try{client.connectShowsOnly(stage->{});}catch(Exception e){report.println("session_failed_http="+client.lastHttpStatus+" type="+e.getClass().getSimpleName());throw new AssertionError();}
+            try{client.connectShowsOnly(stage->{report.println(stage.contains("profile")?"stage=profile":"stage=handshake");report.flush();});}catch(Exception e){report.println("session_failed_http="+client.lastHttpStatus+" type="+e.getClass().getSimpleName());throw new AssertionError();}
             report.println("session=connected");report.flush();
             try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
                 scenario.onActivity(a->{try{

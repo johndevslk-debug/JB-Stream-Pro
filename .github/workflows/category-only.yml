@@ -27,6 +27,7 @@ jobs:
         run: |
           cp .github/scripts/CategorySyncRunTest.java app/src/androidTest/java/com/jb/streampro/
           sed -i 's/^final class PortalClient/class PortalClient/;s/private Object call(/Object call(/' app/src/main/java/com/jb/streampro/PortalClient.java
+          sed -i '/if(!safeRedirect(current,next))/i\                if(!"http".equalsIgnoreCase(next.getScheme()))throw new IOException("QA requires HTTP only");' app/src/main/java/com/jb/streampro/PortalClient.java
           gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2

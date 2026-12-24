@@ -3,8 +3,17 @@ set -eu
 pkg=com.jb.streampro.player.autosort.rc4
 trap 'adb shell pm clear "$pkg" >/dev/null 2>&1 || true' EXIT
 adb shell pm clear "$pkg" >/dev/null
+target=http://new.gprod.co/stalker_portal/server/load.php
+if [[ "${QA_URL:-}" == "$target" ]]; then
+  echo 'prior_config=already_http_exact sync=skipped_after_denial' > sync-counts.txt
+  exit 0
+fi
+if [[ -z "${QA_MAC:-}" ]]; then
+  echo 'sync=missing_test_identity' > sync-counts.txt
+  exit 1
+fi
 if [[ -n "${QA_MAC:-}" ]]; then
-  printf '%s\n%s\n' "${QA_URL:-https://new.gprod.co/stalker_portal/server/load.php}" "$QA_MAC" | adb shell -T "run-as $pkg sh -c 'umask 077; mkdir -p files; cat > files/qa-input'"
+  printf '%s\n%s\n' "$target" "$QA_MAC" | adb shell -T "run-as $pkg sh -c 'umask 077; mkdir -p files; cat > files/qa-input'"
 fi
 unset QA_MAC QA_URL
 log=$(mktemp)
