@@ -9,6 +9,7 @@ final class DeepCatalogue {
     private final Set<List<String>> paths=new HashSet<>();
     private final Map<String,String> labels;
     int pages, roots, seasons, episodes, issues, retries;
+    private int abandoned;
     boolean limited;
     static final class Cursor {
         final String folder,parent,season;
@@ -36,11 +37,15 @@ final class DeepCatalogue {
     boolean complete(){return done()&&!limited&&issues==0&&pages>0;}
     void requestFailed(){
         // Retry the same provider page; never skip a failed request silently.
-        if(++retries>=3){issues++;limited=true;}
+        if(++retries>=3){
+            // Give up on this path only; stop the whole scan after three paths in a row fail.
+            queue.pollFirst();issues++;retries=0;
+            if(++abandoned>=3)limited=true;
+        }
     }
     void accept(Cursor c,PortalClient.ShowPage p){
         if(done()||queue.peek()!=c)throw new IllegalStateException("Unexpected catalogue cursor");
-        queue.removeFirst();pages++;retries=0;
+        queue.removeFirst();pages++;retries=0;abandoned=0;
         boolean repeated=p.rawCount>0&&!c.signatures.add(p.key);
         if(repeated){issues++;}
         else if(p.rawCount==0){

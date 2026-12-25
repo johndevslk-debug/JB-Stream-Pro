@@ -2270,7 +2270,7 @@ public class MainActivity extends Activity {
                         page[0]++;
                     }
                     info.setText(season.name+" • "+seen.size()+(data.total>=0?" / "+data.total:"")+" episodes"+(repeated?" • repeated page":""));
-                    boolean end=data.rawCount==0||repeated||(data.total>=0&&raw[0]>=data.total)||next>=500;
+                    boolean end=data.rawCount==0||repeated||(data.total>0&&raw[0]>=data.total)||(data.lastPage>0&&next>=data.lastPage)||next>=500;
                     more.setVisibility(end?View.GONE:View.VISIBLE);more.setEnabled(!end);
                     // Load additional episodes only on request.
                 });
