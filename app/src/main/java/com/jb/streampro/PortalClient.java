@@ -34,6 +34,15 @@ final class PortalClient {
     private static boolean allowedPortal(URI u) { return "https".equalsIgnoreCase(u.getScheme()) || ("http".equalsIgnoreCase(u.getScheme()) && "new.gprod.co".equalsIgnoreCase(u.getHost())); }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s,"UTF-8"); }
     private Object call(String type,String action,String extra) throws Exception {
+        for(int attempt=1;;attempt++){
+            try{return callOnce(type,action,extra);}
+            catch(IOException e){
+                if(!CatalogueRules.shouldRetry(action,e,attempt))throw e;
+                Thread.sleep(600L*attempt);
+            }
+        }
+    }
+    private Object callOnce(String type,String action,String extra) throws Exception {
         long traceStart=android.os.SystemClock.elapsedRealtime();
         URI original=new URI(endpoint+"?type="+enc(type)+"&action="+enc(action)+"&JsHttpRequest=1-xml"+extra);
         URI current=original;
@@ -60,6 +69,7 @@ final class PortalClient {
                 continue;
             }
             if(status>=300&&status<400) throw new IOException("Unsupported portal redirect during "+action+".");
+            if(status>=500) throw new CatalogueRules.ServerException("Portal returned HTTP "+status+" during "+action+".");
             if(status!=200) throw new IOException("Portal returned HTTP "+status+" during "+action+". Verify the approved endpoint.");
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try(InputStream in=c.getInputStream()) { byte[] b=new byte[8192]; int n; while((n=in.read(b))!=-1){out.write(b,0,n); if(out.size()>20_000_000) throw new IOException("Portal response exceeds limit.");} }
@@ -152,8 +162,8 @@ final class PortalClient {
     }
     static final class Movie {
         final String id,name,command,year,description,poster,rating,duration,genre,language;
-        final long added;
-        Movie(JSONObject o){id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");poster=field(o,"screenshot_uri","poster","poster_url","cover","cover_url","image","logo");rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
+        final long added;final boolean series;final JSONObject source;
+        Movie(JSONObject o){source=o;series=o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series",""));id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");poster=field(o,"screenshot_uri","poster","poster_url","cover","cover_url","image","logo");rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
         private static String field(JSONObject o,String... keys){for(String k:keys){String v=o.optString(k,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;}return "";}
         private static long addedTime(JSONObject o){
             for(String key:new String[]{"added","added_at","date_added","created_at"}){
@@ -198,7 +208,6 @@ final class PortalClient {
         List<String> rawKeys=new ArrayList<>();
         for(int i=0;i<rows.length();i++){JSONObject o=rows.optJSONObject(i);if(o==null)continue;
             String id=o.optString("id","");rawKeys.add(id.isEmpty()?o.optString("name",o.optString("title",""))+"|"+o.optString("cmd",""):id);
-            if(o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series","")))continue;
             result.add(new Movie(o));}
         int total=envelope==null?-1:envelope.optInt("total_items",-1);
         int pageSize=positiveMetadata(envelope,"max_page_items","page_size","items_per_page","limit");
@@ -213,7 +222,7 @@ final class PortalClient {
         return new MoviePage(result,more,dates,total,rows.length(),pageSize,lastPage,pageKey);
     }
     static final class ShowItem {
-        final String id,name,command,number,episodeId;final Movie metadata;final long added;final boolean series;final List<String> episodeNumbers;
+        final String id,name,command,number,episodeId;final Movie metadata;final long added;final boolean series,file;final List<String> episodeNumbers;
         ShowItem(JSONObject o){
             metadata=new Movie(o);
             id=Movie.field(o,"id","movie_id","season_id","episode_id");
@@ -222,10 +231,11 @@ final class PortalClient {
             String title=Movie.field(o,"name","title");name=title.isEmpty()?(number.isEmpty()?"Untitled":number):title;
             command=validEpisodeCommand(Movie.field(o,"cmd","command"));added=Movie.addedTime(o);
             series=o.optInt("is_series",0)==1||"true".equalsIgnoreCase(o.optString("is_series",""));
+            file=o.optBoolean("is_file",false)||o.optInt("is_file",0)==1;
             episodeNumbers=new ArrayList<>();JSONArray a=o.optJSONArray("series");
             if(a!=null)for(int i=0;i<a.length();i++){String n=a.optString(i,"");if(n.matches("[0-9]{1,8}"))episodeNumbers.add(n);}
         }
-        ShowItem(ShowItem season,String n){metadata=season.metadata;id=season.id;episodeId="";name="Episode "+n;command=season.command;number=n;added=0;series=false;episodeNumbers=Collections.emptyList();}
+        ShowItem(ShowItem season,String n){metadata=season.metadata;id=season.id;episodeId="";name="Episode "+n;command=season.command;number=n;added=0;series=false;file=false;episodeNumbers=Collections.emptyList();}
     }
     static final class ShowPage {
         final List<ShowItem> rows;final int total,rawCount,lastPage;final String key;
@@ -254,13 +264,15 @@ final class PortalClient {
         String extra="&movie_id="+enc(movieId)+"&season_id="+enc(seasonId)+"&episode_id="+enc(id)+"&fav=0&hd=0&not_ended=0&p=1&category="+enc(category);
         Object obj=call("vod","get_ordered_list",extra);
         List<ShowItem> candidates=new ArrayList<>();collectEpisodeCandidates(obj,candidates,0);
-        int matches=0;
-        for(ShowItem candidate:candidates){
-            boolean same=id.equals(candidate.id)||id.equals(candidate.episodeId);
-            if(!same)continue;matches++;
-            if(!candidate.command.isEmpty()){IntelligenceLab.event("playback","exact_episode_command","matches="+matches);return resolveLink("vod",candidate.command,episodeNumber);}
+        List<CatalogueRules.Candidate> options=new ArrayList<>();
+        for(ShowItem c:candidates)options.add(new CatalogueRules.Candidate(c.id,c.episodeId,c.command,c.file));
+        int chosen=CatalogueRules.chooseEpisode(id,options);
+        if(chosen>=0){
+            IntelligenceLab.event("playback","episode_command","file_record="+candidates.get(chosen).file);
+            return resolveLink("vod",candidates.get(chosen).command,episodeNumber);
         }
-        IntelligenceLab.event("playback","missing_episode_command","candidate_count="+candidates.size()+";exact_matches="+matches);throw new IOException("Episode "+id+": "+matches+" matching records, no playable command. Provider must supply episode playback details.");
+        IntelligenceLab.event("playback","missing_episode_command","candidate_count="+candidates.size());
+        throw new IOException("Episode "+id+": "+candidates.size()+" records returned, none with a playable command for this episode. Provider must supply episode playback details.");
     }
     private static String validEpisodeCommand(String value){
         if(value==null)return "";String v=value.trim();return v.isEmpty()||"false".equalsIgnoreCase(v)||"null".equalsIgnoreCase(v)||"0".equals(v)?"":v;

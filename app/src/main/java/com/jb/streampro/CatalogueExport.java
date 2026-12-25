@@ -88,7 +88,7 @@ final class CatalogueExport {
                         for(Map.Entry<String,String> candidate:cats.entrySet())if(!"*".equals(candidate.getKey())&&tamilCategory(candidate.getValue()))actual.put(candidate.getKey(),candidate.getValue());
                         if(actual.isEmpty()){partial=true;row(w,"movie_status","","","","","","No Tamil-labelled movie category returned. Other categories were not requested.");}
                         for(String name:actual.values())row(w,"movie_category",name,"","","","","");
-                        int index=0;
+                        int index=0,failures=0;
                         for(Map.Entry<String,String> cat:actual.entrySet()){
                             if(stop.get()||blocked||pages>=5000){partial=true;break;}
                             index++;
@@ -100,13 +100,14 @@ final class CatalogueExport {
                                 progress.show("Movies: category "+index+"/"+actual.size()+"\n"+clean(cat.getValue())+" • Page "+p+"\n"+movieCount+" movie entries so far");
                                 PortalClient.MoviePage page;
                                 try{pages++;page=active.movies(cat.getKey(),"",p,true);}
-                                catch(Exception e){reason="Provider request failed; remaining categories not requested";blocked=true;break;}
+                                catch(Exception e){failures++;blocked=CatalogueRules.stopExport(e,failures);reason=blocked?"Provider request failed; remaining categories not requested":"Provider request failed";break;}
+                                failures=0;
                                 if(page.total>=0)reported=page.total;
                                 if(page.rawCount==0){complete=reported<0||raw>=reported;reason=complete?"Provider returned an empty page":"Empty page before reported total";break;}
                                 if(!pageKeys.add(page.pageKey)){complete=reported>=0&&raw>=reported;reason="Provider repeated a page";break;}
                                 raw+=page.rawCount;
                                 for(PortalClient.Movie m:page.rows){
-                                    if(!tamilItem(cat.getValue(),m.name,m.language,false))continue;
+                                    if(m.series||!tamilItem(cat.getValue(),m.name,m.language,false))continue;
                                     String key=m.id.isEmpty()?m.name+"|"+m.year:m.id;
                                     if(seen.add(key)){row(w,"movie",cat.getValue(),m.name,m.year,date(m.added),m.genre,"");count++;movieCount++;}
                                 }
