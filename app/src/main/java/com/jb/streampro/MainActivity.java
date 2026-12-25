@@ -676,7 +676,7 @@ public class MainActivity extends Activity {
         if(l.matches(".*\\b(?:movies?|films?|cinema)\\b.*"))return false;
         return l.matches(".*\\bseries\\b.*");
     }
-    private boolean showCategory(String label){return isTamil(label)&&seriesCategory(label);}
+    private boolean showCategory(String label){return isTamil(label)&&seriesCategory(label)&&!CatalogueRules.isSports(label);}
     private String requestedShowCategory=null;
     private void renderShows(LinearLayout body){
         showBack=null;body.removeAllViews();pageTitle.setText("தமிழ் நிகழ்ச்சிகள்");
@@ -684,6 +684,8 @@ public class MainActivity extends Activity {
         final PortalClient active=client;final int request=++showRequest;
         if(active==null){add(body,text("Connect your authorized portal first.",15));action(body,"Reload saved portal",()->reloadSavedPortal());return;}
         if(requestBusy){add(body,text("Another request is running.",15));action(body,"Retry",()->renderShows(body));return;}
+        final PortalClient.ShowItem series=requestedSeries;requestedSeries=null;
+        if(series!=null){renderShowDetail(body,active,new LinkedHashMap<>(),requestedSeriesCategory,series,()->showPage("Movies"));return;}
         TextView message=text("Loading Tamil show categories…",15);add(body,message);
         worker.execute(()->{try{Map<String,String> cats=browseVodCategories(active);runOnUiThread(()->{
             if(!activeShow(active,request))return;
@@ -762,7 +764,7 @@ public class MainActivity extends Activity {
                         appendShowCard(results,active,item,depth,()->selectShow(body,active,cats,category,movieId,seasonId,item,()->showList(body,active,cats,category,movieId,seasonId,query,title,back,depth),depth));
                     }page[0]++;
                 }
-                boolean end=data.rawCount==0||repeated||(data.total>0&&raw[0]>=data.total)||(data.lastPage>0&&current>=data.lastPage)||current>=500;
+                boolean end=CatalogueRules.isLastPage(data.rawCount,repeated,raw[0],data.total,current,data.lastPage,500);
                 info.setText(seen.size()+" entries"+(repeated?" • Provider repeated a page":current>=500?" • Page limit reached":""));
                 if(seen.isEmpty())info.setText("No entries returned for this selection.");
                 more.setVisibility(end?View.GONE:View.VISIBLE);more.setEnabled(!end);if(current==1&&results.getChildCount()>0)focusFirstContent(results);
@@ -802,7 +804,7 @@ public class MainActivity extends Activity {
         final int[] generation={0};
         worker.execute(()->{try{
             List<PortalClient.ShowItem> seasonRows=new ArrayList<>();Set<String> pageKeys=new HashSet<>(),ids=new HashSet<>();int raw=0;
-            for(int page=1;page<=30;page++){PortalClient.ShowPage data=active.shows(category,parent.id,"0","",page);if(data.rawCount==0||!pageKeys.add(data.key))break;raw+=data.rawCount;for(PortalClient.ShowItem item:data.rows)if(!item.id.isEmpty()&&ids.add(item.id))seasonRows.add(item);if(data.total>=0&&raw>=data.total)break;}
+            for(int page=1;page<=30;page++){PortalClient.ShowPage data=active.shows(category,parent.id,"0","",page);if(data.rawCount==0||!pageKeys.add(data.key))break;raw+=data.rawCount;for(PortalClient.ShowItem item:data.rows)if(!item.id.isEmpty()&&ids.add(item.id))seasonRows.add(item);if(CatalogueRules.isLastPage(data.rawCount,false,raw,data.total,page,data.lastPage,30))break;}
             runOnUiThread(()->{
                 if(!activeShow(active,request))return;
                 if(seasonRows.isEmpty()){info.setText("No seasons returned by provider.");return;}
@@ -835,7 +837,7 @@ public class MainActivity extends Activity {
                         page[0]++;
                     }
                     info.setText(season.name+" • "+seen.size()+(data.total>=0?" / "+data.total:"")+" episodes"+(repeated?" • repeated page":""));
-                    boolean end=data.rawCount==0||repeated||(data.total>=0&&raw[0]>=data.total)||next>=500;
+                    boolean end=CatalogueRules.isLastPage(data.rawCount,repeated,raw[0],data.total,next,data.lastPage,500);
                     more.setVisibility(end?View.GONE:View.VISIBLE);more.setEnabled(!end);
                     if(!end&&foreground&&!requestBusy&&movieDialog==null)more.postDelayed(()->{if(load[0]!=null)load[0].run();},250);
                 });
@@ -891,7 +893,7 @@ public class MainActivity extends Activity {
         return !isDestroyed()&&client==active&&"Movies".equals(screen)&&movieRequest==request;
     }
     private boolean movieGroupMatches(String label,String group){
-        return !seriesCategory(label)&&("all".equals(group)||("tamil".equals(group)?isTamil(label):label.toLowerCase(Locale.ROOT).contains("english")));
+        return (!seriesCategory(label)||(!showCategory(label)&&("all".equals(group)||CatalogueRules.isSports(label))))&&("all".equals(group)||("tamil".equals(group)?isTamil(label):label.toLowerCase(Locale.ROOT).contains("english")));
     }
     private String movieGroupTitle(String group){
         return "tamil".equals(group)?"தமிழ் Movies":"english".equals(group)?"English Movies":"All Movies";
@@ -949,7 +951,7 @@ public class MainActivity extends Activity {
     }
     private void renderMovieCatalogue(LinearLayout body,PortalClient active,Map<String,String> cats,String group,String category,String label){
         if(client!=active||!"Movies".equals(screen))return;
-        if(seriesCategory(label)){if(showCategory(label)){requestedShowCategory=category;showPage("Shows");}else status.setText("This is a series category, not a movie category.");return;}
+        if(showCategory(label)){requestedShowCategory=category;showPage("Shows");return;}
         movieBrowse=null;movieRequest++;movieBack=()->renderMovieCategories(body,active,cats,group);body.removeAllViews();pageTitle.setText(movieGroupTitle(group));
         if(television){renderTvMovieCatalogue(body,active,category,label);return;}
         action(body,"‹ Back to categories",movieBack);
@@ -1124,13 +1126,21 @@ public class MainActivity extends Activity {
         if(m==null||m.contains("http://")||m.contains("https://"))return "Movie request failed. Check provider VOD compatibility.";
         return m;
     }
+    private PortalClient.ShowItem requestedSeries=null;
+    private String requestedSeriesCategory="*";
+    private void openSeries(PortalClient.Movie m){
+        requestedSeriesCategory=movieBrowse!=null?movieBrowse.category:"*";
+        requestedSeries=new PortalClient.ShowItem(m.source);showPage("Shows");
+    }
     private void movieDetails(PortalClient active,PortalClient.Movie m){
+        if(m.series){openSeries(m);return;}
         String description=m.description.trim();if(description.length()>3500)description=description.substring(0,3500)+"…";
         new android.app.AlertDialog.Builder(this).setTitle(m.name).setMessage(description.isEmpty()?"No description supplied by provider.":description)
             .setNegativeButton("Close",null).setPositiveButton("Play",(d,w)->openMovie(active,m)).show();
     }
     private void openMovie(PortalClient active,PortalClient.Movie movie){
         if(client!=active||!"Movies".equals(screen)||!connect.isEnabled())return;
+        if(movie.series){openSeries(movie);return;}
         final int request=++movieRequest;status.setText("Opening movie…");busy(true);
         worker.execute(()->{try{String url=active.resolveMovie(movie);runOnUiThread(()->{
             if(isDestroyed())return;busy(false);if(client!=active||!"Movies".equals(screen)||request!=movieRequest)return;

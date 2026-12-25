@@ -2,10 +2,29 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.jb.streampro'
     compileSdk 35
-    defaultConfig { applicationId 'com.jb.streampro'; minSdk 24; targetSdk 35; versionCode 52; versionName '0.7.0' }
+    defaultConfig { applicationId 'com.jb.streampro'; minSdk 24; targetSdk 35; versionCode 53; versionName '0.7.1' }
+    // Permanent release key is supplied through the environment and never committed.
+    def keystorePath = System.getenv('JB_KEYSTORE_FILE')
+    signingConfigs {
+        if (keystorePath) {
+            release {
+                storeFile file(keystorePath)
+                storePassword System.getenv('JB_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('JB_KEY_ALIAS')
+                keyPassword System.getenv('JB_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystorePath) signingConfig signingConfigs.release
+        }
+    }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     implementation 'androidx.core:core:1.13.1'
     implementation 'androidx.media3:media3-exoplayer:1.5.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.5.1'
