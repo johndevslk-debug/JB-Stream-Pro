@@ -44,6 +44,6 @@ final class SportsIndex {
             if(!folder(item.metadata.genre)&&(classify(title).isEmpty()||
                 !any(evidence,"replay","highlights","full match","vs","matchday","innings","qualifier","semi final","final","race replay")))return false;
         }
-        return TamilPackages.permittedSport(title,folder+" Sports",item.metadata.language)&&matches(key,title,folder);
+        return TamilPackages.permittedReplay(title,folder+" Sports",item.metadata.language)&&matches(key,title,folder);
     }
 }
