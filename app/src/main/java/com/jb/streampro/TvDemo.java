@@ -31,7 +31,9 @@ final class TvDemo {
     /** Physical display size, long side first. */
     static int[] display(Context c){
         DisplayMetrics m=new DisplayMetrics();
-        ((DisplayManager)c.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m);
+        // An activity's base context cannot look up displays while it is still being attached.
+        Context app=c.getApplicationContext()!=null?c.getApplicationContext():c;
+        ((DisplayManager)app.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m);
         return new int[]{Math.max(m.widthPixels,m.heightPixels),Math.min(m.widthPixels,m.heightPixels)};
     }
     static Context wrap(Context base){
