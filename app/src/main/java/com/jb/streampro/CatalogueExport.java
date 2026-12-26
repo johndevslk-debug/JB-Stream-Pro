@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /** Metadata-only catalogue export. No playback commands, URLs, tokens, MACs or artwork. */
 final class CatalogueExport {
@@ -13,16 +14,29 @@ final class CatalogueExport {
         final File file; final int channels,movies;
         Result(File f,int c,int m){file=f;channels=c;movies=m;}
     }
+    private static final Pattern TAMIL_CODE_PATTERN=Pattern.compile("(?s)(?<![a-z0-9])(?:tam|ta)(?![a-z0-9])");
+    private static final Pattern TAMIL_SCRIPT_PATTERN=Pattern.compile("[\\u0B80-\\u0BFF]");
+    private static final Pattern OTHER_LANG_PATTERN=Pattern.compile("(?s)(?<![a-z])(?:english|hindi|telugu|malayalam|kannada|bengali|punjabi|marathi|urdu|sinhala|odia|gujarati|arabic|french|spanish)(?![a-z])");
+    private static final Pattern KNOWN_TAMIL_PATTERN=Pattern.compile("(?s)(?<![a-z])(?:sun tv|ktv|sun music|sun news|vijay tv|star vijay|vijay super|zee tamil|jaya tv|jaya max|jaya plus|kalaignar tv|polimer tv|polimer news|puthiya thalaimurai|thanthi tv|captain tv|makkal tv|vasanth tv|chithiram|chutti tv|adithya tv)(?![a-z])");
+    private static final Pattern LINK_PATTERN=Pattern.compile("(?i)\\b(?:https?://|rtsp://|rtmp://|www\\.)\\S+");
+    private static final Pattern MAC_PATTERN=Pattern.compile("(?i)\\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\\b");
+    private static final Pattern WS_PATTERN=Pattern.compile("[\\r\\n\\t]");
+    private static final ThreadLocal<SimpleDateFormat> ISO_UTC=new ThreadLocal<SimpleDateFormat>(){
+        @Override protected SimpleDateFormat initialValue(){
+            SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'",Locale.ROOT);
+            f.setTimeZone(TimeZone.getTimeZone("UTC"));return f;
+        }
+    };
     private static boolean tamil(String value){
         if(value==null)return false;
         String v=value.toLowerCase(Locale.ROOT);
-        return v.contains("tamil")||v.contains("தமிழ்")||v.contains("tamizh")||v.contains("thamizh")||v.matches("(?s).*(?<![a-z0-9])(?:tam|ta)(?![a-z0-9]).*");
+        return v.contains("tamil")||v.contains("தமிழ்")||v.contains("tamizh")||v.contains("thamizh")||TAMIL_CODE_PATTERN.matcher(v).find();
     }
     private static boolean tamilScript(String value){
-        return value!=null&&value.matches("(?s).*[\\u0B80-\\u0BFF].*");
+        return value!=null&&TAMIL_SCRIPT_PATTERN.matcher(value).find();
     }
     private static boolean otherLanguage(String value){
-        return value!=null&&value.toLowerCase(Locale.ROOT).matches("(?s).*(?<![a-z])(?:english|hindi|telugu|malayalam|kannada|bengali|punjabi|marathi|urdu|sinhala|odia|gujarati|arabic|french|spanish)(?![a-z]).*");
+        return value!=null&&OTHER_LANG_PATTERN.matcher(value.toLowerCase(Locale.ROOT)).find();
     }
     private static boolean explicitTamilLanguage(String language){
         return tamil(language)||tamilScript(language);
@@ -31,8 +45,7 @@ final class CatalogueExport {
         return tamil(category)||tamilScript(category);
     }
     private static boolean knownTamilChannel(String title){
-        String n=title.toLowerCase(Locale.ROOT);
-        return n.matches("(?s).*(?<![a-z])(?:sun tv|ktv|sun music|sun news|vijay tv|star vijay|vijay super|zee tamil|jaya tv|jaya max|jaya plus|kalaignar tv|polimer tv|polimer news|puthiya thalaimurai|thanthi tv|captain tv|makkal tv|vasanth tv|chithiram|chutti tv|adithya tv)(?![a-z]).*");
+        return KNOWN_TAMIL_PATTERN.matcher(title.toLowerCase(Locale.ROOT)).find();
     }
     private static boolean tamilItem(String category,String title,String language,boolean channel){
         if(channel&&TamilPackages.excludedFromTamil(title,category,language))return false;
@@ -44,9 +57,9 @@ final class CatalogueExport {
     }
     private static String clean(String value){
         if(value==null)return "";
-        String s=value.replaceAll("(?i)\\b(?:https?://|rtsp://|rtmp://|www\\.)\\S+","[link removed]")
-            .replaceAll("(?i)\\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\\b","[identifier removed]")
-            .replaceAll("[\\r\\n\\t]"," ").trim();
+        String s=LINK_PATTERN.matcher(value).replaceAll("[link removed]");
+        s=MAC_PATTERN.matcher(s).replaceAll("[identifier removed]");
+        s=WS_PATTERN.matcher(s).replaceAll(" ").trim();
         if(!s.isEmpty()&&"=+-@".indexOf(s.charAt(0))>=0)s="'"+s;
         return s;
     }
@@ -54,7 +67,7 @@ final class CatalogueExport {
         for(int i=0;i<values.length;i++){if(i>0)w.write(',');w.write('"');w.write(clean(values[i]).replace("\"","\"\""));w.write('"');}w.write("\r\n");
     }
     private static String date(long time){
-        if(time<=0)return "";SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'",Locale.ROOT);f.setTimeZone(TimeZone.getTimeZone("UTC"));return f.format(new Date(time));
+        return time<=0?"":ISO_UTC.get().format(new Date(time));
     }
     static Result pull(PortalClient active,File cache,AtomicBoolean stop,Progress progress)throws Exception{
         File folder=new File(cache,"catalogue_share");if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Cannot create export folder.");
@@ -88,7 +101,7 @@ final class CatalogueExport {
                         for(Map.Entry<String,String> candidate:cats.entrySet())if(!"*".equals(candidate.getKey())&&tamilCategory(candidate.getValue()))actual.put(candidate.getKey(),candidate.getValue());
                         if(actual.isEmpty()){partial=true;row(w,"movie_status","","","","","","No Tamil-labelled movie category returned. Other categories were not requested.");}
                         for(String name:actual.values())row(w,"movie_category",name,"","","","","");
-                        int index=0;
+                        int index=0,failures=0;
                         for(Map.Entry<String,String> cat:actual.entrySet()){
                             if(stop.get()||blocked||pages>=5000){partial=true;break;}
                             index++;
@@ -100,7 +113,12 @@ final class CatalogueExport {
                                 progress.show("Movies: category "+index+"/"+actual.size()+"\n"+clean(cat.getValue())+" • Page "+p+"\n"+movieCount+" movie entries so far");
                                 PortalClient.MoviePage page;
                                 try{pages++;page=active.movies(cat.getKey(),"",p,true);}
-                                catch(Exception e){reason="Provider request failed; remaining categories not requested";blocked=true;break;}
+                                catch(Exception e){
+                                    String m=e.getMessage();
+                                    blocked=++failures>=3||(m!=null&&(m.startsWith("Portal denied")||m.startsWith("Portal rate limit")));
+                                    reason=blocked?"Provider request failed; remaining categories not requested":"Provider request failed";break;
+                                }
+                                failures=0;
                                 if(page.total>=0)reported=page.total;
                                 if(page.rawCount==0){complete=reported<0||raw>=reported;reason=complete?"Provider returned an empty page":"Empty page before reported total";break;}
                                 if(!pageKeys.add(page.pageKey)){complete=reported>=0&&raw>=reported;reason="Provider repeated a page";break;}

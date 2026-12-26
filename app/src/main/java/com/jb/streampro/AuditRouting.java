@@ -45,7 +45,7 @@ final class AuditRouting {
     }
     static boolean movieEligible(JSONObject row,PortalClient.Movie m,String label) {
         if (row.optInt("is_series",0)==1 || "true".equalsIgnoreCase(row.optString("is_series",""))) return false;
-        return TamilPackages.sportLabel(label) ? TamilPackages.permittedSport(m.name,label,m.language) :
+        return TamilPackages.sportLabel(label) ? TamilPackages.permittedReplay(m.name,label,m.language) :
                 !TamilPackages.excludedFromTamil(m.name,label,m.language);
     }
     static boolean hasChildren(String label, JSONObject row) {

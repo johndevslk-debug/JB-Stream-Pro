@@ -25,6 +25,14 @@ public class SportsIndexTest {
   assertFalse(SportsIndex.matches("football","General Sports","Sports"));
   assertTrue(SportsIndex.matches("other","General Sports","Sports"));
  }
+ @Test public void unlabelledCricketAndFootballOnly(){
+  assertTrue(TamilPackages.permittedReplay("IPL Highlights","Cricket Sports",""));
+  assertTrue(TamilPackages.permittedReplay("UEFA Final","Sports",""));
+  assertFalse(TamilPackages.permittedReplay("Wimbledon Final","Tennis Sports",""));
+  assertFalse(TamilPackages.permittedReplay("IPL Highlights Hindi","Cricket Sports",""));
+  assertFalse(TamilPackages.permittedReplay("IPL Highlights [TEL]","Cricket Sports",""));
+  assertFalse(TamilPackages.permittedReplay("IPL Highlights","Cricket Sports","French"));
+ }
  @Test public void replaysAndSeries()throws Exception{
   JSONObject row=new JSONObject().put("name","IPL Highlights").put("is_series",1);
   assertTrue(SportsIndex.accepts("cricket","Tamil TV Shows",new PortalClient.ShowItem(row)));

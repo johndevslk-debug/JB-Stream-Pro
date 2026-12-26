@@ -48,5 +48,9 @@ public class CatalogueRegressionTest {
         scan.accept(c,first);scan.accept(c,first);assertFalse(scan.complete());assertTrue(scan.done());
         DeepCatalogue failure=new DeepCatalogue(Collections.singletonMap("7","Tamil TV Shows"));
         failure.requestFailed();failure.requestFailed();assertFalse(failure.done());failure.requestFailed();assertTrue(failure.done());assertFalse(failure.complete());
+        Map<String,String> two=new LinkedHashMap<>();two.put("7","Tamil TV Shows");two.put("8","Tamil Serials");
+        DeepCatalogue partial=new DeepCatalogue(two);
+        partial.requestFailed();partial.requestFailed();partial.requestFailed();
+        assertFalse(partial.done());assertEquals("8",partial.queue.peek().folder);
     }
 }
