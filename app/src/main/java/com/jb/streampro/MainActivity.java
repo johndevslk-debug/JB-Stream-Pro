@@ -2222,14 +2222,11 @@ public class MainActivity extends Activity {
         TextView meta=text(depth==2?"▶ Episode":depth==1?"Season":item.metadata.year,12);meta.setTextColor(MUTED);tile.addView(meta);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,depth==0?posterHeight+dp(88):dp(86));lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,lp);tile.setContentDescription(item.name);tile.setOnClickListener(v->click.run());return tile;
     }
-<<<<<<< HEAD
     private String installedVersion(){
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
         catch(android.content.pm.PackageManager.NameNotFoundException e){return "";}
     }
-=======
     private static final java.util.regex.Pattern EPISODE_ORDINAL=java.util.regex.Pattern.compile("(?i)\\bE(?:P(?:ISODE)?)?\\s*0*([0-9]{1,7})\\b");
->>>>>>> origin/test/premium-rc6
     private int episodeOrdinal(String title){
         java.util.regex.Matcher m=EPISODE_ORDINAL.matcher(title);
         if(m.find())try{return Integer.parseInt(m.group(1));}catch(NumberFormatException ignored){}return -1;
