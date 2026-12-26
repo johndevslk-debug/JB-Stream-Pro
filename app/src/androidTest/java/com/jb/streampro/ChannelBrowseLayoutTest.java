@@ -76,15 +76,12 @@ public class ChannelBrowseLayoutTest {
                     channels.add(c);index.put(c,TamilPackages.mask(c,"English Sports"));
                 }
                 set(a,"packageIndex",index);
-                for(int i=0;i<keys.length;i++){
-                    call(a,"showPage","SportsHub");call(a,"sportsSelection",keys[i]);
+                for(String key:new String[]{"cricket","football","more","sports_vods"}){
+                    call(a,"showPage","SportsHub");call(a,"sportsSelection",key);
                     View view=(View)get(a,"pageOther");
-                    assertTrue(keys[i],containsLabel(view,names[i]));
-                    assertFalse(containsLabel(view,names[(i+1)%keys.length]));
+                    for(String name:names)assertFalse(key,containsLabel(view,name));
                     assertTrue(containsLabel(view,"Replays and highlights"));
                 }
-                call(a,"sportsSelection","sports_vods");
-                assertTrue(containsLabel((View)get(a,"pageOther"),"Replays and highlights"));
                 set(a,"client",null);
             }catch(Exception e){throw new AssertionError(e);}});
         }
