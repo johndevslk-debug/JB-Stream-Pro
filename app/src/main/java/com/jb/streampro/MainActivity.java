@@ -395,10 +395,12 @@ public class MainActivity extends Activity {
     }
     private void refreshPackageCounts(){
         if(!television||packageCounts.isEmpty())return;
-        for(Map.Entry<String,TextView> entry:packageCounts.entrySet()){
-            int n=0;if(client!=null)for(PortalClient.Channel c:channels)if(!hiddenGenres.contains(c.genre)&&packageMatch(c,entry.getKey()))n++;
-            entry.getValue().setText(client==null?"Connect to load":n+" channels");
-        }
+        if(client==null){for(TextView view:packageCounts.values())view.setText("Connect to load");return;}
+        // One pass over the channels instead of one per package tile.
+        Map<String,Integer> counts=new HashMap<>();
+        for(PortalClient.Channel c:channels)if(!hiddenGenres.contains(c.genre))
+            for(String id:packageCounts.keySet())if(packageMatch(c,id))counts.merge(id,1,Integer::sum);
+        for(Map.Entry<String,TextView> entry:packageCounts.entrySet())entry.getValue().setText(counts.getOrDefault(entry.getKey(),0)+" channels");
     }
     private void addTvTiles(LinearLayout parent,String[] labels,String[] values,boolean movies){
         int columns=television?labels.length:2;LinearLayout row=null;
@@ -2220,8 +2222,9 @@ public class MainActivity extends Activity {
         TextView meta=text(depth==2?"▶ Episode":depth==1?"Season":item.metadata.year,12);meta.setTextColor(MUTED);tile.addView(meta);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,depth==0?posterHeight+dp(88):dp(86));lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,lp);tile.setContentDescription(item.name);tile.setOnClickListener(v->click.run());return tile;
     }
+    private static final java.util.regex.Pattern EPISODE_ORDINAL=java.util.regex.Pattern.compile("(?i)\\bE(?:P(?:ISODE)?)?\\s*0*([0-9]{1,7})\\b");
     private int episodeOrdinal(String title){
-        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)\\bE(?:P(?:ISODE)?)?\\s*0*([0-9]{1,7})\\b").matcher(title);
+        java.util.regex.Matcher m=EPISODE_ORDINAL.matcher(title);
         if(m.find())try{return Integer.parseInt(m.group(1));}catch(NumberFormatException ignored){}return -1;
     }
     private void renderShowDetail(LinearLayout body,PortalClient active,Map<String,String> cats,String category,PortalClient.ShowItem parent,Runnable back){

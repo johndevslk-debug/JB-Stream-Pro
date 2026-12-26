@@ -3,6 +3,7 @@ import org.json.*;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 import java.nio.charset.StandardCharsets;
 
 /** Bounded, allowlisted metadata report. Never serializes raw response bodies. */
@@ -13,10 +14,17 @@ final class IntelligenceExport {
     private static final Set<String> ID_FIELDS=new HashSet<>(Arrays.asList("id","movie_id","season_id","episode_id","tv_genre_id","genre_id","category_id"));
     private static final Set<String> KNOWN=new HashSet<>();
     static{Collections.addAll(KNOWN,FIELDS);Collections.addAll(KNOWN,PRESENCE);}
+    private static final Pattern SENSITIVE_PATTERN=Pattern.compile("(?is)(?:https?\\s*[:%]|rtsp:|rtmp:|www\\.|://|%3a%2f|bearer\\s|(?:token|password|passwd|secret|api[_ -]?key|authorization|cookie|username)\\s*[:=]|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}|(?:\\d{1,3}\\.){3}\\d{1,3})");
+    private static final Pattern CNTRL_PATTERN=Pattern.compile("[\\p{Cntrl}]");
+    private static final Pattern LONG_TOKEN_PATTERN=Pattern.compile("[A-Za-z0-9_+/=-]{40,}");
+    private static final Pattern NUM_ID_PATTERN=Pattern.compile("[0-9]{1,12}");
+    private static final Pattern EP_NUM_PATTERN=Pattern.compile("[0-9]{1,8}");
+    private static final Pattern TAMIL_PATTERN=Pattern.compile("(?s)(?:tamil|tamizh|thamizh|தமிழ்|\\btam\\b)");
+    private static final Pattern SHOW_PATTERN=Pattern.compile("(?s)(?:\\bseries\\b|\\bshows?\\b|\\bserials?\\b|நிகழ்ச்சி|தொடர்)");
     private static String clean(String s){
         if(s==null)return "";
-        if(s.matches("(?is).*(?:https?\\s*[:%]|rtsp:|rtmp:|www\\.|://|%3a%2f|bearer\\s|(?:token|password|passwd|secret|api[_ -]?key|authorization|cookie|username)\\s*[:=]|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|[\\w.+-]+@[\\w.-]+\\.[a-z]{2,}|(?:\\d{1,3}\\.){3}\\d{1,3}).*"))return "[redacted]";
-        s=s.replaceAll("[\\p{Cntrl}]"," ").replaceAll("[A-Za-z0-9_+/=-]{40,}","[redacted]");
+        if(SENSITIVE_PATTERN.matcher(s).find())return "[redacted]";
+        s=LONG_TOKEN_PATTERN.matcher(CNTRL_PATTERN.matcher(s).replaceAll(" ")).replaceAll("[redacted]");
         return s.length()>180?s.substring(0,180):s;
     }
     private static JSONArray rows(Object data){
@@ -28,12 +36,12 @@ final class IntelligenceExport {
         JSONObject safe=new JSONObject(),shape=new JSONObject();
         for(String field:FIELDS){Object value=o.opt(field);if(value==null||value==JSONObject.NULL)continue;shape.put(field,type(value));
             if(value instanceof JSONObject||value instanceof JSONArray)continue;
-            if(ID_FIELDS.contains(field)){String v=String.valueOf(value);if(v.matches("[0-9]{1,12}"))safe.put(field,v);}
+            if(ID_FIELDS.contains(field)){String v=String.valueOf(value);if(NUM_ID_PATTERN.matcher(v).matches())safe.put(field,v);}
             else if(value instanceof Number||value instanceof Boolean)safe.put(field,value);
             else safe.put(field,clean(String.valueOf(value)));
         }
         for(String field:PRESENCE){Object v=o.opt(field);if(v!=null){shape.put(field,type(v));safe.put("has_"+field,v!=JSONObject.NULL&&!String.valueOf(v).trim().isEmpty()&&!"null".equalsIgnoreCase(String.valueOf(v)));}}
-        JSONArray a=o.optJSONArray("series");if(a!=null){JSONArray nums=new JSONArray();for(int i=0;i<Math.min(a.length(),300);i++){String n=a.optString(i,"");if(n.matches("[0-9]{1,8}"))nums.put(n);}safe.put("series_numbers",nums);safe.put("series_array_length",a.length());}
+        JSONArray a=o.optJSONArray("series");if(a!=null){JSONArray nums=new JSONArray();for(int i=0;i<Math.min(a.length(),300);i++){String n=a.optString(i,"");if(EP_NUM_PATTERN.matcher(n).matches())nums.put(n);}safe.put("series_numbers",nums);safe.put("series_array_length",a.length());}
         int unknown=0;Iterator<String> keys=o.keys();while(keys.hasNext())if(!KNOWN.contains(keys.next()))unknown++;
         safe.put("known_field_types",shape);safe.put("unknown_field_count",unknown);return safe;
     }
@@ -44,9 +52,9 @@ final class IntelligenceExport {
         else result.put("rows_supported",false);
         return result;
     }
-    private static boolean tamil(String s){return s.toLowerCase(Locale.ROOT).matches("(?s).*(?:tamil|tamizh|thamizh|தமிழ்|\\btam\\b).*");}
-    private static boolean show(String s){return s.toLowerCase(Locale.ROOT).matches("(?s).*(?:\\bseries\\b|\\bshows?\\b|\\bserials?\\b|நிகழ்ச்சி|தொடர்).*");}
-    private static String id(JSONObject o,String... keys){for(String k:keys){String v=o.optString(k,"");if(v.matches("[0-9]{1,12}")&&!"0".equals(v))return v;}return "";}
+    private static boolean tamil(String s){return TAMIL_PATTERN.matcher(s.toLowerCase(Locale.ROOT)).find();}
+    private static boolean show(String s){return SHOW_PATTERN.matcher(s.toLowerCase(Locale.ROOT)).find();}
+    private static String id(JSONObject o,String... keys){for(String k:keys){String v=o.optString(k,"");if(NUM_ID_PATTERN.matcher(v).matches()&&!"0".equals(v))return v;}return "";}
     private static boolean stop(AtomicBoolean flag){return flag.get()||Thread.currentThread().isInterrupted();}
     static File pull(PortalClient active,File cache,AtomicBoolean flag,Progress progress)throws Exception{
         JSONObject report=new JSONObject();report.put("schema_version",1);report.put("app_version","0.6.7");
