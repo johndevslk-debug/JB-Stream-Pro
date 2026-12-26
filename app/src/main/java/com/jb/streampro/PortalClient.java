@@ -261,6 +261,18 @@ final class PortalClient {
             String v=o.optString(key,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;
         }return "";
     }
+    private static final String[] ADDED_DATE_KEYS={"added","added_at","date_added","created_at"};
+    private static final ThreadLocal<java.text.SimpleDateFormat[]> DATE_FORMATS=new ThreadLocal<java.text.SimpleDateFormat[]>(){
+        @Override protected java.text.SimpleDateFormat[] initialValue(){
+            String[] patterns={"yyyy-MM-dd HH:mm:ss","yyyy-MM-dd'T'HH:mm:ssXXX","yyyy-MM-dd"};
+            java.text.SimpleDateFormat[] formats=new java.text.SimpleDateFormat[patterns.length];
+            for(int i=0;i<patterns.length;i++){
+                formats[i]=new java.text.SimpleDateFormat(patterns[i],Locale.ROOT);
+                formats[i].setLenient(false);formats[i].setTimeZone(TimeZone.getTimeZone("UTC"));
+            }
+            return formats;
+        }
+    };
     static final class Movie {
         final String id,name,command,year,description,poster,rating,duration,genre,language;
         final long added;
@@ -269,11 +281,11 @@ final class PortalClient {
         Movie(JSONObject o){filmArt=ArtworkSources.film(o);id=o.optString("id","");name=o.optString("name",o.optString("title","Untitled"));command=o.optString("cmd","");year=o.optString("year","");description=field(o,"description","plot");posters=ArtworkSources.candidates(o);poster=posters.isEmpty()?"":posters.get(0);rating=field(o,"rating_imdb","imdb_rating","imdb","rating");duration=field(o,"time","duration","runtime");genre=field(o,"genres_str","genre","genres","genre_name");language=PortalClient.language(o);added=addedTime(o);}
         private static String field(JSONObject o,String... keys){for(String k:keys){String v=o.optString(k,"").trim();if(!v.isEmpty()&&!"null".equalsIgnoreCase(v))return v;}return "";}
         private static long addedTime(JSONObject o){
-            for(String key:new String[]{"added","added_at","date_added","created_at"}){
+            for(String key:ADDED_DATE_KEYS){
                 String value=o.optString(key,"").trim();if(value.isEmpty())continue;
                 try{long epoch=Long.parseLong(value);if(epoch>=1000000000000L&&epoch<10000000000000L)return epoch;if(epoch>=1000000000L&&epoch<10000000000L)return epoch*1000L;}catch(NumberFormatException ignored){}
-                for(String pattern:new String[]{"yyyy-MM-dd HH:mm:ss","yyyy-MM-dd'T'HH:mm:ssXXX","yyyy-MM-dd"}){
-                    try{java.text.SimpleDateFormat f=new java.text.SimpleDateFormat(pattern,Locale.ROOT);f.setLenient(false);f.setTimeZone(TimeZone.getTimeZone("UTC"));java.text.ParsePosition pos=new java.text.ParsePosition(0);Date d=f.parse(value,pos);if(d!=null&&pos.getIndex()==value.length()&&d.getTime()>0)return d.getTime();}catch(IllegalArgumentException ignored){}
+                for(java.text.SimpleDateFormat f:DATE_FORMATS.get()){
+                    try{java.text.ParsePosition pos=new java.text.ParsePosition(0);Date d=f.parse(value,pos);if(d!=null&&pos.getIndex()==value.length()&&d.getTime()>0)return d.getTime();}catch(IllegalArgumentException ignored){}
                 }
             }return 0;
         }
