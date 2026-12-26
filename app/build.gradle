@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.jb.streampro'
     compileSdk 35
-    defaultConfig { applicationId 'com.jb.streampro.player.autosort.rc6'; minSdk 24; targetSdk 35; versionCode 108; versionName '1.0.0-rc6.3'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+    defaultConfig { applicationId 'com.jb.streampro.player.autosort.rc6'; minSdk 24; targetSdk 35; versionCode 109; versionName '1.0.0-rc6.4'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
     // Permanent release key is supplied through the environment and never committed.
     def keystorePath = System.getenv('JB_KEYSTORE_FILE')
     signingConfigs {

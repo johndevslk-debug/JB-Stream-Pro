@@ -1,7 +1,7 @@
 name: Signed release
 on:
   push:
-    branches: [test/premium-rc6]
+    branches: [test/premium-rc6, feature/tv-demo-mode]
   pull_request:
     branches: [test/premium-rc6]
   workflow_dispatch:
@@ -29,8 +29,8 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
   release:
-    # Never runs for pull requests, so signing secrets are only used on main.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/test/premium-rc6'
+    # Never runs for pull requests. Signing secrets are used only on these two branches.
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/test/premium-rc6' || github.ref == 'refs/heads/feature/tv-demo-mode')
     needs: build
     runs-on: ubuntu-latest
     env:
