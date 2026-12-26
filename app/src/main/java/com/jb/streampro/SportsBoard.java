@@ -10,10 +10,10 @@ import java.util.function.Consumer;
 /** Responsive native sports navigation with scalable marks and a visible remote focus ring. */
 final class SportsBoard extends LinearLayout {
     static final int INK=0xff112943, SUB=0xff526980, PAPER=0xfff3f7fc;
-    static final String[] KEYS={"cricket","football","tennis","motorsports","combat","basketball","other","sports_vods"};
-    static final String[] EN={"Cricket","Football","Tennis","Motorsports","Combat Sports","Basketball","Other Sports","Sports VODs"};
-    static final String[] TA={"கிரிக்கெட்","கால்பந்து","டென்னிஸ்","மோட்டார் விளையாட்டு","சண்டை விளையாட்டு","கூடைப்பந்து","மற்ற விளையாட்டுகள்","மறுஒளிபரப்பு"};
-    private static final int[] hues={0xff007967,0xff2556c5,0xff6b8111,0xffbc4220,0xffb63762,0xffac5408,0xff6c48bc,0xff166083};
+    static final String[] KEYS={"cricket","football","more"};
+    static final String[] EN={"Cricket","Football","Other Sports"};
+    static final String[] TA={"கிரிக்கெட்","கால்பந்து","மற்ற விளையாட்டுகள்"};
+    private static final int[] hues={0xff007967,0xff2556c5,0xff6c48bc};
     final View hero;
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private TextView label(String s,int size,int tint,boolean bold){
@@ -49,7 +49,8 @@ final class SportsBoard extends LinearLayout {
         feature.addView(intro,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL));
         feature.setContentDescription("Live Sports, "+count);feature.setOnClickListener(v->open.accept("live_sports"));
         LayoutParams hp=new LayoutParams(-1,Math.round(dp(wide?118:108)*Math.max(1f,getResources().getConfiguration().fontScale)));hp.setMargins(dp(4),dp(4),dp(4),dp(6));addView(feature,hp);
-        LinearLayout line=null;int columns=wide&&getResources().getConfiguration().screenWidthDp>=680?4:2;
+        TextView vod=label("VOD  ·  மறுஒளிபரப்பு",wide?18:16,Color.WHITE,true);vod.setPadding(dp(6),dp(6),dp(6),dp(2));addView(vod);
+        LinearLayout line=null;int columns=wide&&getResources().getConfiguration().screenWidthDp>=680?3:2;
         for(int i=0;i<KEYS.length;i++){
             if(i%columns==0){line=new LinearLayout(context);line.setBaselineAligned(false);addView(line,new LayoutParams(-1,-2));}
             String key=KEYS[i];
@@ -94,12 +95,7 @@ final class SportsBoard extends LinearLayout {
         static final String[] GLYPHS={
             "M6 21L16 11L21 16L11 26L6 21ZM19 13L26 6 M19 23A3 3 0 1 0 25 23A3 3 0 1 0 19 23",
             "M16 5A11 11 0 1 1 15.99 5 M16 11L21 15L19 20H13L11 15Z M16 11V5M21 15L26 13M11 15L6 13M13 20L10 25M19 20L22 25",
-            "M16 5A11 11 0 1 1 15.99 5M6 13Q19 14 19 26M13 6Q13 18 26 19",
-            "M7 27L10 6Q14 4 18 7T27 7L25 19Q20 21 16 18T8 18 M10 11Q14 10 17 13T26 13M15 6L13 17M21 8L19 19",
-            "M10 20L7 14Q5 9 10 7L17 5Q23 4 24 9L25 13Q26 17 21 21L10 20ZM10 20V26H21V21M7 13Q12 10 14 15L15 17",
-            "M16 5A11 11 0 1 1 15.99 5M8 8L24 24M8 24L24 8M5 16Q15 17 16 27M16 5Q17 15 27 16",
-            "M11 6H21V12Q21 19 16 20Q11 19 11 12ZM11 8H6Q6 16 12 16M21 8H26Q26 16 20 16M16 20V25M11 26H21",
-            "M6 15A10 10 0 1 1 8 22M5 9V15H11M14 12L21 16L14 20Z"
+            "M11 6H21V12Q21 19 16 20Q11 19 11 12ZM11 8H6Q6 16 12 16M21 8H26Q26 16 20 16M16 20V25M11 26H21"
         };
         final Path glyph;
         Mark(Context c,int i){super(c);idx=i;glyph=androidx.core.graphics.PathParser.createPathFromPathData(GLYPHS[i]);}

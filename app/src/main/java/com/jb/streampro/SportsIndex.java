@@ -34,6 +34,8 @@ final class SportsIndex {
         if("sports_vods".equals(key))return true;
         String kind=classify(name);
         if(kind.isEmpty())kind=classify(group);
+        // "more" is every sport without its own VOD tile.
+        if("more".equals(key))return !"cricket".equals(kind)&&!"football".equals(kind);
         return kind.isEmpty()?"other".equals(key):key.equals(kind);
     }
     static boolean accepts(String key,String folder,PortalClient.ShowItem item){

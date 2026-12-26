@@ -940,34 +940,6 @@ public class MainActivity extends Activity {
     private TextView caption(String value,int color){
         TextView v=heading(value,12);v.setTextColor(color);v.setLetterSpacing(.09f);return v;
     }
-    private final class Station extends LinearLayout{
-        final TextView detail;
-        Station(PortalClient active,PortalClient.Channel c,boolean shared){
-            super(MainActivity.this);setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(12),dp(10),dp(12),dp(10));
-            setBackground(studioShape(false));setFocusable(true);setClickable(true);
-            FrameLayout badge=new FrameLayout(MainActivity.this);
-            badge.setBackground(shape(0xfff5f9ff,0,10));badge.setClipToOutline(true);
-            TextView initial=heading(c.name.isEmpty()?"TV":c.name.substring(0,c.name.offsetByCodePoints(0,1)),19);
-            initial.setGravity(Gravity.CENTER);initial.setTextColor(NAVY);badge.addView(initial,new FrameLayout.LayoutParams(-1,-1));
-            ImageView art=new ImageView(MainActivity.this){
-                @Override public void setImageBitmap(android.graphics.Bitmap bitmap){
-                    super.setImageBitmap(bitmap);initial.setVisibility(bitmap==null?VISIBLE:GONE);
-                }
-            };
-            art.setPadding(dp(4),dp(4),dp(4),dp(4));art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            badge.addView(art,new FrameLayout.LayoutParams(-1,-1));addView(badge,new LinearLayout.LayoutParams(dp(60),dp(44)));
-            String genre=active.genres.getOrDefault(c.genre,"");
-            ExternalArtworkRef alt=getPreferences(MODE_PRIVATE).getBoolean("verified_external_artwork",true)?VerifiedChannelLogos.find(c.name,c.language,genre):null;
-            bindArtwork(active,active.channelLogoUrls(c),alt,art,dp(90),dp(60),false,true);
-            LinearLayout labels=column();labels.setPadding(dp(12),0,dp(6),0);
-            labels.addView(heading(c.name,television?17:15));detail=text(shared?"Multi-sport network":"Channel match",13);
-            detail.setTextColor(shared?0xffadc1d7:0xff7aead2);labels.addView(detail);
-            addView(labels,new LinearLayout.LayoutParams(0,-2,1));TextView play=text("▶",16);play.setTextColor(0xff80edda);addView(play);
-        }
-    }
-    private PortalClient guideClient;
-    private final Map<String,Long> guideTimes=new HashMap<>();
-    private final Map<String,String> guideText=new HashMap<>();
     private void sportsSelection(String key){
         final PortalClient active=client;
         if(active==null){status.setText("Connect your portal in Settings first.");return;}
@@ -976,81 +948,13 @@ public class MainActivity extends Activity {
         pageOther.removeAllViews();LinearLayout body=column();scroller(pageOther,body);
         int request=++showRequest;
         showBack=()->showPage("SportsHub");
-        pageTitle.setText("sports_vods".equals(key)?"Sports VODs":"combat".equals(key)?"Combat Sports":"other".equals(key)?"Other Sports":niceKey(key));
+        pageTitle.setText("sports_vods".equals(key)?"Sports VODs":"more".equals(key)?"Other Sports VOD":niceKey(key)+" VOD");
         studioSurface();if(!requestBusy)status.setText("");
         LinearLayout shortcuts=new LinearLayout(this);shortcuts.setGravity(Gravity.CENTER_VERTICAL);
         Button back=button("‹  Sports");studioButton(back,false);back.setOnClickListener(v->showBack.run());
         shortcuts.addView(back,new LinearLayout.LayoutParams(0,-2,1));shortcuts.addView(new Space(this),new LinearLayout.LayoutParams(dp(8),1));
-        Button showAll=button("All live sports");studioButton(showAll,false);showAll.setOnClickListener(v->{showPage("SportsHub");pearlLiveBrowse("@pkg:sports");});
+        Button showAll=button("Live Sports");studioButton(showAll,false);showAll.setOnClickListener(v->{showPage("SportsHub");pearlLiveBrowse("@pkg:sports");});
         shortcuts.addView(showAll,new LinearLayout.LayoutParams(0,-2,1));add(body,shortcuts);
-        if(!"sports_vods".equals(key)){
-            ArrayList<PortalClient.Channel> live=new ArrayList<>(),general=new ArrayList<>();
-            Set<String> seenLive=new HashSet<>();
-            for(PortalClient.Channel c:channels){
-                if(hiddenGenres.contains(c.genre)||!packageMatch(c,"sports"))continue;
-                String kind=SportsIndex.liveKind(c.name,active.genres.getOrDefault(c.genre,""));
-                if(!kind.isEmpty()&&!key.equals(kind))continue;
-                if(!seenLive.add(c.id.isEmpty()?key(c):c.id))continue;
-                (kind.isEmpty()?general:live).add(c);
-            }
-            Comparator<PortalClient.Channel> rank=Comparator.comparingInt(c->TamilPackages.sportPriority(c,active.genres.getOrDefault(c.genre,"")));
-            live.sort(rank);general.sort(rank);
-            LinearLayout direct=column(),shared=column();
-            TextView title=heading(live.isEmpty()?"Checking programme guide…":"Live channels · "+live.size(),18);
-            add(body,title);add(body,direct);
-            TextView networks=text("General sports channels  ·  Coverage varies by schedule",14);networks.setTextColor(0xffbbcee4);
-            add(body,networks);add(body,shared);
-            if(general.isEmpty())networks.setVisibility(View.GONE);
-            if(live.isEmpty()&&general.isEmpty())title.setText("No matching channel in this lineup");
-            if(guideClient!=active){guideClient=active;guideTimes.clear();guideText.clear();}
-            class Guide {
-                int index=0,matches=live.size();
-                final Map<PortalClient.Channel,Station> buttons=new IdentityHashMap<>();
-                void row(PortalClient.Channel c,LinearLayout parent){
-                    Station b=new Station(active,c,parent==shared);buttons.put(c,b);add(parent,b);
-                    b.setOnClickListener(v->{
-                        if(client!=active||requestBusy){status.setText("Please wait for the current request.");return;}
-                        showPage("SportsHub");pearlLiveBrowse("Sports");resolve(c);
-                    });
-                }
-                void apply(PortalClient.Channel c,String guide){
-                    String line=SportsIndex.programme(key,guide);
-                    if(line.isEmpty())return;
-                    Station b=buttons.get(c);boolean focused=b.hasFocus();
-                    shared.removeView(b);add(direct,b);b.detail.setText("Guide  ·  "+line);b.detail.setTextColor(0xff80e9d3);
-                    if(focused)b.requestFocus();
-                    title.setText("Live channels · "+(++matches));
-                    if(shared.getChildCount()==0)networks.setVisibility(View.GONE);
-                }
-                void next(){
-                    if(!activeShow(active,request)||!foreground)return;
-                    while(index<general.size()){
-                        PortalClient.Channel c=general.get(index++);
-                        if(c.id.isEmpty())continue;
-                        Long at=guideTimes.get(c.id);
-                        if(at!=null&&android.os.SystemClock.elapsedRealtime()-at<300000L){
-                            apply(c,guideText.get(c.id));continue;
-                        }
-                        worker.execute(()->{
-                            String value="";
-                            try{value=active.epg(c);}catch(Exception ignored){}
-                            final String guide=value;
-                            runOnUiThread(()->{
-                                if(!activeShow(active,request))return;
-                                guideTimes.put(c.id,android.os.SystemClock.elapsedRealtime());
-                                guideText.put(c.id,guide);apply(c,guide);
-                                body.postDelayed(this::next,250);
-                            });
-                        });return;
-                    }
-                    if(matches==0&&!general.isEmpty())title.setText("No specific listing in the guide");
-                }
-            }
-            Guide guide=new Guide();
-            for(PortalClient.Channel c:live)guide.row(c,direct);
-            for(PortalClient.Channel c:general)guide.row(c,shared);
-            body.post(guide::next);
-        }
 
         add(body,heading("Replays and highlights",18));
         TextView info=text("Checking provider folders…",14);info.setTextColor(0xffb2c6de);add(body,info);
@@ -1061,7 +965,7 @@ public class MainActivity extends Activity {
             Map<String,String> cats;
             ArrayDeque<String> folders=new ArrayDeque<>();
             Set<String> seen=new HashSet<>(),pages=new HashSet<>();
-            int page=1,raw=0,count=0,failed=0,scanned=0;
+            int page=1,raw=0,count=0,failed=0;
             void next(){
                 if(!activeShow(active,request))return;
                 more.setVisibility(View.GONE);
@@ -1102,10 +1006,7 @@ public class MainActivity extends Activity {
                             if(repeat||(!end&&number>=500)||(data.rawCount==0&&data.total>raw))failed++;
                             if(end||number>=500)advance();else page++;
                             if(folders.isEmpty())next();
-                            else if(++scanned>=12||count>=40){
-                                info.setText(count+" on-demand listings so far");more.setVisibility(View.VISIBLE);
-                                more.setOnClickListener(v->{scanned=0;next();});
-                            }else body.postDelayed(this::next,250);
+                            else body.postDelayed(this::next,250);
                         });
                     }catch(Exception error){runOnUiThread(()->{
                         if(!activeShow(active,request))return;

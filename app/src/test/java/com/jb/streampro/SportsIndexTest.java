@@ -25,6 +25,12 @@ public class SportsIndexTest {
   assertFalse(SportsIndex.matches("football","General Sports","Sports"));
   assertTrue(SportsIndex.matches("other","General Sports","Sports"));
  }
+ @Test public void otherVodTileKeepsRemainingSports(){
+  for(String name:new String[]{"Wimbledon","MotoGP","UFC","NBA","Golf","General Sports"})
+    assertTrue(name,SportsIndex.matches("more",name,"Sports"));
+  assertFalse(SportsIndex.matches("more","IPL","Sports"));
+  assertFalse(SportsIndex.matches("more","UEFA","Sports"));
+ }
  @Test public void unlabelledCricketAndFootballOnly(){
   assertTrue(TamilPackages.permittedReplay("IPL Highlights","Cricket Sports",""));
   assertTrue(TamilPackages.permittedReplay("UEFA Final","Sports",""));

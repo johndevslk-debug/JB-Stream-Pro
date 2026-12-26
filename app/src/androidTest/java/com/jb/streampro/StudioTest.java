@@ -104,9 +104,8 @@ public class StudioTest {
             });
             scenario.onActivity(a->{try{
                 call(a,"showPage","SportsHub");call(a,"sportsSelection","cricket");
-                assertNotNull(find(a.getWindow().getDecorView(),"Cricket Tamil"));
-                assertNull(find(a.getWindow().getDecorView(),"Football 3"));
-                assertNotNull(find(a.getWindow().getDecorView(),"Sports Network"));
+                assertNotNull(find(a.getWindow().getDecorView(),"Replays and highlights"));
+                assertNull(find(a.getWindow().getDecorView(),"Cricket Tamil"));
             }catch(Exception e){throw new AssertionError(e);}});
             shot("cricket");
         }
