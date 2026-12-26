@@ -37,6 +37,15 @@ final class TamilPackages {
     static boolean sportLabel(String value){String v=normalized(value);return any(v,"sport","sports","cricket","football","soccer","tennis","basketball","rugby","hockey","boxing","wrestling","ufc","mma","motorsport","motorsports","formula 1","f1","nba","nfl","highlights","விளையாட்டு");}
     static boolean englishLabel(String v){return any(normalized(v),"english","eng","en");}
     static boolean permittedSport(String name,String category,String language){if(!sportLabel(name)&&!sportLabel(category))return false;String l=normalized(language);if(tamilLabel(l)||englishLabel(language))return true;if(foreignLanguage(l))return false;return tamilLabel(normalized(name))||tamilLabel(normalized(category))||englishLabel(name)||englishLabel(category);}
+    /** On-demand sport: cricket and football are also allowed when nothing states a language. */
+    static boolean permittedReplay(String name,String category,String language){
+        if(permittedSport(name,category,language))return true;
+        String kind=SportsIndex.classify(name);if(kind.isEmpty())kind=SportsIndex.classify(category);
+        if(!"cricket".equals(kind)&&!"football".equals(kind))return false;
+        if(!normalized(language).trim().isEmpty())return false;
+        String text=normalized(name+" "+category);
+        return !foreignLanguage(text)&&!any(text,"hin","tel","mal","kan");
+    }
     // Applies only to the live list; sports VOD remains available separately.
     static boolean liveSport(PortalClient.Channel c,String category){
         String n=normalized(c.name),g=normalized(category);
