@@ -240,7 +240,7 @@ public class MainActivity extends Activity {
         settings=column();settings.setPadding(dp(4),dp(4),dp(4),dp(4));
         portal=input("Provider portal URL");portal.setInputType(17);String storedPortal=getPreferences(MODE_PRIVATE).getString("portal_url",DEFAULT_PORTAL);if("http://new.gprod.co/".equals(storedPortal)||"http://new.gprod.co".equals(storedPortal))storedPortal="http://new.gprod.co/stalker_portal/server/load.php";portal.setText(storedPortal);add(settings,portal);
         endpointButton=button("Choose provider-approved API path");add(settings,endpointButton);endpointButton.setOnClickListener(v->chooseEndpoint());
-        mac=input("Provider-assigned MAC address");mac.setInputType(129);mac.setSaveEnabled(false);add(settings,mac);
+        mac=input("Provider-assigned MAC address");mac.setInputType(129);mac.setSaveEnabled(false);add(settings,mac);autoColons(mac);
         String saved=getPreferences(MODE_PRIVATE).getString(SAVED_MAC,getPreferences(MODE_PRIVATE).getString("generated_virtual_mac",""));if(!saved.isEmpty())mac.setText(saved);
         LinearLayout macActions=new LinearLayout(this);settings.addView(macActions);
         generateMacButton=button("Generate MAC");macActions.addView(generateMacButton,new LinearLayout.LayoutParams(0,-2,1));generateMacButton.setOnClickListener(v->generateVirtualMac());
@@ -367,10 +367,36 @@ public class MainActivity extends Activity {
             .setNegativeButton("Cancel",null).show();
     }
     private void addMacProfile(String url){
-        EditText entry=input("XX:XX:XX:XX:XX:XX");entry.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        EditText entry=input("XX:XX:XX:XX:XX:XX");autoColons(entry);entry.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Add authorized MAC ID").setMessage("Enter an identifier assigned to you by your provider. It is saved only on this device.").setView(entry).setNegativeButton("Cancel",null).setPositiveButton("Save & connect",null).create();
         dialog.setOnShowListener(d->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String id=entry.getText().toString().trim().toUpperCase(Locale.ROOT);if(!validMac(id)){entry.setError("Use six pairs of hexadecimal digits separated by colons");return;}dialog.dismiss();selectMacProfile(url,id);}));
         dialog.show();
+    }
+    /** Picks up renewals, suspensions and MAC changes without interrupting playback on network errors. */
+    private void refreshLicence(){
+        if(tvDemo||!Activation.configured(this))return;
+        final android.content.Context app=getApplicationContext();
+        new Thread(()->{
+            try{Activation.sync(app);}catch(Exception ignored){}
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
+                if(!Activation.allowed(app)){startActivity(new android.content.Intent(this,LicenceActivity.class));finish();}
+                else refreshMacSelector();
+            });
+        }).start();
+    }
+    private void autoColons(EditText field){
+        field.addTextChangedListener(new android.text.TextWatcher(){
+            private boolean editing;
+            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            public void onTextChanged(CharSequence s,int a,int b,int c){}
+            public void afterTextChanged(android.text.Editable s){
+                if(editing)return;
+                String next=Protocol.formatMac(s.toString());
+                if(next.equals(s.toString()))return;
+                editing=true;s.replace(0,s.length(),next);editing=false;
+            }
+        });
     }
     private void selectMacProfile(String url,String id){
         if(requestBusy||catalogueCancel!=null||!validMac(id))return;
@@ -1238,6 +1264,10 @@ public class MainActivity extends Activity {
         }else if("Catalogue Inspector".equals(target)){
             renderCatalogueInspector(body);
         }else if("Settings".equals(target)){
+            if(Activation.configured(this)){
+                Protocol.Licence l=Activation.licence(this);
+                add(body,text("Subscription: "+(Activation.allowed(this)?"Active":"Inactive")+(l!=null&&l.expiry>0?" · expires "+java.text.DateFormat.getDateInstance().format(new java.util.Date(l.expiry*1000)):"")+"\nDevice ID: "+Activation.deviceId(this),15));
+            }
             LinearLayout c=card(body);demoSettings(c);action(c,"Shortcuts  /  குறுக்குவழிகள்",()->showPage(SHORTCUTS));action(c,"Server folders",()->showPage(ORIGINALS));action(c,"Category audit / வகை ஆய்வு",()->showPage("Category audit"));action(c,"Application Info",()->showPage("Application Info"));action(c,"Application Status Info",()->showPage("Application Status Info"));action(c,"Portal Configuration",()->showPage("Portals"));action(c,"Reload saved portal",()->reloadSavedPortal());action(c,"Catalogue Sync / பட்டியல் ஒத்திசைவு",()->showPage("Catalogue Sync"));action(c,"Channel Health Check",()->showPage("Channel Health"));action(c,"Pull Tamil channels & movies",()->startCatalogueExport());action(c,"Share last catalogue",()->showCatalogueShare(lastCatalogue));action(c,"Pull Server Intelligence (JSON)",()->startIntelligence());action(c,"Share last intelligence JSON",()->shareIntelligence());action(c,"JB Intelligence Lab",()->showLab());action(c,"Player QA / ChatGPT",()->showPlayerQa());
             Switch auto=new Switch(this);auto.setText("Auto-play Tamil TV in fullscreen");auto.setTextColor(FG);auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean(AUTO_TAMIL,false));add(c,auto);
             TextView explain=text("On launch, play the last opened Tamil channel, or the first matching Tamil channel. Back returns to the main menu.",13);explain.setTextColor(MUTED);add(c,explain);
@@ -2800,6 +2830,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onStart(){
         super.onStart();foreground=true;
+        refreshLicence();
         if(deepCatalogue!=null&&!deepCatalogue.done()){syncHandler.removeCallbacks(deepStep);syncHandler.post(deepStep);}
         if(directoryPending&&!directoryWorking){syncHandler.removeCallbacks(autoStep);syncHandler.post(autoStep);}
         else if(directoryPartial&&client!=null&&!directoryPending){syncHandler.removeCallbacks(autoRetry);syncHandler.postDelayed(autoRetry,300000);}
