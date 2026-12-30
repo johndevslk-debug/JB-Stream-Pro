@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.jb.streampro'
     compileSdk 35
-    defaultConfig { applicationId 'com.jb.streampro.player.autosort.rc6'; minSdk 24; targetSdk 35; versionCode 121; versionName '1.2.1'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+    defaultConfig { applicationId 'com.jb.streampro.beta'; minSdk 24; targetSdk 35; versionCode 13001; versionName '1.3.0-beta.1'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
     // Public activation settings, see gradle.properties. Empty values leave activation off.
     defaultConfig {
         resValue 'string', 'jb_server_url', (findProperty('jbServerUrl') ?: '')
@@ -30,7 +30,7 @@ android {
 }
 // Release builds have one stable identity, separate from the debug/test packages.
 androidComponents {
-    onVariants(selector().withBuildType('release')) { variant -> variant.applicationId.set('com.jb.streampro.tv') }
+    onVariants(selector().withBuildType('release')) { variant -> variant.applicationId.set('com.jb.streampro.beta') }
 }
 dependencies {
     testImplementation 'junit:junit:4.13.2'
