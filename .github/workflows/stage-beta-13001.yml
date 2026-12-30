@@ -1,0 +1,29 @@
+name: Stage verified beta APK
+on:
+  push:
+    branches: ['beta/jb-1.3.0']
+    paths: ['.github/workflows/stage-beta-13001.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    if: github.repository == 'johndevslk-debug/JB-Stream-Pro' && github.ref == 'refs/heads/beta/jb-1.3.0'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52773952303
+          name: JB-Stream-Pro-1.3.0-beta.1
+          path: beta-download
+      - name: Verify and stage only the approved test package
+        run: |
+          file=beta-download/JB-Stream-Pro-1.3.0-beta.1.apk
+          echo '4c8a0aefdd364081d4d90d8299803e2c09f0f09550ad1387c949c16dd6d3b4a8  beta-download/JB-Stream-Pro-1.3.0-beta.1.apk' | sha256sum -c -
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f -- "$file"
+          git commit -m "Stage verified 1.3.0 beta 1 APK for testing [skip ci]"
+          git push origin HEAD:refs/heads/beta/jb-1.3.0
